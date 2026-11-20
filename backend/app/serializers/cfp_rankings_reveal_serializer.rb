@@ -61,6 +61,22 @@ class CfpRankingsRevealSerializer
     current.any? && current != cfp_order(season.weeks.find_by(number: week_number - 1))
   end
 
+  # What a release is called: its own week, plus every later week it carried over into unchanged (no new rankings came
+  # out), so it matches what the game shows in those weeks: "Week 14 & Conference Championship". The final rankings
+  # are just "Final Rankings".
+  def self.release_label(season, week_number)
+    week = season.weeks.find_by(number: week_number)
+    return "Final Rankings" if week&.post_season
+
+    order = cfp_order(week)
+    last = week
+    while (following = season.weeks.find_by(number: last.number + 1)) && !following.post_season && order.any? && cfp_order(following) == order
+      last = following
+    end
+    labels = [ week, last ].uniq.map { |w| Podcast::PreviewWeek.label(w) }
+    last.number - week.number > 1 ? labels.join(" through ") : labels.join(" & ")
+  end
+
   # The CFP Top 25 for a week as college ids in rank order (empty before CFP_FIRST_WEEK or when none is saved).
   def self.cfp_order(week)
     return [] unless week && week.number >= CFP_FIRST_WEEK

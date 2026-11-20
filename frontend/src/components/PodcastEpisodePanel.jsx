@@ -284,14 +284,15 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
     Promise.all(
       candidates.map((week) =>
         fetchPodcastEpisode(dynastyId, seasonId, `cfp-week-${week.number}`)
-          .then(() => true)
-          .catch(() => false),
+          .then((data) => data.recapLabel || week.label)
+          .catch(() => null),
       ),
-    ).then((available) => {
+    ).then((labels) => {
       if (cancelled) return;
+      // The server names each release by the weeks it stayed current ("Week 14 & Conference Championship").
       const releases = candidates
-        .filter((_, index) => available[index])
-        .map((week) => ({ ...week, label: week.number === CFP_LAST_WEEK ? "Final Rankings" : `${week.label} Rankings` }));
+        .map((week, index) => ({ ...week, label: labels[index] }))
+        .filter((week) => week.label !== null);
       setCfpWeeks(releases);
       setWeekNumber((current) => current ?? releases[releases.length - 1]?.number ?? null);
     });

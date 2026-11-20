@@ -60,7 +60,7 @@ module Podcast
     def to_h
       published = published_entry
       {
-        kind: @spec.kind, slug: @spec.slug, year: @spec.year, week_number: @spec.week, preview_week: @spec.preview_week, preview_label: @spec.preview_label, recap_label: (@spec.recap_label if @spec.weekly?),
+        kind: @spec.kind, slug: @spec.slug, year: @spec.year, week_number: @spec.week, preview_week: @spec.preview_week, preview_label: @spec.preview_label, recap_label: (@spec.recap_label if @spec.weekly? || @spec.per_week?),
         job: current_job.slice(:name, :state, :message, :error, :started_at),
         steps: {
           markdown: File.exist?(path(FILES[:markdown])) || File.exist?(path("preview.md")),

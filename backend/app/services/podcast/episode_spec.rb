@@ -119,7 +119,8 @@ module Podcast
       elsif (kind, = SHOWS.find { |_, show| show[:per_week] && slug.match?(/\A#{show[:per_week]}-\d+\z/) })
         week = slug[/\d+\z/].to_i
         record = season&.weeks&.find_by(number: week)
-        new(year: year, kind: kind, week: week, recap_label: (PreviewWeek.label(record) if record), recap_postseason: record&.post_season)
+        label = season ? CfpRankingsRevealSerializer.release_label(season, week) : "Week #{week}"
+        new(year: year, kind: kind, week: week, recap_label: label, recap_postseason: record&.post_season)
       elsif SHOWS.key?(slug) && !SHOWS[slug][:per_week]
         new(year: year, kind: slug)
       end
