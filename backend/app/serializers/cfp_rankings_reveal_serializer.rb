@@ -396,13 +396,22 @@ class CfpRankingsRevealSerializer
   def field_status(id)
     return nil unless field_ids.include?(id)
 
-    automatic_bids.key(id) ? "automatic bid (#{bid_label(automatic_bids.key(id))})" : "at-large"
+    conf = automatic_bids.key(id)
+    return "at-large" unless conf
+    return "automatic bid (#{bid_label(conf)})" if conf == "Group of Six" || !projected_bid?(conf)
+
+    "projected automatic bid (#{bid_label(conf)})"
   end
+
+  # A power conference's bid before its title game is played: nobody holds it yet, its highest-ranked team only stands
+  # in for the champion in the if-the-season-ended-today bracket.
+  def projected_bid?(conf) = conf != "Group of Six" && !conference_titles_played?
 
   def bid_label(conf)
     return "highest-ranked team outside the power conferences" if conf == "Group of Six"
 
-    conference_titles_played? ? "#{self.class.conference_name(conf)} champion" : "#{self.class.conference_name(conf)}'s highest-ranked team"
+    name = self.class.conference_name(conf)
+    conference_titles_played? ? "#{name} champion" : "#{name}'s highest-ranked team; the bid goes to whoever wins the #{name} title game"
   end
 
   def seed_line(seed)
@@ -414,14 +423,35 @@ class CfpRankingsRevealSerializer
     {
       projected: !conference_titles_played?,
       seeds: seeds.keys.map { |s| seed_line(s) },
-      automatic_bids: automatic_bids.map { |conf, id| { bid: bid_label(conf), name: name(id), rank: rank_of(id), record: record(id) } },
+      automatic_bids: automatic_bids.map { |conf, id| { bid: bid_label(conf), projected: projected_bid?(conf), name: name(id), rank: rank_of(id), record: record(id) } },
       byes: (1..4).filter_map { |s| seed_line(s) },
-      first_round: FIRST_ROUND.map { |high, low| { home: seed_line(high), away: seed_line(low) } },
-      quarterfinals: QUARTERFINALS.map { |seed, (a, b)| { waiting: seed_line(seed), winner_of: "#{a}/#{b}" } },
+      first_round: FIRST_ROUND.map { |high, low| { home: seed_line(high), away: seed_line(low), meeting: meeting(seeds[high], seeds[low]) } },
+      quarterfinals: QUARTERFINALS.map do |seed, (a, b)|
+        rematches = [ a, b ].filter_map { |other| meeting(seeds[seed], seeds[other]) && "#{name(seeds[other])}: #{meeting(seeds[seed], seeds[other])}" }
+        { waiting: seed_line(seed), winner_of: "#{a}/#{b}", possible_rematches: rematches }
+      end,
       semifinals: [ "1 side (1 vs 8/9 winner) meets 4 side (4 vs 5/12 winner)", "2 side (2 vs 7/10 winner) meets 3 side (3 vs 6/11 winner)" ],
       bumped: ranked_ids.first(FIELD_SIZE).reject { |id| field_ids.include?(id) }.map { |id| { name: name(id), rank: rank_of(id), record: record(id) } },
       seeded_below_rank: field_ids.select { |id| (rank_of(id) || 99) > FIELD_SIZE }.map { |id| { name: name(id), rank: rank_of(id), bid: field_status(id) } }
     }
+  end
+
+  # The regular-season meeting between two teams before this release ("Washington won 41-26 at Oregon in Week 10"), or
+  # nil when they haven't played.
+  def meeting(a, b)
+    return nil unless a && b
+
+    game = results.find { |g| [ g.home_college_id, g.away_college_id ].sort == [ a, b ].sort }
+    return nil unless game
+
+    winner = won?(game, a) ? a : b
+    loser = opponent(game, winner)
+    where = case site(game, winner)
+    when "home" then "at home"
+    when "away" then "at #{name(loser)}"
+    else "at a neutral site"
+    end
+    "#{name(winner)} won #{result_json(game, winner)[:score]} #{where} in #{week_label(game.week)}"
   end
 
   # ---- the bubble --------------------------------------------------------------------
@@ -510,19 +540,19 @@ class CfpRankingsRevealSerializer
     beat = ->(x, y) { results.any? { |g| [ g.home_college_id, g.away_college_id ].sort == [ x, y ].sort && won?(g, x) } }
     weigh.call(beat.call(higher, lower), beat.call(lower, higher), ->(_, _, _, other) { "beaten #{name(other)} head-to-head" })
     weigh.call(records[higher][:losses] < records[lower][:losses], records[lower][:losses] < records[higher][:losses],
-               ->(id, _, _, other) { "the better record (#{record(id)} to #{record(other)})" })
+               ->(id, _, _, other) { "the better record (#{both(id, record(id), other, record(other))})" })
     weigh.call(a[:top_25_wins] > b[:top_25_wins], b[:top_25_wins] > a[:top_25_wins],
-               ->(_, mine, theirs, _) { "more wins over teams ranked today (#{mine[:top_25_wins]} to #{theirs[:top_25_wins]})" })
+               ->(id, mine, theirs, other) { "more wins over teams ranked today (#{both(id, mine[:top_25_wins], other, theirs[:top_25_wins])})" })
     weigh.call(a[:top_10_wins] > b[:top_10_wins], b[:top_10_wins] > a[:top_10_wins],
-               ->(_, mine, theirs, _) { "more top-10 wins (#{mine[:top_10_wins]} to #{theirs[:top_10_wins]})" })
+               ->(id, mine, theirs, other) { "more top-10 wins (#{both(id, mine[:top_10_wins], other, theirs[:top_10_wins])})" })
     weigh.call(sos_rank(higher).to_i < sos_rank(lower).to_i - 3, sos_rank(lower).to_i < sos_rank(higher).to_i - 3,
-               ->(id, _, _, _) { "played the tougher schedule (number #{sos_rank(id)} of the 25 ranked teams)" })
+               ->(id, _, _, other) { "played the tougher schedule (#{name(id)}'s is number #{sos_rank(id)} of the 25 ranked teams, #{name(other)}'s number #{sos_rank(other)})" })
     weigh.call(a[:bad_losses].empty? && b[:bad_losses].any?, b[:bad_losses].empty? && a[:bad_losses].any?,
                ->(_, _, theirs, other) { "no bad loss, while #{name(other)} lost #{theirs[:bad_losses].first}" })
     weigh.call(a[:power_opponents] > b[:power_opponents] + 2, b[:power_opponents] > a[:power_opponents] + 2,
-               ->(_, mine, theirs, _) { "played more power-conference opponents (#{mine[:power_opponents]} to #{theirs[:power_opponents]})" })
+               ->(id, mine, theirs, other) { "played more power-conference opponents (#{both(id, mine[:power_opponents], other, theirs[:power_opponents])})" })
     weigh.call(a[:average_margin] > b[:average_margin] + 7, b[:average_margin] > a[:average_margin] + 7,
-               ->(_, mine, theirs, _) { "won more convincingly (an average margin of #{mine[:average_margin]} points to #{theirs[:average_margin]})" })
+               ->(id, mine, theirs, other) { "won more convincingly (average margin of victory #{both(id, "#{mine[:average_margin]} points", other, "#{theirs[:average_margin]} points")})" })
     weigh.call(conference_titles_played? && champions.value?(higher) && !champions.value?(lower),
                conference_titles_played? && champions.value?(lower) && !champions.value?(higher),
                ->(_, _, _, _) { "won its conference" })
@@ -533,6 +563,10 @@ class CfpRankingsRevealSerializer
       eye_test: for_higher.size < for_lower.size
     }
   end
+
+  # "LSU 4, SMU 2": every number in a comparison carries its team's name, so two comparisons about the same team can't be
+  # mixed up.
+  def both(id, value, other, other_value) = "#{name(id)} #{value}, #{name(other)} #{other_value}"
 
   # ---- the week ahead ------------------------------------------------------------------
 
@@ -565,6 +599,8 @@ class CfpRankingsRevealSerializer
       title_game: week.conference_championship ? "#{self.class.conference_name(conference(game.home_college_id))} Championship" : nil,
       line: line && line[:rated] ? line_text(game, line) : nil,
       upset_alert: upset_alert(game, line),
+      meeting: meeting(game.away_college_id, game.home_college_id),
+      power_title_game: week.conference_championship && power?(game.home_college_id),
       stakes: stakes
     }
   end
@@ -596,21 +632,39 @@ class CfpRankingsRevealSerializer
     stakes = []
     ranked = ids.select { |id| rank_of(id) }
     stakes << "ranked vs. ranked" if ranked.size == 2
-    if week.conference_championship
-      conf = conference(game.home_college_id)
-      bid = POWER_CONFERENCES.include?(conf) ? " and takes the automatic bid" : ""
-      stakes << "#{self.class.conference_name(conf)} title game: the winner is the conference champion#{bid}"
-    end
+    stakes << title_game_stakes(game) if week.conference_championship
     ids.each do |id|
       if seeds.key(id)&.<=(4) then stakes << "#{name(id)} is holding a first-round bye (seed #{seeds.key(id)})"
       elsif last_in_ids.include?(id) then stakes << "#{name(id)} is one of the last four in"
       elsif first_out_ids.include?(id) then stakes << "#{name(id)} is one of the first four out"
       elsif field_ids.include?(id) then stakes << "#{name(id)} is in the field (seed #{seeds.key(id)})"
       end
-      stakes << "#{name(id)} holds the automatic bid outside the power conferences" if automatic_bids["Group of Six"] == id
+      if automatic_bids["Group of Six"] == id
+        stakes << "#{name(id)} holds the automatic bid outside the power conferences as the highest-ranked team among them; it keeps it as long as it stays the highest-ranked, win or lose"
+      elsif group?(id) && field_ids.include?(id)
+        stakes << "#{name(id)} is in at-large and stays in as long as it stays inside the top 12 once the automatic bids are placed; " \
+                  "winning its conference does not give it the automatic bid (that goes to the highest-ranked team outside the power conferences)"
+      end
       stakes << "#{name(id)} is coached by one of our rivals" if college_seasons[id]&.coach_id
     end
     stakes << "a ranked team against an unranked opponent" if ranked.size == 1 && stakes.empty?
     stakes.uniq
+  end
+
+  # What a conference title game decides. Only the power conferences' title games hand out an automatic bid, and before
+  # they're played neither team holds it; everywhere else the title is just a title, and the result counts only through
+  # the rankings.
+  def title_game_stakes(game)
+    conf = conference(game.home_college_id)
+    label = self.class.conference_name(conf)
+    if POWER_CONFERENCES.include?(conf)
+      "#{label} title game: the winner takes the #{label}'s automatic bid and the loser does not get it. Neither team has " \
+        "the bid yet: the bracket only lists the #{label}'s highest-ranked team in that spot until this game is played"
+    else
+      holder = automatic_bids["Group of Six"]
+      "#{label} title game: NO automatic bid is at stake. The one bid outside the power conferences goes to the " \
+        "highest-ranked team among them (#{holder ? "#{name(holder)} right now" : 'nobody yet'}), conference champion or not; " \
+        "this game matters for the playoff only through what it does to the rankings"
+    end
   end
 end

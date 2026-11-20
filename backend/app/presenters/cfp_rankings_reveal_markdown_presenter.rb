@@ -99,6 +99,9 @@ class CfpRankingsRevealMarkdownPresenter
                 "> - **What the Week Ahead Could Change:** The games in THE WEEK AHEAD, biggest stakes first: what each result " \
                 "would do to the bracket, the byes and the bubble, and the upset alerts. Lines may be said in plain words (\"a " \
                 "touchdown favorite\"). Talk in scenarios (\"if Marshall wins, ...\"), never announce a result. End with the sign-off."),
+      "> - **Automatic bids:** follow THE PLAYOFF RULES exactly. A power conference's bid belongs only to the team that wins " \
+      "its title game; before that game is played no team has it, and the bracket's bid holder is a projection. No title " \
+      "game outside the power conferences awards a bid. Never say a game is a rematch unless the document says REMATCH.",
       "> - **Quality wins and losses** are judged against THESE rankings, the way the committee does: a win over a team " \
       "ranked today counts, no matter what that team was ranked when they played. A bad loss is a loss to an unranked " \
       "team with a .500 record or worse.",
@@ -156,15 +159,27 @@ class CfpRankingsRevealMarkdownPresenter
   def bracket_section
     field = @data[:field]
     lines = [ "## #{final? ? 'THE FIELD OF TWELVE' : 'THE BRACKET IF THE SEASON ENDED TODAY'}" ]
-    lines << "> The conference title games haven't been played yet, so each power conference's highest-ranked team holds its automatic bid for now." if field[:projected]
+    if field[:projected]
+      lines << "> The conference title games haven't been played yet, so NO team holds an ACC, Big Ten, Big 12 or SEC automatic " \
+               "bid. Each bid goes to the winner of that conference's title game; until then this bracket slots the conference's " \
+               "highest-ranked team into the spot as a stand-in. Say \"projected\" or \"if the season ended today\", never that a " \
+               "team \"has\" or \"holds\" a power-conference bid."
+    end
     lines << "**Automatic bids:**"
-    field[:automatic_bids].each { |bid| lines << "- #{bid[:bid]}: #{bid[:name]} (#{bid[:rank] ? "No. #{bid[:rank]}" : 'unranked'}, #{bid[:record]})" }
+    field[:automatic_bids].each do |bid|
+      lines << "- #{bid[:projected] ? 'PROJECTED, not won yet: ' : ''}#{bid[:bid]}: #{bid[:name]} (#{bid[:rank] ? "No. #{bid[:rank]}" : 'unranked'}, #{bid[:record]})"
+    end
     lines << "**First-round byes:**"
     field[:byes].each { |line| lines << "- #{seed_text(line)}" }
     lines << "**First round (on the higher seed's campus):**"
-    field[:first_round].each { |game| lines << "- #{seed_text(game[:away])} at #{seed_text(game[:home])}" }
+    field[:first_round].each do |game|
+      lines << "- #{seed_text(game[:away])} at #{seed_text(game[:home])}. #{game[:meeting] ? "REMATCH: #{game[:meeting]}." : 'They have not played this season.'}"
+    end
     lines << "**Quarterfinals:**"
-    field[:quarterfinals].each { |qf| lines << "- #{seed_text(qf[:waiting])} plays the winner of #{qf[:winner_of]}" }
+    field[:quarterfinals].each do |qf|
+      rematch = qf[:possible_rematches].any? ? " Possible rematch: #{qf[:possible_rematches].join('; ')}." : ""
+      lines << "- #{seed_text(qf[:waiting])} plays the winner of #{qf[:winner_of]}.#{rematch}"
+    end
     lines << "**Semifinals:** #{field[:semifinals].join('; ')}."
     field[:seeded_below_rank].each { |team| lines << "- Seeded at the bottom: No. #{team[:rank]} #{team[:name]} (#{team[:bid]}), ranked outside the top 12." }
     field[:bumped].each { |team| lines << "- **Bumped out:** No. #{team[:rank]} #{team[:name]} (#{team[:record]}) is in the top 12 but misses the field because of an automatic qualifier." }
@@ -305,6 +320,13 @@ class CfpRankingsRevealMarkdownPresenter
   def week_ahead_section
     lines = [ "## THE WEEK AHEAD: GAMES THAT CAN CHANGE THE RANKINGS" ]
     lines << "> Matchups only: these games have not been played yet."
+    titles = @data[:week_ahead].select { |game| game[:title_game] }
+    if titles.any?
+      power = titles.count { |game| game[:power_title_game] }
+      lines << "> #{titles.size} conference title games. Only #{power} of them (the ACC, Big Ten, Big 12 and SEC) hand out an " \
+               "automatic bid, to the winner. The other #{titles.size - power} decide a conference title and nothing else for the " \
+               "playoff: they matter only through what they do to the rankings."
+    end
     if @data[:week_ahead].empty?
       lines << "- No games with ranking stakes before the next rankings."
     end
@@ -313,6 +335,7 @@ class CfpRankingsRevealMarkdownPresenter
       sep = game[:neutral] ? "vs" : "at"
       lines << "- **#{game[:week]}: #{title}#{matchup_text(game[:away])} #{sep} #{matchup_text(game[:home])}**" \
                "#{game[:line] ? ". Line: #{game[:line]}" : ''}#{game[:upset_alert] ? ". UPSET ALERT: #{game[:upset_alert]}" : ''}."
+      lines << "  - #{game[:meeting] ? "REMATCH: #{game[:meeting]}" : 'First meeting this season'}."
       lines << "  - Stakes: #{game[:stakes].join('; ')}."
     end
     lines << ""
@@ -337,7 +360,7 @@ class CfpRankingsRevealMarkdownPresenter
         "bad losses: #{r[:bad_losses].any? ? r[:bad_losses].join('; ') : 'none'}",
         "schedule strength: #{sos_words(r[:sos_rank])}#{r[:fcs_games].positive? ? " (#{r[:fcs_games]} FCS opponent#{'s' if r[:fcs_games] > 1})" : ''}",
         "games against power-conference teams: #{r[:power_opponents]}",
-        "average margin: #{r[:average_margin]} points"
+        "average margin of victory (points scored minus points allowed, per game): #{r[:average_margin]} points"
       ]
       lines << "- #{summary.join('. ')}."
       r[:games].each do |game|

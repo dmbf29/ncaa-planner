@@ -80,7 +80,9 @@ module Podcast
       "THE PRODUCER'S FORMAT NOTES FOR THIS SHOW (these govern it; they are directions, not text to read aloud):\n\n#{sections.join("\n")}"
     end
 
-    def segment_prompt(segment, summary)
+    # Same arguments as ScriptWriter#segment_prompt: the last lines said and the segment after this one, so each
+    # segment continues the one before it and hands off to the right next topic.
+    def segment_prompt(segment, summary, lead_in = [], following = nil)
       <<~PROMPT
         Here is the source document for this episode. It is the source of facts#{history ? " (the league history below is background only)" : ""}.
 
@@ -92,6 +94,7 @@ module Podcast
 
         SEGMENT TO WRITE NOW: #{segment.label}
         #{segment.instruction}
+        #{seam_notes(lead_in, following)}
         Length: about #{segment.words} words of dialogue. Output only the dialogue lines.
       PROMPT
     end
