@@ -19,6 +19,7 @@ const EXPORT_TABS = [
   { id: "win_totals", label: "Win Totals: Over/Under" },
   { id: "roster_breakdown", label: "Roster Breakdown" },
   { id: "midseason_report_cards", label: "Midseason Report Cards" },
+  { id: "cfp_rankings_reveal", label: "CFP Rankings Reveal" },
   { id: "end_of_season_report_cards", label: "End of Season Report Cards" },
   { id: "portal_preview", label: "Portal Preview" },
   { id: "nsd_breakdown", label: "Signing Day Breakdown" },

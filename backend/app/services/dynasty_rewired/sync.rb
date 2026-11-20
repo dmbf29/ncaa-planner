@@ -7,6 +7,7 @@ module DynastyRewired
   #   results    - final scores for every game of each week, bowls included (the CPU games' only data)
   #   box_scores - team and player stats for games with a box score (user-team games)
   #   rankings   - the Top 25 for the week: media poll before CFP_FIRST_WEEK, the CFP poll from then on
+  #                (every poll the API has for the week is also kept in PollRanking)
   #   recruiting - the national recruiting class rankings, kept current until the class is finalized
   class Sync
     SECTIONS = %w[results box_scores rankings recruiting].freeze
@@ -83,7 +84,7 @@ module DynastyRewired
 
     def ranking_plans(rankings, colleges)
       rankings["weeks"].filter_map do |week|
-        number = WeekResults.week_number(week.dig("stage", "label")) or next
+        number = WeekResults.game_week_number(week.dig("stage", "label")) or next
         poll = number >= CFP_FIRST_WEEK ? "playoff" : "media"
         begin
           result = WeekRankings.new(week, poll: poll, season: @season, colleges: colleges).call
@@ -193,6 +194,15 @@ module DynastyRewired
     def apply_rankings
       imports = plan[:rankings].select { |item| item[:status] == :new }
       imports.each { |item| WeekRankings.commit(item[:result].week, item[:result].rows) }
+      # The other polls are a straight copy of the API, so a week that has none saved yet gets them even when
+      # its Top 25 was already saved (or differs and is left alone).
+      with_polls = PollRanking.distinct.pluck(:week_id).to_set
+      plan[:rankings].each do |item|
+        result = item[:result]
+        next unless result && result.polls.any? && !with_polls.include?(result.week.id)
+
+        WeekRankings.commit_polls(result.week, result.polls)
+      end
       imports.size
     end
   end

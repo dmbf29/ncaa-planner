@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_11_16_130001) do
+ActiveRecord::Schema[8.0].define(version: 2026_11_20_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -371,6 +371,19 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_16_130001) do
     t.index ["student_season_id"], name: "index_players_of_the_week_on_student_season_id"
     t.index ["week_id", "national", "conference", "side"], name: "index_players_of_the_week_on_slot", unique: true
     t.index ["week_id"], name: "index_players_of_the_week_on_week_id"
+  end
+
+  create_table "poll_rankings", force: :cascade do |t|
+    t.bigint "week_id", null: false
+    t.bigint "college_id", null: false
+    t.string "poll", null: false
+    t.integer "ranking", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["college_id"], name: "index_poll_rankings_on_college_id"
+    t.index ["week_id", "poll", "college_id"], name: "index_poll_rankings_on_week_id_and_poll_and_college_id", unique: true
+    t.index ["week_id", "poll", "ranking"], name: "index_poll_rankings_on_week_id_and_poll_and_ranking", unique: true
+    t.index ["week_id"], name: "index_poll_rankings_on_week_id"
   end
 
   create_table "portal_statuses", force: :cascade do |t|
@@ -819,6 +832,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_16_130001) do
   add_foreign_key "players", "teams"
   add_foreign_key "players_of_the_week", "student_seasons"
   add_foreign_key "players_of_the_week", "weeks"
+  add_foreign_key "poll_rankings", "colleges"
+  add_foreign_key "poll_rankings", "weeks"
   add_foreign_key "portal_statuses", "college_seasons"
   add_foreign_key "portal_statuses", "student_seasons"
   add_foreign_key "position_boards", "squads"

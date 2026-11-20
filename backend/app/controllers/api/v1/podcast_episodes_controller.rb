@@ -103,9 +103,11 @@ module Api
         return render_error("Unknown episode \"#{params[:slug]}\".", :not_found) unless @spec
 
         # Every step spends API credits, so a week that isn't on this season's calendar is refused up front.
-        return unless @spec.weekly? && !@season.weeks.exists?(number: @spec.week)
-
-        render_error("Week #{@spec.week} isn't in the #{@season.year} season.", :not_found)
+        if @spec.weekly? && !@season.weeks.exists?(number: @spec.week)
+          render_error("Week #{@spec.week} isn't in the #{@season.year} season.", :not_found)
+        elsif @spec.per_week? && !CfpRankingsRevealSerializer.release?(@season, @spec.week)
+          render_error("No new CFP rankings came out for #{@spec.recap_label}: sync the rankings first, or pick a week whose rankings changed.", :not_found)
+        end
       end
 
       def set_status

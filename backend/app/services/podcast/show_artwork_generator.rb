@@ -49,7 +49,7 @@ module Podcast
         brush-lettering headline, the colored panels, and football helmets in each team's real colors. Do not copy
         the old cover's text or numbers; use only the text below.
 
-        Headline (large brush lettering, same placement as before): "#{spec.show[:headline].call(spec.year)}".
+        Headline (large brush lettering, same placement as before): "#{spec.headline}".
 
         Show exactly one colored panel per team below (#{facts.scan(/^TEAM \d+:/).size} in all) with that team's helmet in its
         real colors, the team name, and its fact, and nothing else: never add, invent or imply any other team, helmet

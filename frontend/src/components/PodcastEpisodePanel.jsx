@@ -37,6 +37,11 @@ const SHOWS = {
     blurb:
       "Letter-grade debate for our coached teams: record, pace against the preseason Vegas number, signature wins and bad losses, team stats and conference standing, ending with what it'll take to improve.",
   },
+  cfp_rankings_reveal: {
+    title: "CFP Rankings Reveal",
+    blurb:
+      "A reaction show to one release of the College Football Playoff rankings: the countdown, the bracket if the season ended today, risers and fallers, the committee chair's explanations on ESPN, bubble watch, our teams, and what the week ahead could change. The release after the conference championships is the final field.",
+  },
   end_of_season_report_cards: {
     title: "End of Season Report Cards",
     blurb:
@@ -208,9 +213,17 @@ function AudioPlayer({ dynastyId, seasonId, slug, version }) {
   );
 }
 
+// The CFP rankings start in Week 10; the last release (the final rankings) is the poll entering the first bowl week.
+const CFP_FIRST_WEEK = 10;
+const CFP_LAST_WEEK = 16;
+
 function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
   const weekly = kind === "weekly";
+  const cfp = kind === "cfp_rankings_reveal";
+  const pickWeek = weekly || cfp;
   const [weekNumber, setWeekNumber] = useState(null);
+  // CFP releases: the weeks whose rankings changed (the server refuses the others).
+  const [cfpWeeks, setCfpWeeks] = useState(null);
   const [episode, setEpisode] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [actionError, setActionError] = useState(null);
@@ -222,8 +235,12 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
 
   const dynastyId = season.dynastyId;
   const seasonId = season.id;
-  // The weekly episode is picked by week; the season-long shows have one episode a season.
-  const slug = weekly ? (weekNumber === null ? null : `week-${weekNumber}`) : kind;
+  // The weekly episode and the CFP show are picked by week; the other season-long shows have one episode a season.
+  const slug = weekly
+    ? weekNumber === null ? null : `week-${weekNumber}`
+    : cfp
+      ? weekNumber === null ? null : `cfp-week-${weekNumber}`
+      : kind;
   const copy = SHOWS[kind];
 
   const load = useCallback(async () => {
@@ -258,6 +275,30 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
       cancelled = true;
     };
   }, [weekly, weeks, dynastyId, seasonId]);
+
+  // The CFP show lists only the weeks with a new release, and starts on the latest one.
+  useEffect(() => {
+    if (!cfp || !weeks.length) return undefined;
+    let cancelled = false;
+    const candidates = weeks.filter((week) => week.number >= CFP_FIRST_WEEK && week.number <= CFP_LAST_WEEK);
+    Promise.all(
+      candidates.map((week) =>
+        fetchPodcastEpisode(dynastyId, seasonId, `cfp-week-${week.number}`)
+          .then(() => true)
+          .catch(() => false),
+      ),
+    ).then((available) => {
+      if (cancelled) return;
+      const releases = candidates
+        .filter((_, index) => available[index])
+        .map((week) => ({ ...week, label: week.number === CFP_LAST_WEEK ? "Final Rankings" : `${week.label} Rankings` }));
+      setCfpWeeks(releases);
+      setWeekNumber((current) => current ?? releases[releases.length - 1]?.number ?? null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [cfp, weeks, dynastyId, seasonId]);
 
   // Picking a week resets everything, then loads that week's state.
   useEffect(() => {
@@ -365,6 +406,36 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
           </p>
         </div>
 
+        {cfp && (
+          <div className="space-y-1.5">
+            <p className="text-xs uppercase tracking-wide text-textSecondary">Rankings release</p>
+            <p className="text-xs text-textSecondary/80">
+              Sync the rankings from Dynasty Rewired first. Only weeks whose CFP rankings changed are listed; the week&rsquo;s games are
+              treated as not played yet.
+            </p>
+            {cfpWeeks === null && <p className="text-sm text-textSecondary">Loading...</p>}
+            {cfpWeeks?.length === 0 && <p className="text-sm text-textSecondary">No CFP rankings have been released yet this season.</p>}
+            <div className="flex flex-wrap gap-2 pt-1">
+              {(cfpWeeks || []).map((week) => (
+                <button
+                  key={week.number}
+                  type="button"
+                  disabled={running}
+                  onClick={() => setWeekNumber(week.number)}
+                  className={clsx(
+                    "rounded-md border px-3 py-1.5 text-sm transition disabled:cursor-not-allowed disabled:opacity-60",
+                    weekNumber === week.number
+                      ? "border-burnt bg-burnt text-white"
+                      : "border-border text-charcoal hover:bg-border/30 dark:border-darkborder dark:text-white dark:hover:bg-white/10",
+                  )}
+                >
+                  {week.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {weekly && (
           <div className="space-y-1.5">
             <p className="text-xs uppercase tracking-wide text-textSecondary">Week to recap</p>
@@ -392,7 +463,7 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
           </div>
         )}
 
-        {!weekly && !episode && !loadError && <p className="text-sm text-textSecondary">Loading...</p>}
+        {!pickWeek && !episode && !loadError && <p className="text-sm text-textSecondary">Loading...</p>}
 
         {loadError && <p className="text-sm text-danger">{loadError}</p>}
 

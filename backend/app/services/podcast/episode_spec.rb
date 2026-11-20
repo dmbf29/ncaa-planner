@@ -65,6 +65,28 @@ module Podcast
         minutes: 22, serializer: "PortalPreviewSerializer", presenter: "PortalPreviewMarkdownPresenter",
         art_facts: "each team's name", art_reference: nil, rules: ""
       },
+      # One episode per CFP release (slug "cfp-week-14": the rankings entering Week 14), not one a season.
+      "cfp_rankings_reveal" => {
+        per_week: "cfp-week",
+        title: ->(year, label, final) { final ? "#{year} Final CFP Rankings Reveal: The Playoff Field" : "#{year} CFP Rankings Reveal | #{label}" },
+        headline: ->(year, _label, final) { final ? "#{year} FINAL CFP RANKINGS" : "#{year} CFP RANKINGS REVEAL" },
+        minutes: 22, serializer: "CfpRankingsRevealSerializer", presenter: "CfpRankingsRevealMarkdownPresenter",
+        art_facts: "its College Football Playoff ranking written as \"CFP #7\", or \"NOT RANKED\" if the rankings list doesn't include it",
+        art_reference: "*cfp_week*",
+        description: "This is a reaction show to the College Football Playoff committee's newest rankings. Cover the biggest " \
+                     "surprises, what the committee chair said and where the hosts disagree, the bubble, and where our teams stand.",
+        rules: <<~TEXT
+          Hunter Yurachek, chair of the College Football Playoff selection committee, explained the rankings to Rece Davis
+          on ESPN. The hosts report and react to what the document says he said ("Yurachek told Rece Davis..."); they never
+          invent anything else he said, how he said it, or anything about the interview itself. They are hosts reacting
+          to his interview, not people who were in it.
+          Every bracket, seed and bubble spot in the document is "if the season ended today" unless the document says the
+          rankings are final; say so on air rather than talking as if the field were set.
+          Quality wins and losses are judged against this week's rankings, not the rankings when the game was played.
+          The playoff rules in the document are the only rules: never mention any other format (no four-team playoff, no
+          byes reserved for conference champions).
+        TEXT
+      },
       "nsd_breakdown" => {
         title: ->(year) { "#{year} National Signing Day Special" },
         headline: ->(year) { "#{year} NATIONAL SIGNING DAY" },
@@ -94,7 +116,11 @@ module Podcast
             recap_postseason: record&.post_season, recap_conference_championship: record&.conference_championship, preview_week: preview&.number, preview_weeks: preview&.numbers,
             preview_label: preview&.label, preview_postseason: preview&.postseason, scoreboard_week: preview&.scoreboard_week,
             previewed_game_ids: previewed, champion: champion_of(record))
-      elsif SHOWS.key?(slug)
+      elsif (kind, = SHOWS.find { |_, show| show[:per_week] && slug.match?(/\A#{show[:per_week]}-\d+\z/) })
+        week = slug[/\d+\z/].to_i
+        record = season&.weeks&.find_by(number: week)
+        new(year: year, kind: kind, week: week, recap_label: (PreviewWeek.label(record) if record), recap_postseason: record&.post_season)
+      elsif SHOWS.key?(slug) && !SHOWS[slug][:per_week]
         new(year: year, kind: slug)
       end
     end
@@ -148,7 +174,18 @@ module Podcast
     # Week 0 has no games, so its episode has no recap: it only previews the season's first games.
     def opener? = weekly? && week.zero? && preview_week.present?
 
-    def slug = weekly? ? "week-#{week}" : kind
+    def slug
+      return "week-#{week}" if weekly?
+      return "#{show[:per_week]}-#{week}" if per_week?
+
+      kind
+    end
+
+    # A season-long show made once per week it applies to (the CFP Rankings Reveal), keyed by that week.
+    def per_week? = !weekly? && show[:per_week].present?
+
+    # The CFP Rankings Reveal's final rankings (set after the conference title games, in the first postseason week).
+    def final_rankings? = per_week? && recap_postseason.present?
 
     def show = SHOWS.fetch(kind)
 
@@ -158,17 +195,23 @@ module Podcast
     def key = "rising-in-the-sun-belt-#{year}-#{slug.tr('_', '-')}"
 
     def art_path
-      name = weekly? ? format("%<y>d_%<w>02d_episode.png", y: year, w: week) : "#{year}_#{kind}_episode.png"
-      File.join(Show::ART_DIR, name)
+      File.join(Show::ART_DIR, "#{file_stem}_episode.png")
     end
 
     def final_audio_path
-      name = weekly? ? format("%<y>d_%<w>02d_episode.mp3", y: year, w: week) : "#{year}_#{kind}_episode.mp3"
-      File.join(Show::ROOT, "podcast_audio", name)
+      File.join(Show::ROOT, "podcast_audio", "#{file_stem}_episode.mp3")
+    end
+
+    def file_stem
+      return format("%<y>d_%<w>02d", y: year, w: week) if weekly?
+      return format("%<y>d_%<s>s_%<w>02d", y: year, s: show[:per_week].tr("-", "_"), w: week) if per_week?
+
+      "#{year}_#{kind}"
     end
 
     # Title without needing a script (weekly adds the preview unless there is none to preview).
     def title(recap_only: false)
+      return show[:title].call(year, recap_label, final_rankings?) if per_week?
       return show[:title].call(year) unless weekly?
       return "#{year} Season Opener | #{preview_label} Preview" if opener?
       return "#{year} National Championship Reactions | National Champions: #{champion}" if championship?
@@ -177,6 +220,9 @@ module Podcast
       parts << "#{preview_label} Preview" unless recap_only || preview_week.nil?
       parts.join(" | ")
     end
+
+    # The cover's big lettering.
+    def headline = per_week? ? show[:headline].call(year, recap_label, final_rankings?) : show[:headline].call(year)
 
     def minutes = show[:minutes]
 

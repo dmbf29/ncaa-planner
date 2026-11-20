@@ -230,7 +230,7 @@ module Podcast
 
       log "Building the #{@spec.title} source from the app's data"
       show = @spec.show
-      data = show[:serializer].constantize.new(@season).as_json
+      data = (@spec.per_week? ? show[:serializer].constantize.new(@season, @week) : show[:serializer].constantize.new(@season)).as_json
       File.write(path("recap.md"), show[:presenter].constantize.new(data).to_markdown)
     end
 

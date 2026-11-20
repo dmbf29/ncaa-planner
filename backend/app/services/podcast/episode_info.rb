@@ -44,6 +44,7 @@ module Podcast
     private
 
     def brief
+      return spec.show[:description] if !spec.weekly? && spec.show[:description]
       return format(SEASON_LONG, title: title) unless spec.weekly?
       return CHAMPIONSHIP if spec.championship?
       return OPENER if spec.opener?
