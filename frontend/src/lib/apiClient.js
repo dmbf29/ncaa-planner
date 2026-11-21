@@ -311,6 +311,10 @@ export const fetchPodcastScript = (dynastyId, seasonId, slug) =>
 export const savePodcastScript = (dynastyId, seasonId, slug, script) =>
   api.patch(`${podcastEpisodeBase(dynastyId, seasonId, slug)}/script`, { script }).then((r) => r.data);
 
+// Uses (applied: true) or undoes one fact-check fix in the reviewed script. issue is its index in factCheck.issues.
+export const setPodcastFactCheckFix = (dynastyId, seasonId, slug, issue, applied) =>
+  api.patch(`${podcastEpisodeBase(dynastyId, seasonId, slug)}/fact_check/${issue}`, { applied }).then((r) => r.data);
+
 // The cover art and audio are binary and need the auth header, so they come down as blobs for <img>/<audio>.
 // file: "art" | "audio". The caller revokes the returned object URL.
 export const fetchPodcastFileUrl = async (dynastyId, seasonId, slug, file) => {

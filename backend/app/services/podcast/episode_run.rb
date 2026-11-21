@@ -289,7 +289,8 @@ module Podcast
       fixed, corrected = checker.call
       File.write(path("factcheck.md"), FactChecker.report(fixed, turns, checker.needs_review, checker.rejected))
       File.write(path("factcheck.json"), JSON.generate(fixed: fixed.size, needs_review: checker.needs_review.size,
-                                                      rejected: checker.rejected.size))
+                                                      rejected: checker.rejected.size,
+                                                      issues: FactChecker.issues_json(fixed, turns, checker.needs_review, checker.rejected)))
       File.write(path("script.checked.txt"), ScriptWriter.to_text(corrected))
     end
 

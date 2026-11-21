@@ -54,6 +54,7 @@ module Podcast
     end
 
     class AlreadyRunning < StandardError; end
+    class FixNotApplicable < StandardError; end
 
     # ---- what exists on disk -----------------------------------------------------
 
@@ -98,6 +99,27 @@ module Podcast
       return false unless File.exist?(path(FILES[:audio])) && File.exist?(path(FILES[:fact_check]))
 
       File.mtime(path(FILES[:audio])) < File.mtime(path(FILES[:fact_check]))
+    end
+
+    # Puts one fact-check fix into the reviewed script (applied: true) or puts the line back as it was written
+    # (applied: false). The turn is found by its text, so a line edited by hand since then is left alone.
+    def set_fact_check_fix!(index, applied:)
+      summary = JSON.parse(File.read(path("factcheck.json")))
+      issue = index && summary.fetch("issues", [])[index]
+      raise FixNotApplicable, "That fact-check item doesn't exist." unless issue
+      raise FixNotApplicable, "That item has no suggested fix." if issue["fix"].blank?
+      return if issue["applied"] == applied
+
+      from, to = applied ? issue.values_at("said", "fix") : issue.values_at("fix", "said")
+      lines = File.readlines(path(FILES[:fact_check]), chomp: true)
+      at = lines.index("#{issue['speaker']}: #{from}")
+      raise FixNotApplicable, "That line was changed in the script since; edit it in the script instead." unless at
+
+      lines[at] = "#{issue['speaker']}: #{to}"
+      File.write(path(FILES[:fact_check]), "#{lines.join("\n")}\n")
+      FileUtils.rm_f(path("script.checked.description.txt"))
+      issue["applied"] = applied
+      File.write(path("factcheck.json"), JSON.generate(summary))
     end
 
     private

@@ -6,6 +6,7 @@ import {
   fetchPodcastFileUrl,
   fetchPodcastScript,
   savePodcastScript,
+  setPodcastFactCheckFix,
   startPodcastStep,
 } from "../lib/apiClient";
 
@@ -97,6 +98,77 @@ function Collapsible({ title, children, onOpen }) {
       <summary className="cursor-pointer px-3 py-2 text-sm font-semibold text-charcoal dark:text-white">{title}</summary>
       <div className="border-t border-border p-3 dark:border-darkborder">{children}</div>
     </details>
+  );
+}
+
+const FACT_CHECK_KINDS = {
+  fixed: { label: "Fixed", className: "bg-success/15 text-success" },
+  needs_review: { label: "Your call", className: "bg-warning/15 text-warning" },
+  rejected: { label: "Second reviewer disagreed", className: "bg-warmgray/20 text-textSecondary" },
+};
+
+// Every fact-check flag with the line as written and the fix, and a button to swap between them in the script.
+// Swapping changes the script, so the audio has to be made again before publishing.
+function FactCheckList({ issues, locked, onToggle }) {
+  const [pending, setPending] = useState(null);
+  const [error, setError] = useState(null);
+
+  const toggle = async (index, applied) => {
+    setPending(index);
+    setError(null);
+    try {
+      await onToggle(index, applied);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setPending(null);
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      {error && <p className="text-sm text-danger">{error}</p>}
+      {issues.map((issue, index) => {
+        const kind = FACT_CHECK_KINDS[issue.kind] || FACT_CHECK_KINDS.rejected;
+        return (
+          <div key={`${issue.turn}-${index}`} className="space-y-2 rounded-md border border-border p-3 text-sm dark:border-darkborder">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={clsx("rounded px-2 py-0.5 text-xs font-semibold", kind.className)}>{kind.label}</span>
+              <span className="text-xs text-textSecondary">
+                Line {issue.turn} ({issue.speaker}){issue.applied ? " · fix is in the script" : " · original line is in the script"}
+              </span>
+            </div>
+            <p className="text-charcoal dark:text-white">{issue.problem}</p>
+            <p className={clsx("text-xs", issue.applied ? "text-textSecondary line-through" : "text-charcoal dark:text-white")}>
+              <span className="font-semibold not-italic">Said:</span> {issue.said}
+            </p>
+            {issue.fix && (
+              <p className={clsx("text-xs", issue.applied ? "text-charcoal dark:text-white" : "text-textSecondary")}>
+                <span className="font-semibold">Fix:</span> {issue.fix}
+              </p>
+            )}
+            <p className="text-xs text-textSecondary">
+              <span className="font-semibold">Source:</span> {issue.source}
+            </p>
+            {issue.reason && (
+              <p className="text-xs text-textSecondary">
+                <span className="font-semibold">Why it was left alone:</span> {issue.reason}
+              </p>
+            )}
+            {issue.fix && (
+              <button
+                type="button"
+                disabled={locked || pending !== null}
+                onClick={() => toggle(index, !issue.applied)}
+                className={buttonSecondary}
+              >
+                {pending === index ? "Saving..." : issue.applied ? "Undo: put the original line back" : "Use this fix"}
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -231,6 +303,7 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
   const [artUrl, setArtUrl] = useState(null);
   const [mediaVersion, setMediaVersion] = useState(0);
   const [episodeNumber, setEpisodeNumber] = useState("");
+  const [scriptVersion, setScriptVersion] = useState(0);
   const wasRunning = useRef(false);
 
   const dynastyId = season.dynastyId;
@@ -344,6 +417,12 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
       if (created) URL.revokeObjectURL(created);
     };
   }, [hasArt, slug, dynastyId, seasonId, mediaVersion]);
+
+  // Swaps a fact-check fix in or out of the script, then reloads the script editor so it can't save over the change.
+  const toggleFix = async (index, applied) => {
+    setEpisode(await setPodcastFactCheckFix(dynastyId, seasonId, slug, index, applied));
+    setScriptVersion((version) => version + 1);
+  };
 
   const start = async (step, body = {}) => {
     setStarting(true);
@@ -571,11 +650,15 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
                 <div className="space-y-3">
                   {factCheck?.report && (
                     <Collapsible title={`Fact-check report${factCheckSummary ? ` (${factCheckSummary})` : ""}`}>
-                      <pre className="max-h-96 overflow-auto whitespace-pre-wrap text-xs text-textSecondary">{factCheck.report}</pre>
+                      {factCheck.issues?.length ? (
+                        <FactCheckList issues={factCheck.issues} locked={busy} onToggle={toggleFix} />
+                      ) : (
+                        <pre className="max-h-96 overflow-auto whitespace-pre-wrap text-xs text-textSecondary">{factCheck.report}</pre>
+                      )}
                     </Collapsible>
                   )}
                   <ScriptEditor
-                    key={`${slug}-${mediaVersion}`}
+                    key={`${slug}-${mediaVersion}-${scriptVersion}`}
                     dynastyId={dynastyId}
                     seasonId={seasonId}
                     slug={slug}

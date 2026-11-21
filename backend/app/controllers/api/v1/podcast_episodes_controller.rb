@@ -94,6 +94,18 @@ module Api
         render json: @status.to_h
       end
 
+      # Uses or undoes one fact-check fix (params[:issue] is its index in factcheck.json): swaps that turn of the
+      # reviewed script between the line as written and the fix. Like a hand edit, it leaves the audio stale.
+      def update_fact_check_issue
+        authorize @season, :manage_podcast_episode?
+        return render_error("A step is running; wait for it to finish.", :conflict) if @status.running?
+
+        @status.set_fact_check_fix!(Integer(params[:issue], exception: false), applied: params[:applied].to_s == "true")
+        render json: @status.to_h
+      rescue Podcast::EpisodeStatus::FixNotApplicable => e
+        render_error(e.message)
+      end
+
       private
 
       def set_season

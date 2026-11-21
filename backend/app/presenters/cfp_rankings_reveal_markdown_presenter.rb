@@ -19,6 +19,7 @@ class CfpRankingsRevealMarkdownPresenter
     lines.concat(rules_section)
     lines.concat(rankings_section)
     lines.concat(bracket_section)
+    lines.concat(title_games_section)
     lines.concat(movement_section)
     lines.concat(chair_section)
     lines.concat(head_to_head_section)
@@ -111,8 +112,8 @@ class CfpRankingsRevealMarkdownPresenter
       "> - **Quality wins and losses** are judged against THESE rankings, the way the committee does: a win over a team " \
       "ranked today counts, no matter what that team was ranked when they played. A bad loss is a loss to an unranked " \
       "team with a .500 record or worse.",
-      "> - **Stick to the document.** Use only facts, records, scores and counts that are written here: nothing from past " \
-      "seasons, no titles or reputations (no \"defending champions\"), no numbers you work out yourself. Counts come from " \
+      "> - **Stick to the document.** Use only facts, records, scores and counts that are written here (earlier seasons come " \
+      "only from the league history), and no numbers you work out yourself. Counts come from " \
       "the lists (OUR TEAMS has every record: count its teams with winning records before saying \"three of four\"), and a " \
       "résumé's W and L are the truth: a game marked L is a loss, never a win. When you say how many teams share a spot " \
       "(\"three SEC teams in a row\"), count them in THE RANKINGS. \"Biggest fallers\" means teams still ranked; a team that " \
@@ -185,7 +186,8 @@ class CfpRankingsRevealMarkdownPresenter
     field[:byes].each { |line| lines << "- #{seed_text(line)}" }
     lines << "**First round (on the higher seed's campus):**"
     field[:first_round].each do |game|
-      lines << "- #{seed_text(game[:away])} at #{seed_text(game[:home])}. #{game[:meeting] ? "REMATCH: #{game[:meeting]}." : 'They have not played this season.'}"
+      lines << "- #{seed_text(game[:away])} at #{seed_text(game[:home])}. #{game[:meeting] ? "REMATCH: #{game[:meeting]}." : 'They have not played this season.'} " \
+               "The winner plays #{seed_text(game[:next_opponent])}, who has a first-round bye, in the quarterfinal."
     end
     lines << "**Quarterfinals:**"
     field[:quarterfinals].each do |qf|
@@ -196,6 +198,30 @@ class CfpRankingsRevealMarkdownPresenter
     field[:seeded_below_rank].each { |team| lines << "- Seeded at the bottom: No. #{team[:rank]} #{team[:name]} (#{team[:bid]}), ranked outside the top 12." }
     field[:bumped].each { |team| lines << "- **Bumped out:** No. #{team[:rank]} #{team[:name]} (#{team[:record]}) is in the top 12 but misses the field because of an automatic qualifier." }
     lines << ""
+  end
+
+  def title_games_section
+    games = @data[:title_games] || []
+    return [] if games.empty?
+
+    lost_but_in = games.count { |g| g[:loser][:seed] }
+    lines = [ "## THE CONFERENCE TITLE GAMES (results)" ]
+    lines << "> Only the ACC, Big Ten, Big 12 and SEC title games handed out an automatic bid, to the winner. Losing a title " \
+             "game does not by itself knock a team out of the field: #{lost_but_in} of the #{games.size} losers #{lost_but_in == 1 ? 'is' : 'are'} still in it."
+    games.each do |g|
+      stakes = g[:power] ? "#{g[:winner][:name]} wins the #{g[:conference]}'s automatic bid." : "No automatic bid was at stake."
+      lines << "- **#{g[:conference]}:** #{title_team_text(g[:winner])} beat #{title_team_text(g[:loser])} #{g[:score]}. #{stakes} " \
+               "#{g[:winner][:name]}: #{title_status(g[:winner])}. #{g[:loser][:name]}: #{title_status(g[:loser])}."
+    end
+    lines << ""
+  end
+
+  def title_team_text(team) = "#{team[:rank] ? "No. #{team[:rank]} " : ''}#{team[:name]} (#{team[:record]})"
+
+  def title_status(team)
+    return "in the field as the No. #{team[:seed]} seed, #{team[:bid]}" if team[:seed]
+
+    team[:rank] ? "out of the field at No. #{team[:rank]}" : "unranked, out of the field"
   end
 
   def movement_section

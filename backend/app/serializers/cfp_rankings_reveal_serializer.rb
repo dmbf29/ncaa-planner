@@ -103,6 +103,7 @@ class CfpRankingsRevealSerializer
       field: field_json,
       bubble: bubble_json,
       group_race: group_race,
+      title_games: conference_titles_played? ? title_game_results : [],
       chair_remarks: chair_remarks,
       week_ahead: final? ? [] : week_ahead
     }
@@ -425,7 +426,9 @@ class CfpRankingsRevealSerializer
       seeds: seeds.keys.map { |s| seed_line(s) },
       automatic_bids: automatic_bids.map { |conf, id| { bid: bid_label(conf), projected: projected_bid?(conf), name: name(id), rank: rank_of(id), record: record(id) } },
       byes: (1..4).filter_map { |s| seed_line(s) },
-      first_round: FIRST_ROUND.map { |high, low| { home: seed_line(high), away: seed_line(low), meeting: meeting(seeds[high], seeds[low]) } },
+      first_round: FIRST_ROUND.map do |high, low|
+        { home: seed_line(high), away: seed_line(low), meeting: meeting(seeds[high], seeds[low]), next_opponent: seed_line(quarterfinal_seed_for(high)) }
+      end,
       quarterfinals: QUARTERFINALS.map do |seed, (a, b)|
         rematches = [ a, b ].filter_map { |other| meeting(seeds[seed], seeds[other]) && "#{name(seeds[other])}: #{meeting(seeds[seed], seeds[other])}" }
         { waiting: seed_line(seed), winner_of: "#{a}/#{b}", possible_rematches: rematches }
@@ -435,6 +438,9 @@ class CfpRankingsRevealSerializer
       seeded_below_rank: field_ids.select { |id| (rank_of(id) || 99) > FIELD_SIZE }.map { |id| { name: name(id), rank: rank_of(id), bid: field_status(id) } }
     }
   end
+
+  # The bye seed that plays this first-round game's winner in the quarterfinal.
+  def quarterfinal_seed_for(first_round_seed) = QUARTERFINALS.find { |_, pair| pair.include?(first_round_seed) }.first
 
   # The regular-season meeting between two teams before this release ("Washington won 41-26 at Oregon in Week 10"), or
   # nil when they haven't played.
@@ -467,7 +473,7 @@ class CfpRankingsRevealSerializer
   def bubble_team(id)
     res = resume(id)
     { name: name(id), rank: rank_of(id), record: record(id), conference: self.class.conference_name(conference(id)),
-      best_win: res[:best_win], losses: res[:quality_losses] + res[:bad_losses] + other_losses(id),
+      best_win: res[:best_win], losses: res[:quality_losses] + res[:bad_losses].map { |loss| "#{loss} (BAD LOSS)" } + other_losses(id),
       remaining: upcoming_for(id).map { |game| upcoming_json(game, id) } }
   end
 
@@ -483,6 +489,23 @@ class CfpRankingsRevealSerializer
         holds_bid: automatic_bids["Group of Six"] == id, in_field: field_ids.include?(id),
         title_game: title_game_for(id) }
     end
+  end
+
+  # Every conference title game played before this release: who won, and where it left both teams. Only the four
+  # power-conference title games hand out a bid; losing one does not knock a team out if it is still high enough.
+  def title_game_results
+    results.select { |g| g.week.conference_championship }.map do |game|
+      winner = won?(game, game.home_college_id) ? game.home_college_id : game.away_college_id
+      loser = opponent(game, winner)
+      conf = conference(winner)
+      { conference: self.class.conference_name(conf), power: POWER_CONFERENCES.include?(conf), score: result_json(game, winner)[:score],
+        winner: title_game_team(winner), loser: title_game_team(loser) }
+    end.sort_by { |g| [ g[:power] ? 0 : 1, g[:winner][:rank] || 99 ] }
+  end
+
+  def title_game_team(id)
+    seed = seeds.key(id)
+    { name: name(id), rank: rank_of(id), record: record(id), seed: seed, bid: field_status(id) }
   end
 
   def title_game_for(id)

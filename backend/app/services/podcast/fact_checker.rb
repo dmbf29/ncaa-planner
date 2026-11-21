@@ -11,12 +11,18 @@ module Podcast
   class FactChecker
     CHUNK_TURNS = 25
 
-    # Hard mismatches against a number, team, player or line in the sources are rewritten automatically. Anything
-    # else the checker thinks is wrong ("invented", "other") is a judgment call, so it is only reported with a
-    # proposed fix for a human to accept or ignore.
-    AUTO_FIX_TYPES = %w[wrong_number wrong_team home_away wrong_player wrong_line].freeze
+    # Every flag the second reviewer confirms is applied, whatever its type: the Export page runs straight through to
+    # the voices, so a fix left for a human was a fix nobody made (a confirmed "invented" title-game win went out on
+    # air). The Export page lists every flag with Undo / Use this fix buttons instead. Only a fix that repeats a
+    # neighboring turn is held back for a human.
 
-    Issue = Struct.new(:turn, :type, :claim, :evidence, :fix, :rejection, keyword_init: true)
+    Issue = Struct.new(:turn, :type, :claim, :evidence, :fix, :rejection, keyword_init: true) do
+      def to_h_for(turns, kind)
+        original = turns[turn - 1]
+        { kind: kind, turn: turn, speaker: original[:speaker], said: original[:text], type: type, problem: claim,
+          source: evidence, fix: fix, reason: rejection.presence, applied: kind == "fixed" }
+      end
+    end
 
     SYSTEM_PROMPT = <<~PROMPT.freeze
       You are the fact-checker for a two-host sports audio show. You are given the source documents the script was
@@ -88,14 +94,19 @@ module Podcast
 
     CONFIRM_PROMPT = <<~PROMPT.freeze
       You are the second reviewer on a sports-show fact-check. A first reviewer flagged one line of dialogue as
-      contradicting the source documents. Decide whether the flag is correct. Be skeptical: reject it if the line is
-      supported by the sources under a reasonable reading, if the reviewer misread the source, or if the proposed fix
-      itself adds ANY detail (a play, a sequence, a reason, a number) the sources don't state. Also reject any flag
+      contradicting the source documents. Decide whether the LINE is wrong. Be skeptical: reject the flag if the line
+      is supported by the sources under a reasonable reading, or if the reviewer misread the source. Judge the line,
+      not the fix: if the line is wrong but the proposed fix adds a detail (a play, a sequence, a reason, a number) the
+      sources don't state, the flag is still CONFIRMED and you write a better fix yourself. Also reject any flag
       about a show name, an introduction or sign-off, a "Next Episode" tease, or a date or weekday: the episode is one
       show named "#{ScriptWriter::SHOW_NAME}" and the sources' show directives intentionally don't apply. Note that in a "THIS WEEK AT A GLANCE" row, "Record Entering"
       is the record before the game and "Ranking" is the poll ranking after the week; the CFP table is separate.
 
-      Answer with exactly one line: `CONFIRMED` or `REJECTED: <reason>`.
+      Answer with nothing but your verdict, no reasoning before it:
+      - `CONFIRMED` when the line is wrong and the proposed fix is fine;
+      - `CONFIRMED` and, on the next line, `FIX: <complete replacement turn text>` when the line is wrong but the
+        proposed fix adds something the sources don't state (change as little of the line as possible);
+      - `REJECTED: <reason>` when the line is supported by the sources.
     PROMPT
 
     def initialize(turns:, source_paths:, model: nil)
@@ -113,11 +124,16 @@ module Podcast
       end
       issues = issues.uniq(&:turn)
       confirmed, @rejected = issues.partition { |issue| confirmed?(issue) }
-      fixed, @needs_review = confirmed.partition { |issue| AUTO_FIX_TYPES.include?(issue.type) }
-      fixed, copycats = fixed.partition { |issue| own_words?(issue) }
-      copycats.each { |issue| issue.claim = "#{issue.claim} (NOT applied: the proposed fix repeats a neighboring turn's wording)" }
-      @needs_review.concat(copycats)
+      fixed, @needs_review = confirmed.partition { |issue| own_words?(issue) }
+      @needs_review.each { |issue| issue.claim = "#{issue.claim} (NOT applied: the proposed fix repeats a neighboring turn's wording)" }
       [ fixed, apply(fixed) ]
+    end
+
+    # Every flag with the line as written and the fix, for the Export page's fact-check list (factcheck.json).
+    def self.issues_json(fixed, turns, needs_review = [], rejected = [])
+      fixed.map { |issue| issue.to_h_for(turns, "fixed") } +
+        needs_review.map { |issue| issue.to_h_for(turns, "needs_review") } +
+        rejected.map { |issue| issue.to_h_for(turns, "rejected") }
     end
 
     def self.report(fixed, turns, needs_review = [], rejected = [])
@@ -178,8 +194,27 @@ module Podcast
         Reviewer's source quote: #{issue.evidence}
         Reviewer's proposed fix: #{issue.fix}
       PROMPT
-      issue.rejection = reply.strip.delete_prefix("REJECTED:").strip
-      reply.strip.start_with?("CONFIRMED")
+      verdict(issue, reply)
+    end
+
+    # The reviewer is told to answer with the verdict alone but sometimes reasons first, so the LAST verdict word in
+    # the reply counts (a reply that argued its way to "CONFIRMED" was once read as a rejection).
+    def verdict(issue, reply)
+      last = reply.scan(/\b(CONFIRMED|REJECTED)\b:?[ \t]*(.*)$/).last
+      unless last
+        issue.rejection = "the second reviewer gave no verdict: #{reply.strip.truncate(200)}"
+        return false
+      end
+
+      if last.first == "REJECTED"
+        issue.rejection = last.last.presence || "no reason given"
+        return false
+      end
+
+      issue.rejection = nil
+      better = reply[/^FIX:[ \t]*(.+)\z/m, 1]&.strip&.sub(/\A(ARLIS|TY):\s*/, "")&.tr("\n", " ")
+      issue.fix = better if better.present?
+      true
     end
 
     def confirm_chat
