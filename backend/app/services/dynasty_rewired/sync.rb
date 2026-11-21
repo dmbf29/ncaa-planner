@@ -9,8 +9,9 @@ module DynastyRewired
   #   rankings   - the Top 25 for the week: media poll before CFP_FIRST_WEEK, the CFP poll from then on
   #                (every poll the API has for the week is also kept in PollRanking)
   #   recruiting - the national recruiting class rankings, kept current until the class is finalized
+  #   awards     - the season's award winners, matched to roster players (never overwrites a saved winner)
   class Sync
-    SECTIONS = %w[results box_scores rankings recruiting].freeze
+    SECTIONS = %w[results box_scores rankings recruiting awards].freeze
     CFP_FIRST_WEEK = 10
 
     def initialize(season, client: Client.new)
@@ -25,7 +26,8 @@ module DynastyRewired
         results: results_json,
         box_scores: box_scores_json,
         rankings: rankings_json,
-        recruiting: recruiting_json
+        recruiting: recruiting_json,
+        awards: awards_json
       }
     end
 
@@ -37,6 +39,7 @@ module DynastyRewired
       saved[:box_scores] = apply_box_scores if sections.include?("box_scores")
       saved[:rankings] = apply_rankings if sections.include?("rankings")
       saved[:recruiting] = apply_recruiting if sections.include?("recruiting")
+      saved[:awards] = apply_awards if sections.include?("awards")
       @plan = nil
       saved
     end
@@ -49,19 +52,20 @@ module DynastyRewired
         schedule = @client.schedule(@season.year)
         {
           stage: schedule.dig("currentStage", "label"),
-          results: week_results(schedule, colleges),
+          results: week_results(schedule, colleges, CfpRounds.new(@client.postseason(@season.year))),
           box_scores: box_score_plans(@client.box_scores(@season.year), colleges),
           rankings: ranking_plans(@client.rankings(@season.year), colleges),
-          recruiting: ClassRankings.new(@client.recruiting(@season.year), season: @season, colleges: colleges).call
+          recruiting: ClassRankings.new(@client.recruiting(@season.year), season: @season, colleges: colleges).call,
+          awards: AwardWinners.new(@client.awards(@season.year), season: @season, colleges: colleges).call
         }
       end
     end
 
-    def week_results(schedule, colleges)
+    def week_results(schedule, colleges, rounds)
       schedule["weeks"].filter_map do |week|
         next unless WeekResults.game_week_number(week["label"])
 
-        WeekResults.new(week, season: @season, colleges: colleges).call
+        WeekResults.new(week, season: @season, colleges: colleges, rounds: rounds).call
       rescue ActiveRecord::RecordNotFound
         nil # the API has a week this season doesn't
       end
@@ -106,17 +110,18 @@ module DynastyRewired
 
     def results_json
       weeks = plan[:results].filter_map do |week|
-        next if week.new_scores.empty? && week.scheduled.empty? && week.conflicts.empty? && week.unmatched.empty?
+        next if week.new_scores.empty? && week.scheduled.empty? && week.tagged.empty? && week.conflicts.empty? && week.unmatched.empty?
 
         {
           week_number: week.week_number,
           new_games: week.new_scores.map { |row| row[:game] }.uniq.size,
           scheduled_games: week.scheduled.size,
+          tagged_games: week.tagged.size,
           conflicts: week.conflicts.map { |row| { game: row[:label], team: row[:college].name, saved: row[:saved], api: row[:score] } },
           unmatched: week.unmatched.map { |game| "#{game['awayName']} @ #{game['homeName']}" }
         }
       end
-      { weeks: weeks, new_games: weeks.sum { |week| week[:new_games] }, scheduled_games: weeks.sum { |week| week[:scheduled_games] } }
+      { weeks: weeks, new_games: weeks.sum { |week| week[:new_games] }, scheduled_games: weeks.sum { |week| week[:scheduled_games] }, tagged_games: weeks.sum { |week| week[:tagged_games] } }
     end
 
     def box_scores_json
@@ -168,11 +173,36 @@ module DynastyRewired
       }
     end
 
+    def awards_json
+      result = plan[:awards]
+      by_status = result.rows.group_by(&:status)
+      {
+        state: result.state,
+        expected: result.expected,
+        new: Array(by_status[:new]).map { |row| award_json(row) },
+        same: Array(by_status[:same]).size,
+        differs: Array(by_status[:differs]).map { |row| award_json(row).merge(saved: row.saved) },
+        held: (by_status.slice(:unknown_award, :unmatched_school, :no_player, :several_players).values.flatten).map { |row| award_json(row).merge(reason: AWARD_HOLD_REASONS[row.status]) }
+      }
+    end
+
+    AWARD_HOLD_REASONS = {
+      unknown_award: "No award with this name here",
+      unmatched_school: "School not in your list",
+      no_player: "No player with this name on the school's roster",
+      several_players: "Several roster players share this name"
+    }.freeze
+
+    def award_json(row)
+      { award: row.award&.name || "Unknown award", winner: row.winner, school: row.school, position: row.position }
+    end
+
     def apply_results
       rows = plan[:results].flat_map(&:new_scores)
       scheduled = plan[:results].flat_map(&:scheduled)
-      WeekResults.commit(rows, scheduled)
-      (rows.map { |row| row[:game] } + scheduled.map { |row| row[:game] }).uniq.size
+      tagged = plan[:results].flat_map(&:tagged)
+      WeekResults.commit(rows, scheduled, tagged)
+      (rows.map { |row| row[:game] } + scheduled.map { |row| row[:game] } + tagged).uniq.size
     end
 
     def apply_box_scores
@@ -185,6 +215,12 @@ module DynastyRewired
         )
       end
       imports.size
+    end
+
+    def apply_awards
+      rows = plan[:awards].rows
+      importable = rows.count { |row| row.status == :new }
+      importable - AwardWinners.commit(@season, rows).size
     end
 
     def apply_recruiting

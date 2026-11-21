@@ -57,6 +57,16 @@ module DynastyRewired
       games
     end
 
+    # The playoff bracket (`slots`, in bracket order) and past national championships.
+    def postseason(year)
+      get("leagues/#{league_id}/seasons/#{year}/postseason")["data"]
+    end
+
+    # Season awards: `winners` is one entry per award, `expected` how many the season will have.
+    def awards(year)
+      get("leagues/#{league_id}/seasons/#{year}/awards")["data"]
+    end
+
     # The roster captures (runs) and which schools each one covers: [{ "teamId", "name" }, ...] is under
     # runs[].schools. Use #roster for a school's players.
     def rosters(year)

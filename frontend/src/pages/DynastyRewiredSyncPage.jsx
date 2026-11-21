@@ -17,7 +17,10 @@ const SECTION_NOUNS = {
   boxScores: ["box score", "box scores"],
   rankings: ["Top 25", "Top 25s"],
   recruiting: ["class ranking", "class rankings"],
+  awards: ["award winner", "award winners"],
 };
+
+const WEEK_NAMES = { 15: "Conference championships", 16: "Bowl Week 1", 17: "Bowl Week 2", 18: "Bowl Week 3", 19: "Bowl Week 4" };
 
 const plural = (count, [one, many]) => `${count} ${count === 1 ? one : many}`;
 
@@ -54,16 +57,17 @@ function ResultsSection({ results, checked, onToggle }) {
     <SectionCard
       title="Game results"
       hint="Final scores for every game of each week, including the CPU games."
-      count={results.newGames + results.scheduledGames}
+      count={results.newGames + results.scheduledGames + results.taggedGames}
       checked={checked}
       onToggle={onToggle}
     >
       <ul className="space-y-1 text-sm text-textPrimary dark:text-white">
         {results.weeks.map((week) => (
           <li key={week.weekNumber}>
-            <span className="font-semibold">Week {week.weekNumber}</span>
+            <span className="font-semibold">{WEEK_NAMES[week.weekNumber] || `Week ${week.weekNumber}`}</span>
             {week.newGames > 0 && <span className="text-textSecondary"> · {plural(week.newGames, ["game", "games"])} missing a score</span>}
             {week.scheduledGames > 0 && <span className="text-textSecondary"> · {plural(week.scheduledGames, ["game", "games"])} to add to the schedule</span>}
+            {week.taggedGames > 0 && <span className="text-textSecondary"> · {plural(week.taggedGames, ["game", "games"])} to get a bowl name</span>}
             {week.conflicts.map((conflict) => (
               <Warning key={`${conflict.game}-${conflict.team}`}>
                 {conflict.game}: you have {conflict.team} at {conflict.saved}, Dynasty Rewired says {conflict.api}. Not changed.
@@ -272,10 +276,43 @@ function RecruitingSection({ recruiting, checked, onToggle }) {
   );
 }
 
+function AwardsSection({ awards, checked, onToggle }) {
+  return (
+    <SectionCard
+      title="Award winners"
+      hint="The season's award winners, matched to players on the winning school's roster. A winner you've already saved is never changed."
+      count={awards.new.length}
+      checked={checked}
+      onToggle={onToggle}
+    >
+      <ul className="space-y-1 text-sm text-textPrimary dark:text-white">
+        {awards.new.map((winner) => (
+          <li key={winner.award}>
+            <span className="font-semibold">{winner.award}</span>
+            <span className="text-textSecondary"> · {winner.winner} ({winner.position}, {winner.school})</span>
+          </li>
+        ))}
+      </ul>
+      {awards.differs.map((winner) => (
+        <Warning key={winner.award}>
+          {winner.award}: you have {winner.saved}, Dynasty Rewired says {winner.winner}. Not changed.
+        </Warning>
+      ))}
+      {awards.held.map((winner) => (
+        <Warning key={winner.award}>
+          Held back: {winner.award} ({winner.winner}, {winner.school}). {winner.reason}.
+        </Warning>
+      ))}
+      {awards.same > 0 && <p className="text-xs text-textSecondary">{awards.same} winners already saved.</p>}
+      {awards.state !== "available" && <p className="text-xs text-textSecondary">Awards aren&rsquo;t out yet ({awards.state}).</p>}
+    </SectionCard>
+  );
+}
+
 function DynastyRewiredSyncPage() {
   const { dynastyId, seasonId, year, error: seasonError } = useLatestSeason();
   const [preview, setPreview] = useState(null);
-  const [checked, setChecked] = useState({ results: false, boxScores: false, rankings: false, recruiting: false });
+  const [checked, setChecked] = useState({ results: false, boxScores: false, rankings: false, recruiting: false, awards: false });
   const [loading, setLoading] = useState(false);
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState(null);
@@ -284,10 +321,11 @@ function DynastyRewiredSyncPage() {
   const acceptPreview = (next) => {
     setPreview(next);
     setChecked({
-      results: next.results.newGames + next.results.scheduledGames > 0,
+      results: next.results.newGames + next.results.scheduledGames + next.results.taggedGames > 0,
       boxScores: next.boxScores.new.length > 0,
       rankings: next.rankings.some((item) => item.status === "new"),
       recruiting: next.recruiting.new + next.recruiting.changed > 0,
+      awards: next.awards.new.length > 0,
     });
   };
 
@@ -308,7 +346,7 @@ function DynastyRewiredSyncPage() {
   }, [dynastyId, check]);
 
   const importSelected = async () => {
-    const sections = Object.entries({ results: "results", boxScores: "box_scores", rankings: "rankings", recruiting: "recruiting" })
+    const sections = Object.entries({ results: "results", boxScores: "box_scores", rankings: "rankings", recruiting: "recruiting", awards: "awards" })
       .filter(([key]) => checked[key])
       .map(([, name]) => name);
     setImporting(true);
@@ -321,6 +359,7 @@ function DynastyRewiredSyncPage() {
           saved.boxScores != null && plural(saved.boxScores, SECTION_NOUNS.boxScores),
           saved.rankings != null && plural(saved.rankings, SECTION_NOUNS.rankings),
           saved.recruiting != null && plural(saved.recruiting, SECTION_NOUNS.recruiting),
+          saved.awards != null && plural(saved.awards, SECTION_NOUNS.awards),
         ]
           .filter(Boolean)
           .join(", "),
@@ -381,6 +420,7 @@ function DynastyRewiredSyncPage() {
             onToggle={() => setChecked((c) => ({ ...c, rankings: !c.rankings }))}
           />
           <RecruitingSection recruiting={preview.recruiting} checked={checked.recruiting} onToggle={() => setChecked((c) => ({ ...c, recruiting: !c.recruiting }))} />
+          <AwardsSection awards={preview.awards} checked={checked.awards} onToggle={() => setChecked((c) => ({ ...c, awards: !c.awards }))} />
 
           <div className="flex justify-end">
             <button
