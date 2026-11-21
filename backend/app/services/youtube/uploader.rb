@@ -8,9 +8,9 @@ module Youtube
     def initialize(game, path, title: nil, twitch_vod_id: nil, kind: "full", description: nil)
       @game = game
       @path = path
+      @kind = kind # default_title reads it
       @title = title.presence || default_title
       @twitch_vod_id = twitch_vod_id
-      @kind = kind
       @description = description
     end
 

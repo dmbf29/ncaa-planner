@@ -101,10 +101,22 @@ class CfpRankingsRevealMarkdownPresenter
                 "touchdown favorite\"). Talk in scenarios (\"if Marshall wins, ...\"), never announce a result. End with the sign-off."),
       "> - **Automatic bids:** follow THE PLAYOFF RULES exactly. A power conference's bid belongs only to the team that wins " \
       "its title game; before that game is played no team has it, and the bracket's bid holder is a projection. No title " \
-      "game outside the power conferences awards a bid. Never say a game is a rematch unless the document says REMATCH.",
+      "game outside the power conferences awards a bid. Never say a game is a rematch unless the document says REMATCH, " \
+      "and never say two teams \"meet again\" or \"see each other again\" unless the document says they already played.",
+      "> - **Byes and the bracket:** a team with a first-round bye does not play in the first round. Two teams can meet " \
+      "only where THE FIELD OF TWELVE puts them: a bye team and a first-round team meet no earlier than the quarterfinal, " \
+      "and only if the first-round team wins. When a conference champion outside the power conferences is left out of the " \
+      "field (it is ranked below the bid holder), say once in The Bracket that its title earns no bid, and do not tease " \
+      "it with \"we will get to that\" unless the later segment really does.",
       "> - **Quality wins and losses** are judged against THESE rankings, the way the committee does: a win over a team " \
       "ranked today counts, no matter what that team was ranked when they played. A bad loss is a loss to an unranked " \
       "team with a .500 record or worse.",
+      "> - **Stick to the document.** Use only facts, records, scores and counts that are written here: nothing from past " \
+      "seasons, no titles or reputations (no \"defending champions\"), no numbers you work out yourself. Counts come from " \
+      "the lists (OUR TEAMS has every record: count its teams with winning records before saying \"three of four\"), and a " \
+      "résumé's W and L are the truth: a game marked L is a loss, never a win. When you say how many teams share a spot " \
+      "(\"three SEC teams in a row\"), count them in THE RANKINGS. \"Biggest fallers\" means teams still ranked; a team that " \
+      "dropped out is a separate item.",
       "> - Say ranks and records in words (\"number seven\", \"twelve and oh\"). The opponents' winning percentage is " \
       "backstage: say \"one of the toughest schedules in the Top 25\", never a percentage.",
       ""
