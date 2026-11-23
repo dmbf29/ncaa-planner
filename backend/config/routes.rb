@@ -15,7 +15,10 @@ Rails.application.routes.draw do
           post :commit_roster_update
           post :start_roster_video
           get :roster_video_status
+          get :dynasty_sync
+          post :apply_dynasty_sync
         end
+        get :dynasty_options, on: :collection
         resources :squads, only: %i[index create update destroy]
         resources :position_boards, only: %i[index create update destroy]
         resources :players, only: %i[index create update destroy]

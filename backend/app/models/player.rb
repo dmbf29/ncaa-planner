@@ -2,6 +2,9 @@ class Player < ApplicationRecord
   belongs_to :team
   belongs_to :squad, optional: true
   belongs_to :position_board, optional: true
+  # The dynasty person this player is, set by TeamDynastySync once it has matched them.
+  belongs_to :student, optional: true
+  belongs_to :signed_recruit, optional: true
 
   has_one :roster_slot, dependent: :destroy
   has_many :player_flags, dependent: :destroy

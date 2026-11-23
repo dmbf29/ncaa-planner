@@ -1,0 +1,301 @@
+# Keeps a planner Team in step with the school it follows in a dynasty (team.dynasty + team.college).
+#
+# Every action is planned first (#plan, nothing saved) and then applied for the rows the user kept (#apply):
+# - updates:  planner players also on the dynasty roster whose ratings, class year, etc. differ. A planner
+#             recruit who now shows up on the roster (last year's class arriving) is also moved to rostered.
+# - missing:  dynasty roster players the planner doesn't have yet; created as rostered players.
+# - recruits: the school's signed recruits for the latest season the planner doesn't have yet; created as
+#             signed recruits. Also run on its own for teams with auto_import_signed_recruits on, whenever a
+#             SignedRecruit is saved (.import_signed_recruit).
+# - seniors:  rostered SR/SR(RS) players, to mark graduated. Doesn't need a dynasty.
+#
+# Matching a dynasty player to a planner player: the remembered link (players.student_id /
+# players.signed_recruit_id) first, then the name with punctuation and spacing ignored (Student.match_key). A
+# match is remembered when something is applied, so a later rename on either side doesn't break it.
+#
+# Graduated and departed planner players are matched too, but never changed or re-created: the planner is often
+# a step ahead of the dynasty (seniors graduated for next year while the dynasty's roster still has them).
+class TeamDynastySync
+  KINDS = %w[updates missing recruits seniors].freeze
+  SENIOR_CLASS_YEARS = %w[SR SR(RS)].freeze
+
+  # player attribute_values key => how to read it from a StudentSeason
+  ATTRIBUTES = {
+    "speed" => ->(ss) { ss.speed },
+    "acceleration" => ->(ss) { ss.acceleration },
+    "agility" => ->(ss) { ss.agility },
+    "change_of_direction" => ->(ss) { ss.change_of_direction },
+    "strength" => ->(ss) { ss.strength },
+    "awareness" => ->(ss) { ss.awareness },
+    "injury" => ->(ss) { ss.ratings&.dig("PINJ") },
+    "stamina" => ->(ss) { ss.ratings&.dig("PSTA") }
+  }.freeze
+
+  FIELDS = %w[class_year overall dev_trait archetype nil_amount].freeze
+
+  # Adds a just-saved signed recruit to every team following that school with auto-import on. Safe to call
+  # repeatedly: a recruit the team already has is skipped.
+  def self.import_signed_recruit(recruit)
+    college_season = recruit.college_season
+    Team.where(dynasty_id: college_season.season.dynasty_id, college_id: college_season.college_id,
+               auto_import_signed_recruits: true).find_each do |team|
+      sync = new(team)
+      next unless sync.recruit_college_season&.id == college_season.id # only the class being recruited now
+
+      sync.apply("recruits", [ recruit.id ])
+    end
+  end
+
+  def initialize(team)
+    @team = team
+  end
+
+  # The season whose roster the team is compared against: the latest one that has a roster for the school.
+  def roster_college_season
+    return unless @team.dynasty_connected?
+
+    @roster_college_season ||= CollegeSeason.joins(:season, :student_seasons)
+                                            .where(college_id: @team.college_id, seasons: { dynasty_id: @team.dynasty_id })
+                                            .order("seasons.year DESC").first
+  end
+
+  # Signed recruits come from the dynasty's latest season (the class signing now, arriving next season).
+  def recruit_college_season
+    return unless @team.dynasty_connected?
+
+    @recruit_college_season ||= CollegeSeason.joins(:season)
+                                             .where(college_id: @team.college_id, seasons: { dynasty_id: @team.dynasty_id })
+                                             .order("seasons.year DESC").first
+  end
+
+  def plan
+    {
+      roster_season_year: roster_college_season&.season&.year,
+      recruit_season_year: recruit_college_season&.season&.year,
+      updates: planned_updates.map { |row| row.except(:student_season, :player, :assign) },
+      missing: planned_missing.map { |row| row.except(:student_season) },
+      recruits: planned_recruits.map { |row| row.except(:recruit) },
+      seniors: planned_seniors.map { |row| row.except(:player) },
+      alumni_on_dynasty_roster: alumni_on_dynasty_roster
+    }
+  end
+
+  # Applies the planned rows whose keys are given (all of them when keys is nil). Returns how many were applied.
+  def apply(kind, keys = nil)
+    raise ArgumentError, "Unknown sync kind #{kind.inspect}" unless KINDS.include?(kind.to_s)
+
+    rows = send("planned_#{kind}")
+    rows = rows.select { |row| Array(keys).map(&:to_s).include?(row[:key].to_s) } unless keys.nil?
+    Player.transaction { rows.each { |row| send("apply_#{kind.to_s.singularize}", row) } }
+    rows.size
+  end
+
+  private
+
+  # --- planning ---
+
+  def roster
+    @roster ||= roster_college_season ? roster_college_season.student_seasons.includes(:student).to_a : []
+  end
+
+  def planned_updates
+    @planned_updates ||= roster.filter_map do |ss|
+      player = match_student(ss)
+      next unless player && active?(player)
+
+      assign = incoming_fields(ss)
+      changes = FIELDS.filter_map do |field|
+        next if assign[field].nil? || assign[field] == player[field]
+
+        { field: field, from: player[field], to: assign[field] }
+      end
+      ATTRIBUTES.each_key do |key|
+        value = assign["attribute_values"][key]
+        next if value.nil? || value == player.attribute_values[key]
+
+        changes << { field: key, from: player.attribute_values[key], to: value }
+      end
+      changes << { field: "status", from: "recruit", to: "rostered" } if player.recruit?
+      next if changes.empty?
+
+      { key: player.id, player_id: player.id, name: player.name, board: player.position_board&.name,
+        position: ss.position, changes: changes, player: player, student_season: ss, assign: assign }
+    end
+  end
+
+  def planned_missing
+    @planned_missing ||= roster.reject { |ss| match_student(ss) }.map do |ss|
+      { key: "ss-#{ss.id}", name: ss.student.name, position: ss.position, class_year: ss.class_year,
+        overall: ss.overall, board: board_meta(ss.position)&.dig(:board), student_season: ss }
+    end.sort_by { |row| -row[:overall].to_i }
+  end
+
+  def planned_recruits
+    @planned_recruits ||= begin
+      recruits = recruit_college_season ? recruit_college_season.signed_recruits.order(:id).to_a : []
+      recruits.reject { |recruit| match_recruit(recruit) }.map do |recruit|
+        { key: recruit.id, name: recruit.name, position: recruit.position, star_rating: recruit.star_rating,
+          class_year: recruit.class_year, transfer: recruit.transfer, overall: recruit.overall,
+          board: board_meta(recruit.position)&.dig(:board), recruit: recruit }
+      end
+    end
+  end
+
+  def planned_seniors
+    @planned_seniors ||= @team.players.rostered.where(class_year: SENIOR_CLASS_YEARS)
+                              .includes(:position_board).order(overall: :desc).map do |player|
+      { key: player.id, name: player.name, class_year: player.class_year, overall: player.overall,
+        board: player.position_board&.name, player: player }
+    end
+  end
+
+  # Planner players already graduated/departed who are still on the dynasty roster — left alone, just reported.
+  def alumni_on_dynasty_roster
+    roster.filter_map { |ss| (player = match_student(ss)) && !active?(player) ? player.name : nil }.sort
+  end
+
+  def incoming_fields(ss)
+    {
+      "class_year" => ss.class_year.presence,
+      "overall" => ss.overall,
+      "dev_trait" => ss.dev_trait.presence,
+      "archetype" => ss.archetype.presence,
+      "nil_amount" => ss.nil_amount,
+      "attribute_values" => ATTRIBUTES.transform_values { |read| read.call(ss) }.compact
+    }
+  end
+
+  # --- applying ---
+
+  def apply_update(row)
+    player = row[:player]
+    assign = row[:assign]
+    FIELDS.each { |field| player[field] = assign[field] unless assign[field].nil? }
+    player.attribute_values = (player.attribute_values || {}).merge(assign["attribute_values"])
+    player.status = "rostered" if player.recruit?
+    player.student_id = row[:student_season].student_id
+    player.position_board ||= board_for(row[:student_season].position)
+    player.save!
+  end
+
+  def apply_missing(row)
+    ss = row[:student_season]
+    assign = incoming_fields(ss)
+    player = @team.players.create!(
+      assign.merge("name" => ss.student.name, "status" => "rostered", "student_id" => ss.student_id,
+                   "position_board" => board_for(ss.position))
+    )
+    remember(player)
+  end
+
+  def apply_recruit(row)
+    recruit = row[:recruit]
+    player = @team.players.create!(
+      name: recruit.name, status: "recruit", signed: true, star_rating: recruit.star_rating,
+      class_year: recruit.class_year, overall: recruit.overall, nil_amount: recruit.nil_amount,
+      signed_recruit_id: recruit.id, student_id: recruit.student_id, position_board: board_for(recruit.position),
+      notes: recruit_note(recruit)
+    )
+    remember(player)
+  end
+
+  def apply_senior(row)
+    player = row[:player]
+    player.update!(status: "graduated")
+    # Same as marking a player graduated on the squad board: an alumnus no longer holds a depth-chart spot.
+    player.roster_slot&.destroy
+  end
+
+  def recruit_note(recruit)
+    parts = [ "Signed by #{recruit.college_season.college.name}" ]
+    parts << "portal transfer" if recruit.transfer
+    parts << recruit.class_year if recruit.class_year.present?
+    parts << recruit.state if recruit.state.present?
+    parts << "##{recruit.national_rank} national" if recruit.national_rank
+    parts << recruit.college_season.season.year.to_s
+    parts.join(" · ")
+  end
+
+  # --- matching ---
+
+  def players
+    @players ||= @team.players.includes(:position_board).to_a
+  end
+
+  def remember(player)
+    players << player
+    @by_student = @by_signed_recruit = @by_name = nil
+  end
+
+  def active?(player)
+    player.recruit? || player.rostered?
+  end
+
+  def by_student
+    @by_student ||= players.select(&:student_id).group_by(&:student_id)
+  end
+
+  def by_signed_recruit
+    @by_signed_recruit ||= players.select(&:signed_recruit_id).index_by(&:signed_recruit_id)
+  end
+
+  def by_name
+    @by_name ||= players.group_by { |player| Student.match_key(player.name) }
+  end
+
+  # An active player wins over an alumnus with the same name.
+  def pick(candidates)
+    Array(candidates).find { |player| active?(player) } || Array(candidates).first
+  end
+
+  def match_student(ss)
+    pick(by_student[ss.student_id]) || pick(unlinked(by_name[Student.match_key(ss.student.name)], ss.student_id))
+  end
+
+  def match_recruit(recruit)
+    by_signed_recruit[recruit.id] ||
+      (recruit.student_id && pick(by_student[recruit.student_id])) ||
+      pick(by_name[Student.match_key(recruit.name)]) ||
+      match_by_initial(recruit)
+  end
+
+  # Players already linked to a different dynasty person aren't name-matched to this one.
+  def unlinked(candidates, student_id)
+    Array(candidates).select { |player| player.student_id.nil? || player.student_id == student_id }
+  end
+
+  # A recruit read without a full first name ("J. Smith" or just "Smith"): same last name and first initial,
+  # only when that's one planner player.
+  def match_by_initial(recruit)
+    return if recruit.first_name.to_s.delete(".").length > 1
+
+    last = Student.match_key(recruit.last_name)
+    initial = recruit.first_name.to_s.downcase[0]
+    candidates = players.select do |player|
+      first, last_name = Student.split_full_name(player.name)
+      Student.match_key(last_name) == last && (initial.nil? || first.downcase.start_with?(initial))
+    end
+    candidates.one? ? candidates.first : nil
+  end
+
+  # --- boards ---
+
+  def board_meta(position)
+    PositionBoardMapping.resolve(PositionBoardMapping.canonical(position))
+  end
+
+  # The team's board for a dynasty position code (an exact board name first, then the usual mapping), created
+  # in its squad when the team doesn't have one yet — same as the original roster import.
+  def board_for(position)
+    return if position.blank?
+
+    boards = @team.position_boards.includes(:squad).to_a
+    code = position.to_s.upcase
+    exact = boards.find { |board| board.name.upcase == code }
+    return exact if exact
+
+    meta = board_meta(code) or return
+    boards.find { |board| board.squad.name == meta[:squad] && board.name.upcase == meta[:board].upcase } ||
+      @team.position_boards.create!(name: meta[:board], squad: @team.squads.find_or_create_by!(name: meta[:squad]))
+  end
+end

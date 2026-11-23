@@ -65,6 +65,19 @@ export const fetchSquadBoards = (teamId, squadId) =>
 
 export const createTeam = (payload) => api.post("/api/v1/teams", { team: payload }).then((r) => r.data);
 
+export const updateTeam = (teamId, payload) =>
+  api.put(`/api/v1/teams/${teamId}`, { team: payload }).then((r) => r.data);
+
+// The user's dynasties with the schools coached in each, for linking a team to one.
+export const fetchDynastyOptions = () => api.get("/api/v1/teams/dynasty_options").then((r) => r.data);
+
+// The team's dynasty link plus a preview of each sync action (updates / missing / recruits / seniors).
+export const fetchDynastySync = (teamId) => api.get(`/api/v1/teams/${teamId}/dynasty_sync`).then((r) => r.data);
+
+// Applies one sync action for the previewed rows kept (keys); resolves with a fresh preview plus `applied`.
+export const applyDynastySync = (teamId, kind, keys) =>
+  api.post(`/api/v1/teams/${teamId}/apply_dynasty_sync`, { kind, keys }).then((r) => r.data);
+
 export const importRoster = (teamId, payload) =>
   api.post(`/api/v1/teams/${teamId}/import_roster`, payload).then((r) => r.data);
 

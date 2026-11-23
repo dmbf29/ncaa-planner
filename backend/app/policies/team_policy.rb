@@ -13,6 +13,10 @@ class TeamPolicy < ApplicationPolicy
     true
   end
 
+  def dynasty_options?
+    true
+  end
+
   def import_roster?
     owner?
   end
@@ -30,6 +34,14 @@ class TeamPolicy < ApplicationPolicy
   end
 
   def commit_roster_update?
+    owner?
+  end
+
+  def dynasty_sync?
+    owner?
+  end
+
+  def apply_dynasty_sync?
     owner?
   end
 end

@@ -27,6 +27,9 @@ class SignedRecruit < ApplicationRecord
   belongs_to :week
   belongs_to :student, optional: true
 
+  # Planner teams following this school with auto-import on get the recruit added to their board.
+  after_commit :import_into_linked_teams, on: %i[create update]
+
   validates :last_name, presence: true
   validates :position, presence: true
   validates :star_rating, inclusion: { in: 1..5 }, allow_nil: true
@@ -34,5 +37,14 @@ class SignedRecruit < ApplicationRecord
 
   def name
     [ first_name, last_name ].compact_blank.join(" ").strip
+  end
+
+  private
+
+  def import_into_linked_teams
+    TeamDynastySync.import_signed_recruit(self)
+  rescue StandardError => e
+    # Never let a planner-side problem undo or block recording the signing itself.
+    Rails.logger.warn("Auto-import of signed recruit #{id} failed: #{e.class}: #{e.message}")
   end
 end

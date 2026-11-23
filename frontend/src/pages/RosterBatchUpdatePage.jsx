@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import PageHeader from "../components/PageHeader";
 import Card from "../components/Card";
 import FileDropZone from "../components/FileDropZone";
+import DynastySyncPanel from "../components/DynastySyncPanel";
 import { fetchTeam, analyzeRosterUpdate, analyzeRosterUpdateVideo, commitRosterUpdate } from "../lib/apiClient";
 
 const CLASS_YEARS = ["FR", "FR(RS)", "SO", "SO(RS)", "JR", "JR(RS)", "SR", "SR(RS)"];
@@ -381,6 +382,8 @@ function RosterBatchUpdatePage() {
           </div>
         </Card>
       ) : !rows ? (
+        <>
+        <DynastySyncPanel teamId={id} />
         <Card>
           <div className="p-5 space-y-4">
             <h3 className="font-varsity text-lg uppercase tracking-[0.06em] text-charcoal dark:text-white">Upload Screenshots</h3>
@@ -459,6 +462,7 @@ function RosterBatchUpdatePage() {
             </button>
           </div>
         </Card>
+        </>
       ) : (
         <RosterUpdateReview
           rows={rows}

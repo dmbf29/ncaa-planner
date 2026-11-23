@@ -1,7 +1,7 @@
 module Api
   module V1
     class TeamsController < BaseController
-      before_action :set_team, only: %i[show update destroy import_roster analyze_roster_update commit_roster_update start_roster_video roster_video_status]
+      before_action :set_team, only: %i[show update destroy import_roster analyze_roster_update commit_roster_update start_roster_video roster_video_status dynasty_sync apply_dynasty_sync]
 
       def index
         teams = policy_scope(Team.includes(:squads).where(user: current_user))
@@ -29,6 +29,10 @@ module Api
       def update
         authorize @team
         if @team.update(team_params)
+          # Turning auto-import on also catches up on the recruits already signed.
+          if @team.saved_change_to_auto_import_signed_recruits?(to: true) && @team.dynasty_connected?
+            TeamDynastySync.new(@team).apply("recruits")
+          end
           render json: @team
         else
           render json: { error: @team.errors.full_messages.to_sentence, code: "unprocessable_entity" }, status: :unprocessable_entity
@@ -101,7 +105,64 @@ module Api
         render json: { error: e.message, code: "unprocessable_entity" }, status: :unprocessable_entity
       end
 
+      # The user's dynasties and the schools coached in each, for connecting a team (new or existing).
+      def dynasty_options
+        authorize Team
+        render json: dynasty_options_json
+      end
+
+      # The team's dynasty link (which dynasty/school it follows, the schools to pick from) and a preview of every
+      # sync action. Nothing is saved; see TeamDynastySync.
+      def dynasty_sync
+        authorize @team
+        render json: dynasty_sync_json
+      end
+
+      # Applies one sync action (params[:kind]) for the previewed rows the user kept (params[:keys]).
+      def apply_dynasty_sync
+        authorize @team
+        kind = params[:kind].to_s
+        unless TeamDynastySync::KINDS.include?(kind)
+          return render json: { error: "Unknown sync action", code: "unprocessable_entity" }, status: :unprocessable_entity
+        end
+        if kind != "seniors" && !@team.dynasty_connected?
+          return render json: { error: "Connect a dynasty school first", code: "unprocessable_entity" }, status: :unprocessable_entity
+        end
+
+        applied = TeamDynastySync.new(@team).apply(kind, Array(params[:keys]))
+        render json: dynasty_sync_json.merge(applied: applied, kind: kind)
+      rescue ActiveRecord::RecordInvalid => e
+        render json: { error: e.message, code: "unprocessable_entity" }, status: :unprocessable_entity
+      end
+
       private
+
+      def dynasty_sync_json
+        @team.reload
+        sync = TeamDynastySync.new(@team)
+        {
+          dynasty_id: @team.dynasty_id,
+          college_id: @team.college_id,
+          college_name: @team.college&.name,
+          dynasty_name: @team.dynasty&.name,
+          auto_import_signed_recruits: @team.auto_import_signed_recruits,
+          roster_updated_at: sync.roster_college_season&.student_seasons&.maximum(:updated_at),
+          dynasties: dynasty_options_json
+        }.merge(sync.plan)
+      end
+
+      # Each of the user's dynasties with the schools user coaches have had in it (latest first), so the usual
+      # pick is one click; any other school can still be chosen from the full college list.
+      def dynasty_options_json
+        policy_scope(Dynasty).order(:id).map do |dynasty|
+          coached = CollegeSeason.joins(:season, :college, :coach)
+                                 .where(seasons: { dynasty_id: dynasty.id })
+                                 .order("seasons.year DESC")
+                                 .pluck("colleges.id", "colleges.name", "coaches.name", "seasons.year")
+          colleges = coached.uniq(&:first).map { |id, name, coach, year| { id: id, name: name, coach: coach, year: year } }
+          { id: dynasty.id, name: dynasty.name, coached_colleges: colleges }
+        end
+      end
 
       def render_roster_video_dev_only
         render json: { error: "Roster video import only runs on a local development server", code: "dev_only" }, status: :forbidden
@@ -112,7 +173,7 @@ module Api
       end
 
       def team_params
-        params.require(:team).permit(:name, :college_id)
+        params.require(:team).permit(:name, :college_id, :dynasty_id, :auto_import_signed_recruits)
       end
 
       def commit_rows

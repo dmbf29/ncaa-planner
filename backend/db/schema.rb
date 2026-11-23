@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_11_20_120000) do
+ActiveRecord::Schema[8.0].define(version: 2026_11_23_160000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -351,10 +351,14 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_20_120000) do
     t.datetime "updated_at", null: false
     t.integer "recruit_status", default: 0, null: false
     t.integer "nil_amount"
+    t.bigint "student_id"
+    t.bigint "signed_recruit_id"
     t.index ["position_board_id", "status"], name: "index_players_on_position_board_id_and_status"
     t.index ["position_board_id"], name: "index_players_on_position_board_id"
     t.index ["recruit_status"], name: "index_players_on_recruit_status"
+    t.index ["signed_recruit_id"], name: "index_players_on_signed_recruit_id"
     t.index ["squad_id"], name: "index_players_on_squad_id"
+    t.index ["student_id"], name: "index_players_on_student_id"
     t.index ["team_id", "status"], name: "index_players_on_team_id_and_status"
     t.index ["team_id"], name: "index_players_on_team_id"
   end
@@ -767,7 +771,10 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_20_120000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.bigint "college_id"
+    t.bigint "dynasty_id"
+    t.boolean "auto_import_signed_recruits", default: false, null: false
     t.index ["college_id"], name: "index_teams_on_college_id"
+    t.index ["dynasty_id"], name: "index_teams_on_dynasty_id"
     t.index ["user_id", "name"], name: "index_teams_on_user_id_and_name", unique: true
     t.index ["user_id"], name: "index_teams_on_user_id"
   end
@@ -828,7 +835,9 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_20_120000) do
   add_foreign_key "player_flags", "flags"
   add_foreign_key "player_flags", "players"
   add_foreign_key "players", "position_boards"
+  add_foreign_key "players", "signed_recruits", on_delete: :nullify
   add_foreign_key "players", "squads"
+  add_foreign_key "players", "students", on_delete: :nullify
   add_foreign_key "players", "teams"
   add_foreign_key "players_of_the_week", "student_seasons"
   add_foreign_key "players_of_the_week", "weeks"
@@ -868,6 +877,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_20_120000) do
   add_foreign_key "student_seasons", "college_seasons"
   add_foreign_key "student_seasons", "students"
   add_foreign_key "teams", "colleges"
+  add_foreign_key "teams", "dynasties"
   add_foreign_key "teams", "users"
   add_foreign_key "weeks", "seasons"
 end
