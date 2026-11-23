@@ -77,6 +77,7 @@ module Api
           :notes,
           :squad_id,
           :priorities,
+          :starters_count,
           highlighted_attributes: [],
           target_archetypes: []
         )

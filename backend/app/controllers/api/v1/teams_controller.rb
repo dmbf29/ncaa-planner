@@ -197,6 +197,9 @@ module Api
               }
             }
           }
+        ).merge(
+          "college_name" => team.college&.name,
+          "college_logo_url" => (team.college.logo.url if team.college&.logo&.attached?)
         )
       end
     end
