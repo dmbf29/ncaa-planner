@@ -238,7 +238,7 @@ function tileLabel(week) {
   return `WK ${week.number}`;
 }
 
-function ScheduleTile({ week, isNext }) {
+function ScheduleTile({ week, isNext, isPast }) {
   const opp = week.opponent;
   const result = week.result;
 
@@ -289,9 +289,17 @@ function ScheduleTile({ week, isNext }) {
           </p>
         </>
       ) : (
-        <p className="py-3 text-center font-varsity text-xs tracking-widest text-textSecondary/50">
-          {week.conferenceChampionship ? "TBD" : "BYE"}
-        </p>
+        // An invisible copy of a game tile's body keeps empty slots the same height.
+        <div className="relative">
+          <div aria-hidden className="invisible">
+            <div className="my-1 h-6" />
+            <p className="text-[10px] leading-tight">&nbsp;</p>
+            <p className="mt-0.5 font-varsity text-[11px] leading-tight">&nbsp;</p>
+          </div>
+          <p className="absolute inset-0 flex items-center justify-center font-varsity text-xs tracking-widest text-textSecondary/50">
+            {week.conferenceChampionship && !isPast ? "TBD" : week.postSeason || week.conferenceChampionship ? "—" : "BYE"}
+          </p>
+        </div>
       )}
     </>
   );
@@ -319,10 +327,12 @@ function currentStreak(weeks) {
   return { won: last, count };
 }
 
-function ScheduleGrid({ weeks, nextWeekNumber }) {
-  // Postseason slots with no opponent yet are pure noise until the bracket is set.
-  const visible = weeks.filter((w) => !(w.postSeason && !w.opponent));
+function ScheduleGrid({ weeks, nextWeekNumber, postSeasonWeekIds }) {
+  // Postseason slots with no opponent are noise until some coached team plays
+  // that week; then every card keeps an empty slot so the grids line up.
+  const visible = weeks.filter((w) => !(w.postSeason && !w.opponent) || postSeasonWeekIds?.has(w.id));
   const streak = currentStreak(weeks);
+  const lastPlayedWeekNumber = Math.max(-1, ...weeks.filter((w) => w.result).map((w) => w.number));
 
   return (
     <div>
@@ -346,8 +356,51 @@ function ScheduleGrid({ weeks, nextWeekNumber }) {
       </SectionTitle>
       <div className="grid grid-cols-4 gap-1.5">
         {visible.map((week) => (
-          <ScheduleTile key={week.id} week={week} isNext={!week.result && week.number === nextWeekNumber} />
+          <ScheduleTile
+            key={week.id}
+            week={week}
+            isNext={!week.result && week.number === nextWeekNumber}
+            isPast={week.number < (nextWeekNumber ?? lastPlayedWeekNumber + 1)}
+          />
         ))}
+      </div>
+    </div>
+  );
+}
+
+function postseasonFinish(week) {
+  const { won, teamScore, opponentScore } = week.result;
+  const name = week.name || "";
+  if (/championship/i.test(name)) return won ? "National Champions" : "Title Game Loss";
+  if (/semifinal/i.test(name)) return won ? "Semifinal Win" : "Semifinal Loss";
+  return `${won ? "Bowl Win" : "Bowl Loss"} ${teamScore}-${opponentScore}`;
+}
+
+// Shown once a team's last postseason game is in the books.
+function PostseasonFinishPanel({ week }) {
+  const opp = week.opponent;
+  const won = week.result.won;
+  return (
+    <div className="border-b border-border bg-charcoal/5 px-4 py-2.5 dark:bg-white/5">
+      <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-textSecondary">Season Complete</p>
+      <div className="mt-1.5 flex h-10 items-center gap-3">
+        {opp ? <TeamLogo src={opp.logoUrl} name={opp.name} className="h-8 w-8" /> : null}
+        <div className="min-w-0 flex-1">
+          <p
+            className={clsx(
+              "truncate font-varsity text-lg uppercase leading-tight tracking-[0.04em]",
+              won ? "text-success" : "text-danger",
+            )}
+          >
+            {postseasonFinish(week)}
+          </p>
+          {opp ? (
+            <p className="truncate text-xs text-textSecondary">
+              {opp.home ? "vs" : "at"} {opp.rank ? `#${opp.rank} ` : ""}
+              {opp.name}
+            </p>
+          ) : null}
+        </div>
       </div>
     </div>
   );
@@ -358,6 +411,11 @@ function NextGamePanel({ team }) {
 
   if (!nextGame) {
     const bowlEligible = (team.wins ?? 0) >= 6;
+    const lastBowl = (team.weeks || [])
+      .filter((w) => w.postSeason && !w.conferenceChampionship && w.result)
+      .sort((a, b) => a.number - b.number)
+      .at(-1);
+    if (lastBowl) return <PostseasonFinishPanel week={lastBowl} />;
     return (
       <div className="border-b border-border bg-charcoal/5 px-4 py-2.5 dark:bg-white/5">
         <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-textSecondary">
@@ -450,7 +508,7 @@ function HeaderWrapper({ to, children }) {
   );
 }
 
-function TeamDashboardCard({ team, dynastyId, seasonId }) {
+function TeamDashboardCard({ team, dynastyId, seasonId, postSeasonWeekIds }) {
   const record = team.wins != null || team.losses != null ? `${team.wins ?? 0}-${team.losses ?? 0}` : "—";
   const weeks = (team.weeks || []).filter((w) => w.number !== 0);
 
@@ -502,7 +560,7 @@ function TeamDashboardCard({ team, dynastyId, seasonId }) {
 
       <div className="space-y-3 px-4 py-3">
         <PerGameGroup teamStats={team.teamStats} />
-        <ScheduleGrid weeks={weeks} nextWeekNumber={team.nextGame?.week.number} />
+        <ScheduleGrid weeks={weeks} nextWeekNumber={team.nextGame?.week.number} postSeasonWeekIds={postSeasonWeekIds} />
         {team.statLeaders ? (
           <StatLeadersGroup statLeaders={team.statLeaders} />
         ) : (

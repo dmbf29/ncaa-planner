@@ -105,6 +105,12 @@ function DynastyShowPage() {
   }, [dynastyId, seasonId, navigate]);
 
   const coachedConferences = dashboard ? [...new Set(dashboard.teams.map((team) => team.college.conference))] : [];
+  // Postseason weeks any coached team plays in, so every card shows the same schedule slots.
+  const postSeasonWeekIds = new Set(
+    (dashboard?.teams || []).flatMap((team) =>
+      (team.weeks || []).filter((week) => week.postSeason && week.opponent).map((week) => week.id),
+    ),
+  );
 
   const handleDeleteSeason = async () => {
     const message = `Delete the ${dashboard?.year} season? This permanently removes its weeks, games, stats, standings, and rosters for every team. This cannot be undone.`;
@@ -146,7 +152,12 @@ function DynastyShowPage() {
           <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-4">
             {dashboard.teams.map((team) => (
               <div key={team.id} className={clsx(team.id !== activeTeamId && "hidden lg:block")}>
-                <TeamDashboardCard team={team} dynastyId={dynastyId} seasonId={seasonId} />
+                <TeamDashboardCard
+                  team={team}
+                  dynastyId={dynastyId}
+                  seasonId={seasonId}
+                  postSeasonWeekIds={postSeasonWeekIds}
+                />
               </div>
             ))}
           </div>
