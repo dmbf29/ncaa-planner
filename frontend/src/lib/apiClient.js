@@ -699,8 +699,8 @@ export const confirmCoachSchedule = (token) => api.post(`/api/v1/schedules/${tok
 export const fetchDynastyRewiredSync = (dynastyId, seasonId) =>
   api.get(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/dynasty_rewired_sync`).then((r) => r.data);
 
-export const runDynastyRewiredSync = (dynastyId, seasonId, sections) =>
-  api.post(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/dynasty_rewired_sync`, { sections }).then((r) => r.data);
+export const runDynastyRewiredSync = (dynastyId, seasonId, sections, { narratives = false } = {}) =>
+  api.post(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/dynasty_rewired_sync`, { sections, narratives }).then((r) => r.data);
 
 // Rosters from Dynasty Rewired, one school per request (a school is one API call): `apply` false checks, true saves.
 export const fetchDynastyRewiredRosterSchools = (dynastyId, seasonId) =>

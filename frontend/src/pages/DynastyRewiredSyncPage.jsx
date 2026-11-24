@@ -83,7 +83,7 @@ function ResultsSection({ results, checked, onToggle }) {
   );
 }
 
-function BoxScoresSection({ boxScores, checked, onToggle }) {
+function BoxScoresSection({ boxScores, checked, onToggle, narratives, onToggleNarratives }) {
   return (
     <SectionCard
       title="Box scores"
@@ -100,6 +100,12 @@ function BoxScoresSection({ boxScores, checked, onToggle }) {
           </li>
         ))}
       </ul>
+      {boxScores.new.length > 0 && (
+        <label className={`flex items-center gap-2 text-sm text-textPrimary dark:text-white ${checked ? "" : "opacity-50"}`}>
+          <input type="checkbox" checked={checked && narratives} disabled={!checked} onChange={onToggleNarratives} className="h-4 w-4 accent-burnt" />
+          Write each game&rsquo;s narrative summary and players of the game after importing (one AI call per game)
+        </label>
+      )}
       {boxScores.held.map((game) => (
         <Warning key={game.label}>
           Held back: {game.label}. {game.reason}
@@ -313,6 +319,8 @@ function DynastyRewiredSyncPage() {
   const { dynastyId, seasonId, year, error: seasonError } = useLatestSeason();
   const [preview, setPreview] = useState(null);
   const [checked, setChecked] = useState({ results: false, boxScores: false, rankings: false, recruiting: false, awards: false });
+  const [narratives, setNarratives] = useState(true);
+  const [narrativeErrors, setNarrativeErrors] = useState([]);
   const [loading, setLoading] = useState(false);
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState(null);
@@ -351,12 +359,14 @@ function DynastyRewiredSyncPage() {
       .map(([, name]) => name);
     setImporting(true);
     setError(null);
+    setNarrativeErrors([]);
     try {
-      const { saved, preview: next } = await runDynastyRewiredSync(dynastyId, seasonId, sections);
+      const { saved, preview: next } = await runDynastyRewiredSync(dynastyId, seasonId, sections, { narratives: checked.boxScores && narratives });
       setSavedMessage(
         [
           saved.results != null && `${plural(saved.results, ["game", "games"])} of scores`,
           saved.boxScores != null && plural(saved.boxScores, SECTION_NOUNS.boxScores),
+          saved.narratives > 0 && plural(saved.narratives, ["narrative summary", "narrative summaries"]),
           saved.rankings != null && plural(saved.rankings, SECTION_NOUNS.rankings),
           saved.recruiting != null && plural(saved.recruiting, SECTION_NOUNS.recruiting),
           saved.awards != null && plural(saved.awards, SECTION_NOUNS.awards),
@@ -364,6 +374,7 @@ function DynastyRewiredSyncPage() {
           .filter(Boolean)
           .join(", "),
       );
+      setNarrativeErrors(saved.narrativeErrors || []);
       acceptPreview(next);
     } catch (err) {
       setError(err.message);
@@ -407,12 +418,21 @@ function DynastyRewiredSyncPage() {
 
       {(seasonError || error) && <p className="text-sm text-danger">{seasonError || error}</p>}
       {savedMessage && <p className="rounded-md bg-success/10 px-3 py-2 text-sm text-success">Saved {savedMessage}.</p>}
+      {narrativeErrors.length > 0 && (
+        <Warning>Couldn&rsquo;t write the narrative summary for {narrativeErrors.join("; ")}. Its stats were saved; generate it from the game&rsquo;s page.</Warning>
+      )}
       {loading && !preview && <p className="text-sm text-textSecondary">Checking Dynasty Rewired (about 10 seconds)...</p>}
 
       {preview && (
         <>
           <ResultsSection results={preview.results} checked={checked.results} onToggle={() => setChecked((c) => ({ ...c, results: !c.results }))} />
-          <BoxScoresSection boxScores={preview.boxScores} checked={checked.boxScores} onToggle={() => setChecked((c) => ({ ...c, boxScores: !c.boxScores }))} />
+          <BoxScoresSection
+            boxScores={preview.boxScores}
+            checked={checked.boxScores}
+            onToggle={() => setChecked((c) => ({ ...c, boxScores: !c.boxScores }))}
+            narratives={narratives}
+            onToggleNarratives={() => setNarratives((n) => !n)}
+          />
           <RankingsSection
             rankings={preview.rankings}
             importable={importableRankings}
@@ -429,7 +449,7 @@ function DynastyRewiredSyncPage() {
               disabled={importing || loading || !anyChecked}
               className="rounded-md bg-burnt px-4 py-2 text-sm font-semibold text-white shadow-card transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {importing ? "Importing..." : "Import selected"}
+              {importing ? (checked.boxScores && narratives ? "Importing and writing summaries..." : "Importing...") : "Import selected"}
             </button>
           </div>
         </>

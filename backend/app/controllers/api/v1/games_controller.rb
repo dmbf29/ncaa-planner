@@ -264,8 +264,8 @@ module Api
         return nil unless @game.played? || @game.box_score_screenshots.attached? || @game.home_stat_screenshots.attached? || @game.away_stat_screenshots.attached?
 
         {
-          college_stats: @game.college_game_stats.includes(:college).map { |stat| existing_college_stat_json(stat) },
-          player_stats: existing_player_stats_json,
+          college_stats: saved_stats.college_stats,
+          player_stats: saved_stats.player_stats,
           narrative: {
             narrative_summary: @game.narrative_summary,
             additional_context: @game.additional_context,
@@ -287,34 +287,8 @@ module Api
         @away_roster ||= GameStats::Roster.for(@game.away_college, @game.week.season)
       end
 
-      def existing_college_stat_json(stat)
-        { team: stat.college.name, fields: stat.attributes.slice(*GameStats::StatFields::COLLEGE_FIELDS.map(&:to_s)) }
-      end
-
-      # A StudentGameStat holds every category's columns on one row (a
-      # rushing QB has both passing_* and rushing_* filled in), but the
-      # review form expects one row per category — same shape a fresh
-      # extraction produces — so split back out, skipping categories this
-      # player has no values in.
-      def existing_player_stats_json
-        @game.student_game_stats.includes(student_season: [ :student, { college_season: :college } ]).flat_map do |stat|
-          GameStats::StatFields::CATEGORIES.filter_map { |category| existing_player_category_row(stat, category) }
-        end
-      end
-
-      def existing_player_category_row(stat, category)
-        columns = GameStats::StatFields::PLAYER_FIELDS.select { |field| field.to_s.start_with?("#{category}_") }
-        fields = columns.index_with { |column| stat.public_send(column) }
-        return nil if GameStats::StatFields.empty_line?(fields)
-
-        student_season = stat.student_season
-        {
-          student_season_id: stat.student_season_id,
-          display_name: student_season.student.name,
-          team: student_season.college_season.college.name,
-          category: category,
-          fields: fields
-        }
+      def saved_stats
+        GameStats::SavedStats.new(@game)
       end
 
       def analysis_json(result)

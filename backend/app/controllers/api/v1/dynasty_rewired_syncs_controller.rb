@@ -15,7 +15,7 @@ module Api
 
       def create
         sync = DynastyRewired::Sync.new(@season)
-        saved = sync.apply(params[:sections])
+        saved = sync.apply(params[:sections], narratives: ActiveModel::Type::Boolean.new.cast(params[:narratives]))
         render json: { saved: saved, preview: sync.preview }
       rescue DynastyRewired::Client::Error => e
         render json: { error: e.message, code: "dynasty_rewired_error" }, status: :bad_gateway

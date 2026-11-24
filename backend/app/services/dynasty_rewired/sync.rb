@@ -31,12 +31,17 @@ module DynastyRewired
       }
     end
 
-    # Returns how much of each ticked section was saved; call #preview again for what's left.
-    def apply(sections)
+    # Returns how much of each ticked section was saved; call #preview again for what's left. With narratives: true,
+    # each box score imported here also gets the game page's AI narrative summary and players of the game.
+    def apply(sections, narratives: false)
       sections = Array(sections).map(&:to_s) & SECTIONS
       saved = {}
       saved[:results] = apply_results if sections.include?("results")
-      saved[:box_scores] = apply_box_scores if sections.include?("box_scores")
+      if sections.include?("box_scores")
+        games = apply_box_scores
+        saved[:box_scores] = games.size
+        saved[:narratives], saved[:narrative_errors] = write_narratives(games) if narratives
+      end
       saved[:rankings] = apply_rankings if sections.include?("rankings")
       saved[:recruiting] = apply_recruiting if sections.include?("recruiting")
       saved[:awards] = apply_awards if sections.include?("awards")
@@ -214,7 +219,42 @@ module DynastyRewired
           narrative: nil, college_stats: mapped.college_stats, player_stats: mapped.player_stats
         )
       end
-      imports.size
+      imports.map { |item| item[:mapped].game }
+    end
+
+    # The same AI pass as the game page's "Generate" button, over the stats just saved. The calls run side by side
+    # (one per game); a game whose call fails keeps its stats and is listed so it can be written from its page.
+    def write_narratives(games)
+      jobs = games.map do |game|
+        stats = GameStats::SavedStats.new(game)
+        college_stats = stats.college_stats
+        player_stats = stats.player_stats
+        synthesizer = GameStats::NarrativeSynthesizer.new(home_college: game.home_college, away_college: game.away_college)
+        thread = Thread.new do
+          Rails.application.executor.wrap do
+            synthesizer.call(college_stats: college_stats, player_stats: player_stats,
+                             additional_context: game.additional_context, scoring_summary: game.scoring_summary)
+          end
+        rescue StandardError => e
+          e
+        end
+        [ game, thread ]
+      end
+
+      errors = []
+      jobs.each do |game, thread|
+        result = ActiveSupport::Dependencies.interlock.permit_concurrent_loads { thread.value }
+        next errors << "#{game.away_college.name} @ #{game.home_college.name}: #{result.message}" if result.is_a?(Exception)
+
+        game.update!(
+          narrative_summary: result[:narrative_summary].presence,
+          offensive_player_of_game_id: result[:offense_player_of_game_id],
+          offensive_player_stat_line: result[:offense_player_stat_line].presence,
+          defensive_player_of_game_id: result[:defense_player_of_game_id],
+          defensive_player_stat_line: result[:defense_player_stat_line].presence
+        )
+      end
+      [ jobs.size - errors.size, errors ]
     end
 
     def apply_awards
