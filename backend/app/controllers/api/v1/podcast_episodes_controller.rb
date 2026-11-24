@@ -52,13 +52,15 @@ module Api
       end
 
       # Throws away an episode's working files and cover so it can be made again from scratch (for example after the
-      # source data was fixed). A published episode stays live in the feed until publishing again replaces it.
+      # source data was fixed). `keep_art: true` keeps the cover (the art step skips a cover that's already there), for
+      # when the games and picks it shows haven't changed. A published episode stays live in the feed until publishing
+      # again replaces it.
       def reset
         authorize @season, :manage_podcast_episode?
         return render_error("A step is running; wait for it to finish.", :conflict) if @status.running?
 
         FileUtils.rm_rf(@status.dir)
-        FileUtils.rm_f(@status.art_file)
+        FileUtils.rm_f(@status.art_file) unless ActiveModel::Type::Boolean.new.cast(params[:keep_art])
         render json: @status.to_h
       end
 

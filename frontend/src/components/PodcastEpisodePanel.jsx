@@ -445,12 +445,14 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
   // A published episode keeps its number when it is published again.
   const episodeToPublish = steps.published ? episode.published.episode : episodeNumber === "" ? episode?.suggestedEpisode : Number(episodeNumber);
 
-  const startOver = async () => {
+  // keepArt keeps the cover (for when the source data changed but the games and picks on it didn't).
+  const startOver = async (keepArt = false) => {
     const live = steps.published ? "\n\nThe published episode stays in the feed until you publish the new one over it." : "";
+    const what = keepArt ? "script and audio (the cover stays)" : "script, audio and cover";
     const ok = window.confirm(
-      `Throw away this episode's script, audio and cover and start again?\n\nMaking it again uses API and voice credits.${live}`,
+      `Throw away this episode's ${what} and start again?\n\nMaking it again uses API and voice credits.${live}`,
     );
-    if (ok) await start("reset");
+    if (ok) await start("reset", keepArt ? { keepArt: true } : {});
   };
 
   const publish = () => {
@@ -568,7 +570,10 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
                       Regenerate art
                     </button>
                   )}
-                  <button type="button" disabled={busy} onClick={startOver} className={buttonSecondary}>
+                  <button type="button" disabled={busy} onClick={() => startOver(true)} className={buttonSecondary}>
+                    Start over, keep cover
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => startOver(false)} className={buttonSecondary}>
                     Start over
                   </button>
                 </div>
