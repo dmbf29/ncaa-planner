@@ -43,7 +43,8 @@ class BigGameBreakdownMarkdownPresenter
     "backs it up. Only name players listed there; never invent a candidate.",
     "HOME AND AWAY: only a regular-season game or a College Football Playoff first-round game has a home team. A game " \
     "listed with \"vs\" (a conference championship, a bowl, a later playoff round) is at a neutral site: never say " \
-    "hosting, visiting, at home, on the road, home field, home crowd or home cooking about it.",
+    "hosting, visiting, at home, on the road, home field, home crowd or home cooking about it. A game listed with " \
+    "\"@\" has a home team; never call it neutral-site, including a team's earlier games (\"(home)\" means at home).",
     "A game tagged as a conference championship game is that conference's title game: name the conference every " \
     "time you introduce the game (\"the Sun Belt Championship Game\"), never just \"the conference championship\".",
     "Only our coaches' teams have player production on file. For any other team's player (an opponent's " \

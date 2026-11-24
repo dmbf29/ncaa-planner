@@ -932,7 +932,11 @@ class SeasonWeeksMarkdownPresenter
   def opponent_line(opponent)
     where = opponent[:home] || opponent[:neutral_site] ? "vs" : "@"
     tag = opponent[:user_coached] ? " [fellow user-coached team]" : ""
-    site = opponent[:neutral_site] ? " (neutral site)" : ""
+    # Spelled out both ways: a bare "vs" read as neutral turned a first-round home playoff game into a neutral-site one.
+    site = if opponent[:neutral_site] then " (neutral site)"
+    elsif opponent[:home] then " (home)"
+    else ""
+    end
     "#{where} #{opponent[:name]}#{site}#{tag}"
   end
 

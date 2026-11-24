@@ -110,7 +110,9 @@ module Podcast
       HOME AND AWAY: only a regular-season game and a College Football Playoff first-round game have a home team. A
       conference championship, a bowl game and every later playoff round is at a neutral site, so for those NEVER say
       home, away, hosting, visiting, "at home", "on the road", "home field", "home crowd" or "home cooking", and never
-      call either team the home or road team. The source marks these games "vs" or "neutral site".
+      call either team the home or road team. Go by the site the source gives each game: "(neutral site)" or
+      "neutral site" means nobody is home; "(home)", "at home", "on the road" or "@" means there IS a home team, so
+      never call that game neutral-site. "vs" alone doesn't say which.
     TEXT
 
     CONFERENCE_CHAMPIONSHIP_RULES = <<~TEXT.freeze
@@ -406,7 +408,7 @@ module Podcast
 
     # The other coached team this team's game was against, or nil.
     def coached_opponent(team)
-      opponent = team_section(team).to_s[/^- [WL] \d+-\d+ (?:vs|@) (.+?)(?: \(neutral site\))? \[fellow user-coached team\]/, 1]
+      opponent = team_section(team).to_s[/^- [WL] \d+-\d+ (?:vs|@) (.+?)(?: \((?:neutral site|home)\))? \[fellow user-coached team\]/, 1]
       opponent if opponent && team_headings.include?(opponent)
     end
 
