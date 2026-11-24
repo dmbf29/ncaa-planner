@@ -3,7 +3,7 @@ class Game < ApplicationRecord
   # regular-season games and non-playoff bowl games (e.g. "Alamo Bowl") —
   # only games in the actual College Football Playoff bracket get one.
   # first_round/quarterfinal/semifinal/championship line up 1:1 with the
-  # four post-season weeks Season#create_weeks generates ("Bowl Week 1"-4),
+  # four post-season weeks Season#create_weeks generates (Bowl Week 1, Bowl Week 2, CFP Semifinals, National Championship),
   # and championship doubles as the national championship marker since
   # it's always that bracket's last round.
   enum :cfp_round, { first_round: 0, quarterfinal: 1, semifinal: 2, championship: 3 }

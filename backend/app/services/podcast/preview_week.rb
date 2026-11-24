@@ -24,7 +24,7 @@ module Podcast
       return scoreboard_only(season, week_number, upcoming) unless first
 
       covered = first.post_season ? open_weeks.select { |week| week.number >= first.number && week.post_season } : [ first ]
-      label = covered.size > 1 ? "Bowl Season" : label(first)
+      label = covered.size > 1 ? span_label(covered) : label(first)
       Result.new(number: first.number, numbers: covered.map(&:number), label: label, scoreboard_week: nil, postseason: first.post_season)
     end
 
@@ -67,6 +67,14 @@ module Podcast
 
     def self.coached_ids(season)
       season.college_seasons.where.not(coach_id: nil).pluck(:college_id)
+    end
+
+    # Several postseason weeks at once: "Bowl Season" while there are still bowls to come, else the CFP rounds by
+    # name ("CFP Semifinals & National Championship").
+    def self.span_label(weeks)
+      return "Bowl Season" if weeks.any? { |week| week.number < Week::FIRST_CFP_ONLY_WEEK }
+
+      weeks.map { |week| label(week) }.join(" & ")
     end
 
     def self.label(week)

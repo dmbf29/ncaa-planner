@@ -14,7 +14,7 @@ module DynastyRewired
   class WeekResults
     Result = Struct.new(:week_number, :new_scores, :same, :conflicts, :unmatched, :not_final, :scheduled, :tagged, keyword_init: true)
 
-    BOWL_WEEK_OFFSET = 15
+    BOWL_WEEK_OFFSET = Week::BOWL_WEEK_OFFSET
     CONFERENCE_CHAMPIONSHIP_WEEK = 15
 
     def self.week_number(label)

@@ -23,7 +23,7 @@ module CfpRoundInference
   # round, alongside plenty of non-playoff bowls the same week — so that
   # week is deliberately left out here and resolved by the "first round"
   # text pattern below instead), 17 = Bowl Week 2 (quarterfinals), 18 =
-  # Bowl Week 3 (semifinals), 19 = Bowl Week 4 (always the national
+  # CFP Semifinals (the game's Bowl Week 3), 19 = National Championship (always the national
   # championship, regardless of how that game happens to be labeled).
   QUARTERFINAL_WEEK_NUMBER = 17
   SEMIFINAL_WEEK_NUMBER = 18

@@ -20,7 +20,7 @@ const SECTION_NOUNS = {
   awards: ["award winner", "award winners"],
 };
 
-const WEEK_NAMES = { 15: "Conference championships", 16: "Bowl Week 1", 17: "Bowl Week 2", 18: "Bowl Week 3", 19: "Bowl Week 4" };
+const WEEK_NAMES = { 15: "Conference championships", 16: "Bowl Week 1", 17: "Bowl Week 2", 18: "CFP Semifinals", 19: "National Championship" };
 
 const plural = (count, [one, many]) => `${count} ${count === 1 ? one : many}`;
 

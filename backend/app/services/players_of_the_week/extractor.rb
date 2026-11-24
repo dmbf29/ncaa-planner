@@ -95,13 +95,17 @@ module PlayersOfTheWeek
     # bare "WEEK N" also appears in post-season badges (e.g. "BOWL WEEK 1")
     # and would otherwise misresolve to regular-season week N. Anything else
     # falls back to an exact match against a week's name (covers
-    # "Conference Championship", "Bowl Week 1", etc.).
+    # "Conference Championship"). "BOWL WEEK N" goes by number, since weeks 18-19 are named for their CFP round.
     def resolve_week(season, raw_label)
       return nil if raw_label.blank?
 
       normalized = raw_label.strip
       if (match = normalized.match(SEASON_WEEK_PATTERN))
         return season.weeks.find_by(number: match[1].to_i)
+      end
+      return season.weeks.find_by(conference_championship: true) if normalized.match?(/conf(erence)?\s*champ/i)
+      if (match = normalized.match(/\Abowl\s*week\s*(\d+)\z/i))
+        return season.weeks.find_by(number: Week::BOWL_WEEK_OFFSET + match[1].to_i, post_season: true)
       end
 
       season.weeks.find { |week| week.name.present? && week.name.casecmp?(normalized) }

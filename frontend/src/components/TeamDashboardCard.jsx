@@ -230,7 +230,11 @@ function PrestigeStars({ value }) {
 
 function tileLabel(week) {
   if (week.conferenceChampionship) return "CONF";
-  if (week.postSeason) return `BOWL ${(week.name || "").match(/\d+/)?.[0] ?? ""}`.trim();
+  if (week.postSeason) {
+    if (/semifinal/i.test(week.name || "")) return "SEMIS";
+    if (/championship/i.test(week.name || "")) return "TITLE";
+    return `BOWL ${(week.name || "").match(/\d+/)?.[0] ?? ""}`.trim();
+  }
   return `WK ${week.number}`;
 }
 

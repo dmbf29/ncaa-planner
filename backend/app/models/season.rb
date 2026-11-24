@@ -45,15 +45,12 @@ class Season < ApplicationRecord
       Week.create(season: self, number:)
     end
     Week.create(season: self, number: 15, conference_championship: true)
-    Week.create(season: self, number: 16, post_season: true, name: "Bowl Week 1")
-    Week.create(season: self, number: 17, post_season: true, name: "Bowl Week 2")
-    Week.create(season: self, number: 18, post_season: true, name: "Bowl Week 3")
-    Week.create(season: self, number: 19, post_season: true, name: "Bowl Week 4")
+    Week::POSTSEASON_NAMES.each { |number, name| Week.create(season: self, number:, post_season: true, name:) }
   end
   # 0-14
   # 15 cc
-  # 16 bowl 1
-  # 17 bowl 2
-  # 18 bowl 3
-  # 19 bowl 4
+  # 16 bowl week 1
+  # 17 bowl week 2
+  # 18 cfp semifinals
+  # 19 national championship
 end
