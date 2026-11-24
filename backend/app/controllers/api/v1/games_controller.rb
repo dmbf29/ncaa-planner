@@ -108,7 +108,8 @@ module Api
       def analyze_narrative
         authorize @game
         payload = analysis_params
-        narrative = GameStats::NarrativeSynthesizer.new(home_college: @game.home_college, away_college: @game.away_college)
+        narrative = GameStats::NarrativeSynthesizer.new(home_college: @game.home_college, away_college: @game.away_college,
+                                                                     neutral_site: @game.neutral_site?)
                                                     .call(college_stats: payload[:college_stats] || [], player_stats: payload[:player_stats] || [],
                                                           additional_context: payload[:additional_context], scoring_summary: @game.scoring_summary)
         render json: { narrative: narrative }

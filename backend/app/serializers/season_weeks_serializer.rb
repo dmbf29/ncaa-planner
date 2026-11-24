@@ -82,7 +82,7 @@ class SeasonWeeksSerializer
     all_games.select { |game| game.week_id == week.id }
              .select { |game| coached_college_ids.include?(game.home_college_id) || coached_college_ids.include?(game.away_college_id) }
              .map do |game|
-      { home: game.home_college.name, away: game.away_college.name,
+      { home: game.home_college.name, away: game.away_college.name, neutral_site: neutral_site?(game),
         home_user_coached: coached_college_ids.include?(game.home_college_id),
         away_user_coached: coached_college_ids.include?(game.away_college_id) }
     end
@@ -192,6 +192,7 @@ class SeasonWeeksSerializer
       conference_standings: primary && week.number >= MIN_WEEK_NUMBER_FOR_SEASON_STATS ? conference_standings_json(week) : nil,
       conference_championships: primary ? conference_championships_json(week) : [],
       cfp_games: week.post_season ? cfp_games_json(week) : [],
+      cfp_bracket: week.post_season ? cfp_bracket_json : nil,
       championship: week.post_season ? championship_json(week) : nil
     }
   end
@@ -229,7 +230,7 @@ class SeasonWeeksSerializer
     stat = game.college_game_stats.find { |s| s.college_id == college.id }
     return { team: college.name } unless stat
 
-    { team: college.name, total_yards: stat.total_yards, passing_yards: stat.passing_yards,
+    { team: college.name, total_yards: stat.total_offense || stat.total_yards, passing_yards: stat.passing_yards,
       rushing_yards: stat.rushing_yards, turnovers: stat.turnovers }
   end
 
@@ -262,9 +263,32 @@ class SeasonWeeksSerializer
         home: game.home_college.name, away: game.away_college.name, neutral_site: neutral_site?(game),
         home_score: result && result[:team_score], away_score: result && result[:opponent_score],
         winner: result && (result[:won] ? game.home_college.name : game.away_college.name),
-        ours: [ game.home_college_id, game.away_college_id ].any? { |id| coached_college_ids.include?(id) }
+        ours: [ game.home_college_id, game.away_college_id ].any? { |id| coached_college_ids.include?(id) },
+        home_seed: cfp_bracket.seed_of(game.home_college_id), away_seed: cfp_bracket.seed_of(game.away_college_id),
+        next: cfp_bracket.next_for(game)&.then { |n| n.merge(round_name: cfp_bracket.round_name(n[:round])) }
       }
     end
+  end
+
+  def cfp_bracket
+    @cfp_bracket ||= CfpBracket.new(@season, games: all_games)
+  end
+
+  # Who's still alive in the playoff (byes included, so a recap of the first round doesn't make it sound like only
+  # its winners are left), and the round in which any two of our teams still in the field could meet.
+  def cfp_bracket_json
+    return nil unless cfp_bracket.available?
+
+    alive = cfp_bracket.alive_ids
+    ours = alive.select { |id| coached_college_ids.include?(id) }
+    {
+      alive: alive.map { |id| { seed: cfp_bracket.seed_of(id), name: cfp_bracket.name(id), ours: coached_college_ids.include?(id) } },
+      our_paths: ours.combination(2).map do |a, b|
+        round = cfp_bracket.meeting_round(a, b)
+        { teams: [ cfp_bracket.name(a), cfp_bracket.name(b) ], round: round, round_name: cfp_bracket.round_name(round),
+          earlier_meetings: cfp_bracket.earlier_meetings(a, b) }
+      end
+    }
   end
 
   # The full national Top 25 poll released AFTER this week's games — every

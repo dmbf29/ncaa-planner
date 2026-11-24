@@ -9,9 +9,12 @@ module GameStats
       production team, based on a completed box score and player stat lines.
     PROMPT
 
-    def initialize(home_college:, away_college:)
+    # `neutral_site: true` (bowls, conference title games, CFP rounds after the first) drops the home/away labels, so
+    # the recap doesn't call a bowl win a "road win".
+    def initialize(home_college:, away_college:, neutral_site: false)
       @home_college = home_college
       @away_college = away_college
+      @neutral_site = neutral_site
     end
 
     def call(college_stats:, player_stats:, additional_context: nil, scoring_summary: nil)
@@ -68,7 +71,7 @@ module GameStats
       progression = scoring_progression(college_stats)
 
       <<~PROMPT
-        #{@home_college.name} (home) vs #{@away_college.name} (away)
+        #{matchup_line}
 
         #{progression}
         #{scoring_plays_section(scoring_summary)}Team totals:
@@ -80,10 +83,31 @@ module GameStats
         #{context_section(additional_context)}Pick the offense and defense players of the game from either team. If the standout player has no
         student_season_id listed above, you may still mention them by name in the narrative summary, but
         leave the corresponding *_student_season_id field unset rather than guessing an id.
+        There is no drive or possession data: never count possessions or drives ("four straight possessions",
+        "every drive of the second half"). A lead is the margin written next to the running score — use it as is.
         Do not describe any quarter or half as "scoreless" or a team as "shut out" over a span unless the
         running score line above shows no change for that team across that exact span — check it, don't
         infer it from the final margin.
       PROMPT
+    end
+
+    def matchup_line
+      return "#{@home_college.name} vs #{@away_college.name} (neutral site: neither team is home or away)" if @neutral_site
+
+      "#{@home_college.name} (home) vs #{@away_college.name} (away)"
+    end
+
+    # Overtime only when someone scored in it: imported box scores carry a 0 for every game, which the model read as
+    # the game going to overtime.
+    def overtime?(fields) = fields[:points_in_overtime].to_i.positive?
+
+    # The box score gives red-zone TDs, FGs and the success rate but not the trips, so work them out (5 TD at 83% =
+    # 6 trips) instead of letting the model assume every trip scored.
+    def red_zone_trips(fields)
+      percentage = fields[:red_zone_success_percentage].to_f
+      return nil unless percentage.positive?
+
+      ((fields[:red_zone_tds].to_i + fields[:red_zone_field_goals].to_i) * 100 / percentage).round
     end
 
     # Who scored and who gave the ball away, when, read off the broadcast scoreboard from the stream recording
@@ -130,16 +154,17 @@ module GameStats
         next unless quarter_keys.any? { |key| present?(f[key]) }
 
         quarters = quarter_keys.map { |key| f[key].to_i }
-        quarters << f[:points_in_overtime].to_i if present?(f[:points_in_overtime])
-        { team: row[:team], quarters: quarters }
+        { team: row[:team], quarters: quarters, overtime: f[:points_in_overtime].to_i }
       end
       return "" if teams.size < 2
+
+      teams.each { |t| t[:quarters] << t[:overtime] } if teams.any? { |t| t[:overtime].positive? }
 
       labels = [ "after Q1", "after Q2 (halftime)", "after Q3", "after Q4" ]
       running = Hash.new(0)
       lines = (0...teams.map { |t| t[:quarters].size }.max).map do |i|
         scores = teams.map { |t| "#{t[:team]} #{running[t[:team]] += t[:quarters][i].to_i}" }.join(" - ")
-        "#{labels[i] || "after OT"}: #{scores}"
+        "#{labels[i] || "after OT"}: #{scores} (#{lead_text(teams, running)})"
       end
 
       "Running score by quarter:\n#{lines.join("\n")}\n"
@@ -158,13 +183,15 @@ module GameStats
       if present?(f[:final_score])
         quarters = [ :points_in_quarter_1, :points_in_quarter_2, :points_in_quarter_3, :points_in_quarter_4 ]
                      .map { |key| f[key] }
-        quarters << f[:points_in_overtime] if present?(f[:points_in_overtime])
+        quarters << f[:points_in_overtime] if overtime?(f)
         by_quarter = " (by quarter: #{quarters.map { |q| q || 0 }.join('-')})" if quarters.any? { |q| present?(q) }
         parts << "final #{f[:final_score]}#{by_quarter}"
       end
 
-      if present?(f[:total_yards])
-        yardage = "#{f[:total_yards]} total yards"
+      # Total offense, not total_yards (which adds kick and punt returns and made recaps overstate a team's yardage).
+      offense = present?(f[:total_offense]) ? f[:total_offense] : f[:total_yards]
+      if present?(offense)
+        yardage = "#{offense} yards of total offense"
         yardage << " on #{f[:total_plays]} plays (#{f[:yards_per_play]}/play)" if present?(f[:total_plays])
         parts << yardage
       end
@@ -180,16 +207,32 @@ module GameStats
       parts << "3rd down #{f[:third_down_conversions]}/#{f[:third_down_attempts]}" if present?(f[:third_down_attempts])
       parts << "4th down #{f[:fourth_down_conversions]}/#{f[:fourth_down_attempts]}" if present?(f[:fourth_down_attempts])
       if present?(f[:red_zone_tds]) || present?(f[:red_zone_field_goals])
-        parts << "red zone #{f[:red_zone_tds].to_i} TD/#{f[:red_zone_field_goals].to_i} FG (#{f[:red_zone_success_percentage]}%)"
+        trips = red_zone_trips(f)
+        parts << "red zone #{f[:red_zone_tds].to_i} TD/#{f[:red_zone_field_goals].to_i} FG#{" on #{trips} trips" if trips} (#{f[:red_zone_success_percentage]}%)"
       end
 
       if present?(f[:turnovers])
         parts << "#{f[:turnovers]} turnovers (#{f[:fumbles_lost].to_i} fum lost, #{f[:interceptions_thrown].to_i} INT)"
       end
-      parts << "TOP #{f[:time_of_possession]}s" if present?(f[:time_of_possession])
+      parts << "time of possession #{clock(f[:time_of_possession])}" if present?(f[:time_of_possession])
       parts << "#{f[:penalties]} pen for #{f[:penalty_yards]} yds" if present?(f[:penalties])
 
       "#{row[:team]} — #{parts.join('; ')}"
+    end
+
+    # "Delaware leads by 7" / "tied", worked out here so the model never has to subtract.
+    def lead_text(teams, running)
+      a, b = teams.map { |t| [ t[:team], running[t[:team]] ] }
+      return "tied" if a.last == b.last
+
+      leader, trailer = [ a, b ].max_by(&:last), [ a, b ].min_by(&:last)
+      "#{leader.first} leads by #{leader.last - trailer.last}"
+    end
+
+    # Time of possession is stored in seconds; "16:38" reads right where "998s" got misread.
+    def clock(seconds)
+      total = seconds.to_i
+      format("%d:%02d", total / 60, total % 60)
     end
 
     def present?(value)

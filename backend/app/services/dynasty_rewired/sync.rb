@@ -229,7 +229,8 @@ module DynastyRewired
         stats = GameStats::SavedStats.new(game)
         college_stats = stats.college_stats
         player_stats = stats.player_stats
-        synthesizer = GameStats::NarrativeSynthesizer.new(home_college: game.home_college, away_college: game.away_college)
+        synthesizer = GameStats::NarrativeSynthesizer.new(home_college: game.home_college, away_college: game.away_college,
+                                                          neutral_site: game.neutral_site?)
         thread = Thread.new do
           Rails.application.executor.wrap do
             synthesizer.call(college_stats: college_stats, player_stats: player_stats,

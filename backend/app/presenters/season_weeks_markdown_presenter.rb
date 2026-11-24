@@ -357,7 +357,7 @@ class SeasonWeeksMarkdownPresenter
     if week_data[:championship]
       lines.concat(championship_lines(week_data[:championship]))
     else
-      lines.concat(cfp_games_lines(week_data[:cfp_games]))
+      lines.concat(cfp_games_lines(week_data[:cfp_games], week_data[:cfp_bracket]))
     end
     lines
   end
@@ -399,7 +399,7 @@ class SeasonWeeksMarkdownPresenter
 
   # "## 🏆 AROUND THE CFP": every playoff game of the week with its score and winner, so the hosts can talk about the
   # bracket without standings or poll talk.
-  def cfp_games_lines(games)
+  def cfp_games_lines(games, bracket = nil)
     return [] if games.blank?
 
     lines = [ "## 🏆 AROUND THE CFP", "",
@@ -407,9 +407,35 @@ class SeasonWeeksMarkdownPresenter
     games.each do |game|
       label = game[:bowl].presence || game[:round].to_s.tr("_", " ").titleize
       score = game[:winner] ? " — #{game[:winner]} won, #{[ game[:home_score], game[:away_score] ].max}-#{[ game[:home_score], game[:away_score] ].min}" : " — not yet played"
-      lines << "- [#{label}] #{game[:away]} #{game[:neutral_site] ? 'vs' : '@'} #{game[:home]}#{score}#{' (our team)' if game[:ours]}"
+      seeded = ->(team, seed) { seed ? "No. #{seed} #{team}" : team }
+      line = "- [#{label}] #{seeded.call(game[:away], game[:away_seed])} #{game[:neutral_site] ? 'vs' : '@'} " \
+             "#{seeded.call(game[:home], game[:home_seed])}#{score}#{' (our team)' if game[:ours]}"
+      line += ". #{game[:winner] || 'The winner'} plays #{game[:next][:against]} in the #{game[:next][:round_name]}" if game[:next]
+      lines << line
     end
+    lines.concat(cfp_bracket_lines(bracket))
     lines << ""
+    lines
+  end
+
+  # Who's left (the byes too) and when our teams could meet, so the hosts never have to work the bracket out.
+  def cfp_bracket_lines(bracket)
+    return [] unless bracket
+
+    lines = [ "", "**Still alive:** #{bracket[:alive].map { |t| "No. #{t[:seed]} #{t[:name]}#{' (our team)' if t[:ours]}" }.join(', ')}. " \
+              "That is the whole field that's left: never say only this week's winners remain." ]
+    bracket[:our_paths].each do |path|
+      a, b = path[:teams]
+      where =
+        if path[:round] == "championship"
+          "They are on opposite sides of the bracket, so they can only meet in the national championship game."
+        else
+          "They are on the same side of the bracket and would meet in the #{path[:round_name]} if both keep winning."
+        end
+      line = "- **#{a} and #{b} are both still alive.** #{where}"
+      line += " Earlier this season: #{path[:earlier_meetings].join('; ')}." if path[:earlier_meetings].any?
+      lines << line
+    end
     lines
   end
 
@@ -778,7 +804,6 @@ class SeasonWeeksMarkdownPresenter
     [
       [ "First Downs", ->(s) { s[:first_downs] } ],
       [ "Total Offense", ->(s) { s[:total_offense] } ],
-      [ "Total Yards (incl. Returns)", ->(s) { s[:total_yards] } ],
       [ "Total Plays", ->(s) { s[:total_plays] } ],
       [ "Yards / Play", ->(s) { s[:yards_per_play] } ],
       [ "Rushing", ->(s) { "#{s[:rushes]}-#{s[:rushing_yards]}-#{s[:rushing_tds]} TD (#{s[:yards_per_rush]} avg)" } ],
@@ -956,7 +981,7 @@ class SeasonWeeksMarkdownPresenter
     episode = @data[:next_episode]
     return [] if episode.blank?
 
-    games = episode[:games].map { |game| "#{game[:away]} @ #{game[:home]}" }
+    games = episode[:games].map { |game| "#{game[:away]} #{game[:neutral_site] ? 'vs' : '@'} #{game[:home]}" }
     [ "---", "",
       "## 👋 NEXT EPISODE — #{episode[:show].upcase}", "",
       "End the show by telling listeners to catch #{episode[:show]}#{teaser_when(episode)}, where we preview " \

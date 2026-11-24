@@ -52,6 +52,7 @@ class BigGameBreakdownSerializer
       postseason: postseason?,
       poll_week_number: poll_week&.number,
       games: games,
+      bracket: bracket_json,
       also_on: also_on_json,
       pick_ledger: pick_ledger_json
     }
@@ -150,6 +151,7 @@ class BigGameBreakdownSerializer
       id: game.id,
       bowl_name: game.bowl_name,
       cfp_round: game.cfp_round,
+      cfp: cfp_game_json(game),
       postseason: game.week.post_season,
       neutral_site: neutral_site?(game),
       championship_conference: game.week.conference_championship ? conference_of(game.home_college_id) : nil,
@@ -165,6 +167,42 @@ class BigGameBreakdownSerializer
       quarterback_duel: { home: quarterback_json(game.home_college_id), away: quarterback_json(game.away_college_id) },
       picks_locked: picks.any?,
       picks: picks.map { |pick| pick_json(pick, game) }
+    }
+  end
+
+  # ---- the playoff bracket ------------------------------------------------------
+
+  def bracket
+    @bracket ||= CfpBracket.new(@season, before_week: @week_number)
+  end
+
+  # A playoff game's seeds and where its winner goes next, so hosts never work the bracket out for themselves.
+  def cfp_game_json(game)
+    return nil unless game.cfp_round.present? && bracket.available?
+
+    {
+      round: game.cfp_round,
+      round_name: bracket.round_name(game.cfp_round),
+      home_seed: bracket.seed_of(game.home_college_id),
+      away_seed: bracket.seed_of(game.away_college_id),
+      next: bracket.next_for(game)&.then { |n| n.merge(round_name: bracket.round_name(n[:round])) }
+    }
+  end
+
+  # Who's still alive, and the round in which any two of our coached teams still in the field could meet (with their
+  # earlier meetings this season), during the playoff weeks.
+  def bracket_json
+    return nil unless postseason? && bracket.available?
+
+    alive = bracket.alive_ids
+    ours = alive.select { |id| coached_college_ids.include?(id) }
+    {
+      alive: alive.map { |id| { seed: bracket.seed_of(id), name: bracket.name(id), ours: coached_college_ids.include?(id) } },
+      our_paths: ours.combination(2).map do |a, b|
+        round = bracket.meeting_round(a, b)
+        { teams: [ bracket.name(a), bracket.name(b) ], round: round, round_name: bracket.round_name(round),
+          earlier_meetings: bracket.earlier_meetings(a, b) }
+      end
     }
   end
 
@@ -235,7 +273,11 @@ class BigGameBreakdownSerializer
     coached_college_ids.include?(game.home_college_id) && coached_college_ids.include?(game.away_college_id)
   end
 
+  # Bowls and playoff games never count as conference games, even between two teams from the same league (a Big Ten
+  # rematch in the Rose Bowl).
   def conference_game?(game)
+    return false if game.week.post_season
+
     home = conference_of(game.home_college_id)
     home.present? && home == conference_of(game.away_college_id)
   end

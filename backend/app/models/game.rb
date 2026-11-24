@@ -31,6 +31,12 @@ class Game < ApplicationRecord
     college_game_stats.size == 2
   end
 
+  # Only the regular season and the CFP first round have a real home team. Conference championships, bowls and every
+  # later CFP round are played at a neutral site, where "home" is just the listing order.
+  def neutral_site?
+    week.conference_championship || (week.post_season && cfp_round != "first_round")
+  end
+
   private
 
   def home_and_away_colleges_differ

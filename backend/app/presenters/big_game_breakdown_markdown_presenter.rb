@@ -84,6 +84,7 @@ class BigGameBreakdownMarkdownPresenter
     lines << ""
     lines.concat(poll_note_lines)
     lines.concat(scoreboard_lines)
+    lines.concat(bracket_lines)
 
     games.each_with_index { |game, index| lines.concat(game_section(game, index)) }
     lines.concat(also_on_lines) if games.any?
@@ -96,6 +97,61 @@ class BigGameBreakdownMarkdownPresenter
 
   def games
     @data[:games]
+  end
+
+  def bracket = @data[:bracket]
+
+  # The playoff field and how our teams' paths cross, written out so the hosts never work the bracket out themselves.
+  def bracket_lines
+    return [] unless bracket
+
+    lines = [ "## 🏆 THE BRACKET (BACKSTAGE, DO NOT READ AS A LIST)", "",
+              "Still alive in the College Football Playoff: " \
+              "#{bracket[:alive].map { |t| "No. #{t[:seed]} #{t[:name]}#{' (our team)' if t[:ours]}" }.join(', ')}. " \
+              "Every other team in the field is out. Each playoff game below says its round and where the winner goes." ]
+    bracket[:our_paths].each do |path|
+      a, b = path[:teams]
+      line = "- **#{a} and #{b} are both still alive.** #{path_text(path)}"
+      line += " Earlier this season: #{path[:earlier_meetings].join('; ')}." if path[:earlier_meetings].any?
+      lines << line
+    end
+    lines << ""
+    lines
+  end
+
+  def path_text(path)
+    if path[:round] == "championship"
+      "They are on opposite sides of the bracket, so the only place they can meet is the national championship game: " \
+        "both have to win every game until then."
+    else
+      "They are on the same side of the bracket and would meet in the #{path[:round_name]} if both keep winning."
+    end
+  end
+
+  def bracket_brief
+    return "" unless bracket&.dig(:our_paths).present?
+
+    " THE BRACKET section below says when our teams could meet each other: make that a storyline (in the stakes of " \
+      "their games and the next-episode tease), not a guess."
+  end
+
+  # "- **The bracket:** No. 5 UL Monroe vs No. 4 Indiana, a CFP quarterfinal. The winner plays ... in the semifinals;
+  # the loser is out."
+  def cfp_lines(game)
+    cfp = game[:cfp]
+    return [] unless cfp
+
+    seeded = ->(team, seed) { seed ? "No. #{seed} #{team[:college][:name]}" : team[:college][:name] }
+    text = "- **The bracket:** #{seeded.call(game[:away], cfp[:away_seed])} #{game[:neutral_site] ? 'vs' : '@'} " \
+           "#{seeded.call(game[:home], cfp[:home_seed])}, " \
+           "a College Football Playoff #{cfp[:round_name].sub(/s\z/, '')} game."
+    text +=
+      if cfp[:next]
+        " The winner plays #{cfp[:next][:against]} in the #{cfp[:next][:round_name]}; the loser's season is over."
+      else
+        " The winner is the national champion."
+      end
+    [ text ]
   end
 
   # What the episode is and how the time is spent, up front, so the hosts
@@ -112,7 +168,7 @@ class BigGameBreakdownMarkdownPresenter
     if postseason?
       lines.insert(-2, "THE POSTSEASON: these are the College Football Playoff games and the bowl games of our coached teams. " \
                        "There is NO conference standings or poll talk (the regular season is over): talk about the matchup, " \
-                       "the bracket and what a win means from here. Every game still closes with each host's single bet.")
+                       "the bracket and what a win means from here. Every game still closes with each host's single bet.#{bracket_brief}")
       lines.insert(-2, "")
     end
     step = 0
@@ -297,6 +353,7 @@ class BigGameBreakdownMarkdownPresenter
   # " — RIVALS SHOWDOWN · THE FINALE" after a game's title when it applies.
   def game_tags(game, index)
     tags = []
+    tags << "CFP #{game[:cfp][:round_name].sub(/s\z/, '').upcase}" if game[:cfp] && game[:cfp][:round] != "championship"
     tags << game[:bowl_name].to_s.upcase if game[:bowl_name].present?
     tags << "#{game[:championship_conference].to_s.upcase} CHAMPIONSHIP GAME" if game[:championship_conference].present?
     tags << "RIVALS SHOWDOWN" if game[:both_user_coached]
@@ -329,6 +386,8 @@ class BigGameBreakdownMarkdownPresenter
     stakes = game[:stakes]
     if game[:both_user_coached] then "RIVALS SHOWDOWN: two of our coaches head to head"
     elsif game[:championship_conference].present? then "#{game[:championship_conference]} Championship Game (neutral site)"
+    elsif game[:cfp] then "College Football Playoff #{game[:cfp][:round_name].sub(/s\z/, '')}#{' (neutral site)' if game[:neutral_site]}"
+    elsif game[:postseason] then "Bowl game (neutral site)"
     elsif stakes[:conference_game] then "#{stakes[:conference]} conference game"
     else "Non-conference game"
     end
@@ -410,6 +469,7 @@ class BigGameBreakdownMarkdownPresenter
 
   def stakes_lines(game)
     lines = [ "### 🔥 THE STAKES", "" ]
+    lines.concat(cfp_lines(game))
     lines.concat(rivals_showdown_lines(game))
     [ game[:away], game[:home] ].each { |team| lines.concat(team_status_lines(team)) }
     lines.concat(heisman_lines(game))
