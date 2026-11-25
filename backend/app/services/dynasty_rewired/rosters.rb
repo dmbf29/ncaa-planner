@@ -1,7 +1,8 @@
 module DynastyRewired
   # Imports a school's roster from Dynasty Rewired's roster capture: players already on the roster get their
   # ratings, height, weight and NIL refreshed (and Dynasty Rewired's player id saved, which its transfer portal data uses), and players the roster doesn't have yet are created. That is the
-  # whole start-of-season import (every roster starts empty) as well as the in-season refresh. Players are
+  # whole start-of-season import (every roster starts empty) as well as the in-season refresh. The school's team
+  # NIL (total and per position group) is then recomputed from its players, which replaces uploading the NIL table. Players are
   # matched to roster spots by name; anyone who matches more than one player is listed instead of guessed.
   #
   # What the API gives and what it doesn't:
@@ -86,6 +87,7 @@ module DynastyRewired
         schools.sum do |school|
           school.updates.each { |update| update[:student_season].update!(update[:changes]) }
           school.creates.each { |creation| create_player(school.college_season, creation) }
+          school.college_season.refresh_nil_spend_from_players!
           school.updates.size + school.creates.size
         end
       end

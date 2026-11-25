@@ -16,6 +16,13 @@ class CollegeSeason < ApplicationRecord
     "Kickers/Punters" => %w[K P]
   }.freeze
 
+  # The labels the NIL spend table (and nil_spend_by_position) use for each of POSITION_GROUPS.
+  NIL_POSITION_LABELS = {
+    "Quarterbacks" => "QB", "Running Backs" => "RB", "Wide Receivers" => "WR", "Tight Ends" => "TE",
+    "Offensive Line" => "OL", "Defensive Line" => "DL", "Linebackers" => "LB", "Secondary" => "DB",
+    "Kickers/Punters" => "K/P"
+  }.freeze
+
   # What happened to this season's coach once the season ended. nil means not
   # recorded yet. Where a fired/departed coach lands is not stored: it shows up
   # as coach_id on another college's CollegeSeason the following season.
@@ -146,5 +153,18 @@ class CollegeSeason < ApplicationRecord
     return nil if losses.nil? || home_losses.nil?
 
     losses - home_losses
+  end
+
+  # Sets nil_spend_by_position and nil_spend from the players' own NIL (the roster import saves it), the same
+  # figures the NIL spend table upload used to provide. The total is the sum of the position figures. Does
+  # nothing when no player has a NIL amount saved yet, so a roster without one never zeroes an uploaded table.
+  def refresh_nil_spend_from_players!
+    players = student_seasons.where.not(nil_amount: nil).pluck(:position, :nil_amount)
+    return if players.empty?
+
+    by_position = POSITION_GROUPS.to_h do |group, positions|
+      [ NIL_POSITION_LABELS.fetch(group), players.sum { |position, amount| positions.include?(position) ? amount : 0 } ]
+    end
+    update!(nil_spend_by_position: by_position, nil_spend: by_position.values.sum)
   end
 end
