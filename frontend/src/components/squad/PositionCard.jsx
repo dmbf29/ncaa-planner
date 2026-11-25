@@ -147,7 +147,7 @@ const PositionCard = forwardRef(function PositionCard(
       onDragOver={dnd.onCardDragOver}
       onDrop={dnd.onCardDrop}
       className={clsx(
-        "flex flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-card transition dark:border-darkborder dark:bg-darksurface",
+        "h-full flex flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-card transition dark:border-darkborder dark:bg-darksurface",
         cardDragging && "opacity-60",
         busy && "pointer-events-none",
       )}
@@ -205,7 +205,7 @@ const PositionCard = forwardRef(function PositionCard(
         <DepthBar summary={summary} lens={lens} dark className="mt-3 h-1.5" />
       </header>
 
-      <section className="flex-1 space-y-1 px-2.5 pb-3 pt-2.5">
+      <section className="space-y-1 px-2.5 pb-4 pt-2.5">
         <div className="flex items-center justify-between px-1 pb-1">
           <span
             className="font-crayon text-[11px] uppercase tracking-[0.15em] text-textSecondary"
@@ -265,7 +265,7 @@ const PositionCard = forwardRef(function PositionCard(
       <section
         {...dnd.boardProps}
         className={clsx(
-          "space-y-1 border-t border-dashed px-2.5 pb-3 pt-2.5 transition",
+          "flex-1 space-y-1 border-t border-dashed px-2.5 pb-3 pt-2.5 transition",
           dnd.isOverBoard
             ? "border-burnt bg-burnt/10"
             : "border-border bg-warmgray/45 dark:border-darkborder dark:bg-white/[0.03]",
@@ -320,7 +320,7 @@ const PositionCard = forwardRef(function PositionCard(
         ) : (
           !showForm && (
             <p className="px-1 py-1.5 text-xs text-textSecondary/70">
-              {dnd.isOverBoard ? "Drop to move onto the board" : "No one on the board. Drag a player here or add a recruit."}
+              {dnd.isOverBoard ? "Drop to move onto the board" : ""}
             </p>
           )
         )}
