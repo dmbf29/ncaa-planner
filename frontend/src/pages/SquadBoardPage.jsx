@@ -29,6 +29,7 @@ import {
   deletePlayer,
   deleteRosterSlot,
 } from "../lib/apiClient";
+import { formatHeight, parseHeight } from "../lib/height";
 
 const LENS_KEY = "squadBoardLens";
 const readLens = () => {
@@ -514,6 +515,8 @@ function SquadBoardPage() {
       archetype: player.archetype || "",
       overall: player.overall || "",
       nilAmount: player.nilAmount ?? "",
+      heightText: player.heightInches ? formatHeight(player.heightInches) : "",
+      weightLbs: player.weightLbs ?? "",
       starRating: player.starRating || 3,
       status: player.status || "recruit",
       recruitStatus: getRecruitStatus(player),
@@ -545,6 +548,8 @@ function SquadBoardPage() {
         archetype: payload.archetype,
         overall: payload.overall,
         nil_amount: payload.nilAmount === "" ? null : payload.nilAmount,
+        height_inches: parseHeight(payload.heightText || ""),
+        weight_lbs: payload.weightLbs === "" ? null : payload.weightLbs,
         star_rating: payload.starRating,
         status: isAlumni ? payload.status : payload.status === "rostered" && !boardChanged ? "rostered" : "recruit",
         recruit_status: payload.recruitStatus || "normal",

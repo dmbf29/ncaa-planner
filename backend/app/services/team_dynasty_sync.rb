@@ -31,7 +31,7 @@ class TeamDynastySync
     "stamina" => ->(ss) { ss.ratings&.dig("PSTA") }
   }.freeze
 
-  FIELDS = %w[class_year overall dev_trait archetype nil_amount].freeze
+  FIELDS = %w[class_year overall dev_trait archetype nil_amount height_inches weight_lbs].freeze
 
   # Adds a just-saved signed recruit to every team following that school with auto-import on. Safe to call
   # repeatedly: a recruit the team already has is skipped.
@@ -161,6 +161,8 @@ class TeamDynastySync
       "dev_trait" => ss.dev_trait.presence,
       "archetype" => ss.archetype.presence,
       "nil_amount" => ss.nil_amount,
+      "height_inches" => ss.height_inches,
+      "weight_lbs" => ss.weight_lbs,
       "attribute_values" => ATTRIBUTES.transform_values { |read| read.call(ss) }.compact
     }
   end

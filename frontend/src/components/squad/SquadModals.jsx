@@ -217,6 +217,26 @@ export function PlayerEditModal({ editing, flags, onClose, onSaveDraft, onSave, 
           <FieldLabel>Class</FieldLabel>
           <ClassSelect value={classValue} onChange={onClassChange} placeholder="—" />
         </label>
+        <label className="space-y-1">
+          <FieldLabel>Height</FieldLabel>
+          <input
+            value={editing.heightText}
+            onChange={(e) => set("heightText")(e.target.value)}
+            placeholder={`6'2"`}
+            className={inputClass}
+          />
+        </label>
+        <label className="space-y-1">
+          <FieldLabel>Weight</FieldLabel>
+          <input
+            type="number"
+            min="0"
+            value={editing.weightLbs}
+            onChange={(e) => set("weightLbs")(e.target.value)}
+            placeholder="lbs"
+            className={inputClass}
+          />
+        </label>
       </div>
       <div className="space-y-1">
         <FieldLabel>Dev trait</FieldLabel>

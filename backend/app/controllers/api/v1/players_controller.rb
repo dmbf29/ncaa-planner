@@ -62,6 +62,8 @@ module Api
           :eval_status,
           :overall,
           :nil_amount,
+          :height_inches,
+          :weight_lbs,
           :notes,
           :pursued,
           :signed,

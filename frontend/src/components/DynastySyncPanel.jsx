@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Card from "./Card";
 import DynastySchoolPicker from "./DynastySchoolPicker";
+import { formatHeight } from "../lib/height";
 import { fetchDynastySync, applyDynastySync, updateTeam } from "../lib/apiClient";
 
 const primaryButton =
@@ -15,6 +16,8 @@ const FIELD_LABELS = {
   dev_trait: "Dev",
   archetype: "Archetype",
   nil_amount: "NIL",
+  height_inches: "HT",
+  weight_lbs: "WT",
   speed: "SPD",
   acceleration: "ACC",
   agility: "AGI",
@@ -32,11 +35,14 @@ const ACTIONS = [
     kind: "updates",
     needsDynasty: true,
     label: "Update existing players",
-    help: "Ratings, class year, dev trait and NIL from the dynasty roster. Recruits who now appear on it become rostered.",
+    help: "Ratings, class year, dev trait, NIL, height and weight from the dynasty roster. Recruits who now appear on it become rostered.",
     applyLabel: "Update",
     describe: (row) =>
       row.changes
-        .map((c) => `${FIELD_LABELS[c.field] || c.field} ${c.from ?? "—"} → ${c.to}`)
+        .map((c) => {
+          const show = (v) => (c.field === "height_inches" && v != null ? formatHeight(v) : v ?? "—");
+          return `${FIELD_LABELS[c.field] || c.field} ${show(c.from)} → ${show(c.to)}`;
+        })
         .join(" · "),
   },
   {

@@ -353,6 +353,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_24_140000) do
     t.integer "nil_amount"
     t.bigint "student_id"
     t.bigint "signed_recruit_id"
+    t.integer "height_inches"
+    t.integer "weight_lbs"
     t.index ["position_board_id", "status"], name: "index_players_on_position_board_id_and_status"
     t.index ["position_board_id"], name: "index_players_on_position_board_id"
     t.index ["recruit_status"], name: "index_players_on_recruit_status"

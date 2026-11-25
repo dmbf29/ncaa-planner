@@ -1,5 +1,6 @@
 import { clsx } from "clsx";
 import PlayerFlagIcons from "../PlayerFlagIcons";
+import { formatHeight } from "../../lib/height";
 import {
   CLASS_TONES,
   STATUS_FLAG_NAMES,
@@ -107,6 +108,8 @@ function PlayerRow({
   const trait = player.devTrait ?? player.dev_trait;
   const traitMeta = trait ? devTraitMeta[trait] : null;
   const nil = player.nilAmount ?? player.nil_amount;
+  const height = player.heightInches ?? player.height_inches;
+  const weight = player.weightLbs ?? player.weight_lbs;
   const star = player.starRating ?? player.star_rating;
   const recruitStatus = variant === "depth" ? "normal" : getRecruitStatus(player);
   const attrs = getPlayerAttributes(player);
@@ -157,6 +160,11 @@ function PlayerRow({
           )}
         </div>
         <div className="mt-0.5 flex min-w-0 items-center gap-2 text-[11px] leading-none text-textSecondary dark:text-white/60">
+          {(height || weight) && (
+            <span className="hidden whitespace-nowrap sm:inline" title="Height / weight">
+              {[height && formatHeight(height), weight && `${weight}`].filter(Boolean).join(" · ")}
+            </span>
+          )}
           {archetype && <span className="font-semibold">{archetype}</span>}
           {traitMeta && trait !== "normal" && (
             <span className={clsx("inline-flex items-center gap-1", traitMeta.color)} title={`${traitMeta.label} dev`}>
