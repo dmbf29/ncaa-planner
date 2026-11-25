@@ -265,7 +265,7 @@ const PositionCard = forwardRef(function PositionCard(
       <section
         {...dnd.boardProps}
         className={clsx(
-          "flex-1 space-y-1 border-t border-dashed px-2.5 pb-3 pt-2.5 transition",
+          "flex-1 space-y-1 border border-dashed px-2.5 pb-3 pt-2.5 transition",
           dnd.isOverBoard
             ? "border-burnt bg-burnt/10"
             : "border-border bg-warmgray/45 dark:border-darkborder dark:bg-white/[0.03]",
