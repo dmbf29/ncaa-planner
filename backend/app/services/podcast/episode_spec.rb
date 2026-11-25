@@ -27,7 +27,7 @@ module Podcast
         TEXT
       },
       "roster_breakdown" => {
-        title: ->(year) { "#{year} Spring Practice: Who's Built to Win in the Sun Belt?" },
+        title: ->(year) { "#{year} Spring Practice: Who's Built to Win?" },
         headline: ->(year) { "#{year} ROSTER BREAKDOWN" },
         minutes: 22, serializer: "TeamBreakdownSerializer", presenter: "TeamBreakdownMarkdownPresenter",
         art_facts: "each team's name",

@@ -15,7 +15,13 @@
 # worst case for Anthropic's schema grammar compiler (see GameStats::*), and plain lines parse trivially.
 module Podcast
   class ScriptWriter
-    SHOW_NAME = "Rising in the Sun Belt".freeze
+    SHOW_NAME = "Rising from the Sun Belt".freeze
+
+    # What the show is about, given to every prompt. The name alone reads like a Sun Belt show, so this says it isn't:
+    # the Sun Belt is where the coaches came from, and the conferences covered each week come from the document.
+    SHOW_PREMISE = "The show follows four coaches who rose from the Sun Belt to the SEC and the Big Ten. The Sun Belt " \
+                   "is the origin story, not the beat: it is not what the show covers now. The conferences covered " \
+                   "each week are the ones named in the source document.".freeze
 
     # up_next is how the hosts should refer to this segment when the one before it hands off to it; the label is
     # a producer's name ("Preview game 2: ...") and not always something a person would say.
@@ -24,6 +30,8 @@ module Podcast
     SYSTEM_PROMPT = <<~PROMPT.freeze
       You are the head writer for a two-host sports audio show. You write the spoken dialogue that will be read
       aloud by a text-to-speech voice for each host, so everything you write must sound right out loud.
+
+      THE SHOW: #{SHOW_PREMISE}
 
       HOSTS
       #{PodcastShow::HOSTS.map { |host| "- #{host[:name]}: #{host[:style]}" }.join("\n")}
@@ -92,7 +100,7 @@ module Podcast
     PROVING_RULES = <<~TEXT.freeze
       THIS PART OF THE SHOW IS "SOMETHING TO PROVE", a quick forward-looking round of the coached teams before the games.
       Only use numbers, records, scores and rankings written in the source, with the group each was ranked against.
-      Rankings and totals are backstage numbers: say them in plain studio language ("last in the Sun Belt in passing
+      Rankings and totals are backstage numbers: say them in plain studio language ("last in the conference in passing
       yards a game", "among the lowest-scoring teams in the country") and never a decimal read out digit by digit.
       Never use the words "model", "algorithm", "data" or "probability".
     TEXT
@@ -119,7 +127,7 @@ module Podcast
       IT IS CONFERENCE CHAMPIONSHIP WEEK. The regular season is over and the title games settled the standings:
       NEVER talk about conference standings or the conference race. Only the teams that played in a title game are
       covered; do not mention a coached team that was not in one except in passing at most. Always name the
-      conference when you talk about a title game ("the Sun Belt Championship Game").
+      conference when you talk about a title game ("the SEC Championship Game").
     TEXT
 
     SCOREBOARD_RULES = <<~TEXT.freeze
@@ -334,13 +342,33 @@ module Podcast
       end
     end
 
+    # How the document spells the conference names in its "AROUND THE ..." headings, mapped to how a host says them.
+    CONFERENCE_SPOKEN_NAMES = {
+      "SEC" => "SEC", "BIG TEN" => "Big Ten", "BIG 12" => "Big 12", "ACC" => "ACC", "SUN BELT" => "Sun Belt",
+      "MAC" => "MAC", "AAC" => "AAC", "PAC 12" => "Pac-12", "MOUNTAIN WEST" => "Mountain West",
+      "CONFERENCE USA" => "Conference USA"
+    }.freeze
+
+    # The coached conferences as the document names them ("SEC and Big Ten"), read from its "AROUND THE ..." heading
+    # (see SeasonWeeksMarkdownPresenter#conference_label). "the conference" when the document has none, so no prompt
+    # ever hard-codes the league the show used to cover.
+    def conference_phrase
+      @conference_phrase ||= begin
+        heading = markdown.to_s[/^## 🌴 AROUND THE (.+)$/, 1]
+        names = heading.to_s.split("/").map { |name| name.strip }.reject(&:empty?)
+        names = names.map { |name| CONFERENCE_SPOKEN_NAMES.fetch(name, name.split.map(&:capitalize).join(" ")) }
+        names.empty? ? "the conference" : names.to_sentence(two_words_connector: " and ", last_word_connector: ", and ")
+      end
+    end
+
     def around_conference_segment
       Segment.new(
-        label: "Around the Sun Belt", kind: :review, words: 400, up_next: "a quick lap around the rest of the Sun Belt",
+        label: "Around the #{conference_phrase.sub(/\Athe /, '')}", kind: :review, words: 400,
+        up_next: "a quick lap around the rest of #{conference_phrase.start_with?('the ') ? conference_phrase : "the #{conference_phrase}"}",
         instruction: <<~TEXT
-          Write the "Around the Sun Belt" segment: a quick run through the other conference scores (the document's
-          AROUND THE SUN BELT section), then where the Sun Belt standings stand, talking about the division races, and
-          the projected Sun Belt championship if the document has that section. Do not preview next week's games or
+          Write the "Around the #{conference_phrase.sub(/\Athe /, '')}" segment: a quick run through the other conference scores (the document's
+          AROUND THE section for our conferences), then where the standings stand in each conference we cover, talking about the division races, and
+          the projected conference championships if the document has that section. Do not preview next week's games or
           the matchups between our coaches; the preview later in the show covers those. You own the standings: the game segments only touched on them, so go through the division races properly here, once, without repeating the game segments' lines. Ignore the document's "Next
           Episode" section completely.
         TEXT
@@ -433,12 +461,12 @@ module Podcast
     end
 
     # Each topic has one owner, so the hosts don't say the same thing in every segment: the division races and the
-    # conference standings belong to "Around the Sun Belt", poll movement to the poll segment. Postseason and title-game
+    # conference standings belong to the "Around the <conference>" segment, poll movement to the poll segment. Postseason and title-game
     # weeks have no such segments (and no standings talk at all), so they get no note.
     def owns_note
       return "" if @postseason_recap || @conference_championship_recap
 
-      "Do NOT go through the division race, conference standings or poll movement here (a team's record and one passing clause is fine): the Around the Sun Belt and #{poll_watch_name} segments later in the show cover those."
+      "Do NOT go through the division race, conference standings or poll movement here (a team's record and one passing clause is fine): the Around the #{conference_phrase.sub(/\Athe /, '')} and #{poll_watch_name} segments later in the show cover those."
     end
 
     def poll_watch_name
@@ -509,8 +537,8 @@ module Podcast
       Segment.new(
         label: "Closing", kind: :review, words: 450,
         instruction: <<~TEXT
-          Write the closing of the show: a quick "Around the Sun Belt" run through the other conference scores, a look
-          at where the Sun Belt standings stand, then the Next Episode tease from the document as the last thing the
+          Write the closing of the show: a quick "Around the #{conference_phrase.sub(/\Athe /, '')}" run through the other conference scores, a look
+          at where the standings stand in each conference we cover, then the Next Episode tease from the document as the last thing the
           hosts say about the future, then a short sign-off. Name the games in the tease and add no analysis,
           predictions or lines to it.
         TEXT
@@ -590,7 +618,7 @@ module Podcast
           seconds per team with both hosts weighing in. Name the segment out loud once ("Something to Prove") and tie the
           last line to Game 1 so the show moves on. Rules for this segment:
           - Choose the thing from the document's facts; say the ranking with the group it was ranked against, exactly as the
-            document words it ("in the Sun Belt", "among 138 schools"). Never say "nationally" for a Sun Belt-only ranking.
+            document words it ("in the conference", "among 138 schools"). Never say "nationally" for a conference-only ranking.
           - Do not recap last season, do not talk about championships won, and do not read a list of losses: pick the
             pattern. Sound forward-looking: the question this season has to answer.
           - A team new to a conference, or that moved to another division, gets its move named once, inside its own beat,
@@ -682,7 +710,7 @@ module Podcast
           transition and NO new introductions or welcome. Open straight into these two beats:
           1. THE CARD: one sentence that names the preview of #{preview_week} (call it that on air, never by a week number if it has a name)
              and the #{game_headings.size} games on the board, in the document's order. No analysis. A conference
-             championship game is named with its conference ("the Sun Belt Championship Game"), never just "the conference championship".
+             championship game is named with its conference ("the SEC Championship Game"), never just "the conference championship".
           2. THE SCOREBOARD: use the document's "THE SCOREBOARD" section to review last week's bets game by game, in
              that order: the game and its final score, each host's bet and whether it hit or missed, and one short
              reaction each. About fifteen seconds a game. Then each host's season record.

@@ -46,7 +46,7 @@ class BigGameBreakdownMarkdownPresenter
     "hosting, visiting, at home, on the road, home field, home crowd or home cooking about it. A game listed with " \
     "\"@\" has a home team; never call it neutral-site, including a team's earlier games (\"(home)\" means at home).",
     "A game tagged as a conference championship game is that conference's title game: name the conference every " \
-    "time you introduce the game (\"the Sun Belt Championship Game\"), never just \"the conference championship\".",
+    "time you introduce the game (\"the SEC Championship Game\"), never just \"the conference championship\".",
     "Only our coaches' teams have player production on file. For any other team's player (an opponent's " \
     "quarterback or key players) there are no stats below, only a rating and role: talk about him in plain " \
     "English (arm talent, experience, how he fits the matchup), never quote production for him, and never guess " \

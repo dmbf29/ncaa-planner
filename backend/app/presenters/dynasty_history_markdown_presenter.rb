@@ -1,5 +1,5 @@
 # Renders DynastyHistorySerializer's hash as the "league history" source document the podcast writers get alongside an
-# episode's own document. The all-time tallies come first and are phrased as facts the hosts can lean on ("the Sun Belt
+# episode's own document. The all-time tallies come first and are phrased as facts the hosts can lean on ("the SEC
 # has had one Heisman winner"), so a repeat is never mistaken for a first. Empty string when there is no history yet.
 class DynastyHistoryMarkdownPresenter
   # Seasons whose chronicle is shown in full; older ones keep only its first paragraph, so the document stays short.
@@ -7,7 +7,9 @@ class DynastyHistoryMarkdownPresenter
 
   def initialize(data)
     @data = data
-    @conference = data[:our_conference]
+    @current_conferences = Array(data[:our_conferences])
+    @former_conferences = Array(data[:former_conferences])
+    @conferences = @current_conferences + @former_conferences
   end
 
   def to_markdown
@@ -42,21 +44,25 @@ class DynastyHistoryMarkdownPresenter
     lines
   end
 
+  # One block per conference our coached programs play in now, then the ones they have left (their origin story).
   def conference_lines
-    return [] unless @conference
+    @conferences.flat_map { |conference| conference_tally_lines(conference) }
+  end
 
-    own_titles = seasons.flat_map { |s| s[:conference_champions].select { |c| c[:conference] == @conference }.map { |c| [ s[:year], c[:winner] ] } }
+  def conference_tally_lines(conference)
+    note = @former_conferences.include?(conference) ? " (a conference our programs used to play in)" : ""
+    own_titles = seasons.flat_map { |s| s[:conference_champions].select { |c| c[:conference] == conference }.map { |c| [ s[:year], c[:winner] ] } }
     lines = []
     if own_titles.any?
-      lines << "- **#{@conference} champions:** #{own_titles.map { |year, team| "#{year} #{team}" }.join(', ')}."
+      lines << "- **#{conference} champions#{note}:** #{own_titles.map { |year, team| "#{year} #{team}" }.join(', ')}."
     end
-    won = seasons.select { |s| (champion = s.dig(:national_champion, :winner)) && program_conference(s, champion) == @conference }
+    won = seasons.select { |s| (champion = s.dig(:national_champion, :winner)) && program_conference(s, champion) == conference }
     if won.any?
-      lines << "- **#{@conference} national championships:** #{won.size} (#{won.map { |s| "#{s[:year]} #{s.dig(:national_champion, :winner)}" }.join(', ')})."
+      lines << "- **#{conference} national championships#{note}:** #{won.size} (#{won.map { |s| "#{s[:year]} #{s.dig(:national_champion, :winner)}" }.join(', ')})."
     elsif seasons.any? { |s| s[:national_champion] }
-      lines << "- No #{@conference} program has won a national championship."
+      lines << "- No #{conference} program has won a national championship#{note}."
     end
-    lines.compact
+    lines
   end
 
   def program_conference(season, college_name)
@@ -64,17 +70,18 @@ class DynastyHistoryMarkdownPresenter
       season[:conference_champions].find { |c| c[:winner] == college_name }&.fetch(:conference)
   end
 
-  # For every award a #{conference} player or coach has won: how many times, and who. Plus every headline award's
-  # winners, so the hosts know whether a winner's conference or school has had one before.
+  # For every award a player or coach from one of our conferences has won: how many times, and who. Plus every
+  # headline award's winners, so the hosts know whether a winner's conference or school has had one before.
   def award_tally_lines
     wins = seasons.flat_map { |s| s[:awards].map { |a| a.merge(year: s[:year]) } }
-    own = wins.select { |a| a[:conference] == @conference }.group_by { |a| a[:award] }
-    lines = own.map do |award, rows|
-      who = rows.map { |a| "#{a[:year]} #{a[:name]} (#{[ a[:position], a[:college] ].compact.join(', ')})" }.join("; ")
-      times = rows.size == 1 ? "once" : "#{rows.size} times"
-      "- **#{award}, #{@conference}:** won #{times} so far: #{who}."
+    @conferences.flat_map do |conference|
+      own = wins.select { |a| a[:conference] == conference }.group_by { |a| a[:award] }
+      own.map do |award, rows|
+        who = rows.map { |a| "#{a[:year]} #{a[:name]} (#{[ a[:position], a[:college] ].compact.join(', ')})" }.join("; ")
+        times = rows.size == 1 ? "once" : "#{rows.size} times"
+        "- **#{award}, #{conference}:** won #{times} so far: #{who}."
+      end
     end
-    lines
   end
 
   def season_lines
@@ -84,7 +91,7 @@ class DynastyHistoryMarkdownPresenter
       if (title = s[:national_champion])
         lines << "- **National champion:** #{title[:winner]}, beating #{title[:loser]} #{title[:winner_score]}-#{title[:loser_score]} in the title game."
       end
-      s[:conference_champions].select { |c| c[:conference] == @conference }.each do |c|
+      s[:conference_champions].select { |c| @conferences.include?(c[:conference]) }.each do |c|
         lines << "- **#{c[:conference]} champion:** #{c[:winner]} (beat #{c[:loser]} #{c[:winner_score]}-#{c[:loser_score]} in the title game)."
       end
       s[:awards].each do |a|

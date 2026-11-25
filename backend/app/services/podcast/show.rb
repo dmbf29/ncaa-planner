@@ -2,8 +2,9 @@
 module Podcast
   module Show
     TITLE = ScriptWriter::SHOW_NAME
-    TAGLINE = "A Sun Belt football podcast".freeze
-    DESCRIPTION = "Rising in the Sun Belt is a weekly Sun Belt football show. Arlis Boardingham and Ty Simpson " \
+    TAGLINE = "Four coaches rose from the Sun Belt. Now it's the SEC and the Big Ten.".freeze
+    DESCRIPTION = "Rising from the Sun Belt is a weekly football show about four coaches who took their programs " \
+                  "from the Sun Belt into the SEC and the Big Ten. Arlis Boardingham and Ty Simpson " \
                   "break down every result, the standings and the playoff picture, then look ahead to the " \
                   "weekend's biggest games with their picks.".freeze
     AUTHOR = "Arlis Boardingham & Ty Simpson".freeze

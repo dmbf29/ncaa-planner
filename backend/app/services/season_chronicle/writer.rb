@@ -75,11 +75,12 @@ module SeasonChronicle
 
     def our_conference_title_game?(game)
       conferences = @season.college_seasons.where(college_id: [ game.home_college_id, game.away_college_id ]).pluck(:conference).uniq
-      game.week.conference_championship && conferences.size == 1 && conferences.first == our_conference
+      game.week.conference_championship && conferences.size == 1 && our_conferences.include?(conferences.first)
     end
 
-    def our_conference
-      @our_conference ||= @season.college_seasons.where.not(coach_id: nil).group(:conference).order(Arel.sql("COUNT(*) DESC")).count.keys.first
+    # Every conference one of our coached teams plays in (there can be several).
+    def our_conferences
+      @our_conferences ||= @season.college_seasons.where.not(coach_id: nil).distinct.pluck(:conference).compact
     end
 
     def key_game_line(game)

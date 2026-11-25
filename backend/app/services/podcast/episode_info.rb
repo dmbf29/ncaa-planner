@@ -3,7 +3,8 @@
 module Podcast
   class EpisodeInfo
     COMMON = <<~PROMPT.freeze
-      You write the show-page description for an episode of "#{Show::TITLE}", a two-host Sun Belt football podcast.
+      You write the show-page description for an episode of "#{Show::TITLE}", a two-host football podcast.
+      #{ScriptWriter::SHOW_PREMISE}
       You are given the full script of the episode. Write 2 short paragraphs of plain text (no markdown, no bullets,
       no emoji, no hashtags), about 150 words in total. Name teams, scores and storylines that are actually in the script.
       #{PodcastShow::RULES.map { |rule| "- #{rule}" }.join("\n")}

@@ -1,12 +1,12 @@
 # The league's past, as facts: who won the national title and each conference, who won the big awards, how our coached
 # programs did, and the series between our coaches. It exists so the podcast hosts know what is already history (a
-# second Sun Belt Heisman winner is not a first; the reigning champion is not an upstart). Every count is computed
+# second Heisman winner from one conference is not a first; the reigning champion is not an upstart). Every count is computed
 # here rather than left for the model to work out.
 #
 # Only seasons before `season` are included, plus `season` itself when `include_current` is set (for shows that air
 # after it ended). The current season's own events belong to the episode's own source document.
 class DynastyHistorySerializer
-  # Awards listed in full every season; any other award only shows up when our conference or a coached program won it.
+  # Awards listed in full every season; any other award only shows up when one of our conferences or a coached program won it.
   HEADLINE_AWARDS = [ "Heisman Trophy", "Maxwell Award", "Walter Camp Award", "Bear Bryant COTY Award" ].freeze
 
   def initialize(season, include_current: false, with_chronicles: true)
@@ -18,7 +18,8 @@ class DynastyHistorySerializer
   def as_json
     {
       through_year: seasons.map(&:year).max,
-      our_conference: our_conference,
+      our_conferences: our_conferences,
+      former_conferences: former_conferences,
       seasons: seasons.map { |season| season_json(season) },
       series: series_json
     }
@@ -34,11 +35,20 @@ class DynastyHistorySerializer
 
   private
 
-  # The conference most of our coached programs play in, per the latest season on record.
-  def our_conference
-    @our_conference ||= begin
+  # Every conference our coached programs play in, per the latest season on record (there can be several).
+  def our_conferences
+    @our_conferences ||= begin
       latest = [ @season, *seasons ].max_by(&:year)
-      latest.college_seasons.where.not(coach_id: nil).group(:conference).order(Arel.sql("COUNT(*) DESC")).count.keys.first
+      latest.college_seasons.where.not(coach_id: nil).distinct.pluck(:conference).compact.sort
+    end
+  end
+
+  # Conferences our programs played in during earlier seasons but have since left. They stay in the history as the
+  # origin story, not as "our conference".
+  def former_conferences
+    @former_conferences ||= begin
+      past = seasons.flat_map { |season| season.college_seasons.where.not(coach_id: nil).distinct.pluck(:conference) }
+      (past.compact.uniq - our_conferences).sort
     end
   end
 
@@ -107,7 +117,7 @@ class DynastyHistorySerializer
   def awards(season)
     award_rows(season).filter_map do |row|
       entry = award_entry(row)
-      next unless HEADLINE_AWARDS.include?(entry[:award]) || entry[:conference] == our_conference || coached_college_ids(season).include?(entry[:college_id])
+      next unless HEADLINE_AWARDS.include?(entry[:award]) || our_conferences.include?(entry[:conference]) || coached_college_ids(season).include?(entry[:college_id])
 
       entry.except(:college_id)
     end.sort_by { |entry| [ HEADLINE_AWARDS.index(entry[:award]) || HEADLINE_AWARDS.size, entry[:award] ] }

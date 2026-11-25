@@ -38,10 +38,11 @@ class TeamBreakdownMarkdownPresenter
     "NIL is shown in dollars with its rank in the conference. Worth a line when spending and results line up " \
     "or clash (a big spender with a weak room, a bargain with a strong one); skip it otherwise.",
     "Besides the conference, rooms, NIL and team ratings are measured against two national yardsticks: the Power 4 " \
-    "(every ACC, Big 12, Big Ten and SEC college) and the Top 25 (the latest poll). Our teams aren't in those groups, " \
-    "so a rank like '8th of 68' means where we would slot in. Their purpose is perspective for coaches with playoff " \
-    "ambitions: a room can be the best in the conference and still short of what a playoff team fields, or a " \
-    "dollar figure that looks huge in the Sun Belt can be middle of the pack nationally. Say which yardstick you " \
+    "(every ACC, Big 12, Big Ten and SEC college) and the Top 25 (the latest poll). A team in one of those groups is " \
+    "ranked inside it; a team outside it gets a rank like '8th of 68' that means where it would slot in. Their " \
+    "purpose is perspective for coaches with playoff ambitions: a room can be the best in the conference and still " \
+    "short of what a playoff team fields, or a dollar figure that looks huge in a smaller conference can be middle " \
+    "of the pack nationally. Say which yardstick you " \
     "mean every time, and lead with the conference story, using the national one for the 'but how does that " \
     "travel?' beat. Don't read every cohort for every team.",
     "A team marked 'New conference' is in its first season in its current league. Mention it when the team is " \
