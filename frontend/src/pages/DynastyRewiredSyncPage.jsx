@@ -18,6 +18,7 @@ const SECTION_NOUNS = {
   rankings: ["Top 25", "Top 25s"],
   recruiting: ["class ranking", "class rankings"],
   awards: ["award winner", "award winners"],
+  weekly: ["Player of the Week", "Players of the Week"],
 };
 
 const WEEK_NAMES = { 15: "Conference championships", 16: "Bowl Week 1", 17: "Bowl Week 2", 18: "CFP Semifinals", 19: "National Championship" };
@@ -315,10 +316,50 @@ function AwardsSection({ awards, checked, onToggle }) {
   );
 }
 
+function WeeklySection({ weekly, checked, onToggle }) {
+  const count = weekly.new.reduce((sum, week) => sum + week.winners.length, 0);
+  return (
+    <SectionCard
+      title="Players of the Week"
+      hint="National winners plus your conference's, matched to players on the winning school's roster. A winner you've already saved is never changed."
+      count={count}
+      checked={checked}
+      onToggle={onToggle}
+    >
+      <ul className="space-y-2 text-sm text-textPrimary dark:text-white">
+        {weekly.new.map((week) => (
+          <li key={week.weekNumber}>
+            <span className="font-semibold">{WEEK_NAMES[week.weekNumber] || `Week ${week.weekNumber}`}</span>
+            <ul className="mt-1 space-y-0.5">
+              {week.winners.map((winner) => (
+                <li key={winner.slot} className="text-textSecondary">
+                  <span className="text-textPrimary dark:text-white">{winner.slot}</span> · {winner.winner} ({winner.position}, {winner.school})
+                  {winner.statLine && <span className="block text-xs">{winner.statLine}</span>}
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
+      {weekly.differs.map((winner) => (
+        <Warning key={`${winner.weekNumber}-${winner.slot}`}>
+          {WEEK_NAMES[winner.weekNumber] || `Week ${winner.weekNumber}`} {winner.slot}: you have {winner.saved}, Dynasty Rewired says {winner.winner}. Not changed.
+        </Warning>
+      ))}
+      {weekly.held.map((winner) => (
+        <Warning key={`${winner.weekNumber}-${winner.slot}`}>
+          Held back: {WEEK_NAMES[winner.weekNumber] || `Week ${winner.weekNumber}`} {winner.slot} ({winner.winner}, {winner.school}). {winner.reason}.
+        </Warning>
+      ))}
+      {weekly.same > 0 && <p className="text-xs text-textSecondary">{weekly.same} winners already saved.</p>}
+    </SectionCard>
+  );
+}
+
 function DynastyRewiredSyncPage() {
   const { dynastyId, seasonId, year, error: seasonError } = useLatestSeason();
   const [preview, setPreview] = useState(null);
-  const [checked, setChecked] = useState({ results: false, boxScores: false, rankings: false, recruiting: false, awards: false });
+  const [checked, setChecked] = useState({ results: false, boxScores: false, rankings: false, recruiting: false, awards: false, weekly: false });
   const [narratives, setNarratives] = useState(true);
   const [narrativeErrors, setNarrativeErrors] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -334,6 +375,7 @@ function DynastyRewiredSyncPage() {
       rankings: next.rankings.some((item) => item.status === "new"),
       recruiting: next.recruiting.new + next.recruiting.changed > 0,
       awards: next.awards.new.length > 0,
+      weekly: next.weekly.new.length > 0,
     });
   };
 
@@ -354,7 +396,7 @@ function DynastyRewiredSyncPage() {
   }, [dynastyId, check]);
 
   const importSelected = async () => {
-    const sections = Object.entries({ results: "results", boxScores: "box_scores", rankings: "rankings", recruiting: "recruiting", awards: "awards" })
+    const sections = Object.entries({ results: "results", boxScores: "box_scores", rankings: "rankings", recruiting: "recruiting", awards: "awards", weekly: "weekly" })
       .filter(([key]) => checked[key])
       .map(([, name]) => name);
     setImporting(true);
@@ -370,6 +412,7 @@ function DynastyRewiredSyncPage() {
           saved.rankings != null && plural(saved.rankings, SECTION_NOUNS.rankings),
           saved.recruiting != null && plural(saved.recruiting, SECTION_NOUNS.recruiting),
           saved.awards != null && plural(saved.awards, SECTION_NOUNS.awards),
+          saved.weekly != null && plural(saved.weekly, SECTION_NOUNS.weekly),
         ]
           .filter(Boolean)
           .join(", "),
@@ -440,6 +483,7 @@ function DynastyRewiredSyncPage() {
             onToggle={() => setChecked((c) => ({ ...c, rankings: !c.rankings }))}
           />
           <RecruitingSection recruiting={preview.recruiting} checked={checked.recruiting} onToggle={() => setChecked((c) => ({ ...c, recruiting: !c.recruiting }))} />
+          <WeeklySection weekly={preview.weekly} checked={checked.weekly} onToggle={() => setChecked((c) => ({ ...c, weekly: !c.weekly }))} />
           <AwardsSection awards={preview.awards} checked={checked.awards} onToggle={() => setChecked((c) => ({ ...c, awards: !c.awards }))} />
 
           <div className="flex justify-end">
