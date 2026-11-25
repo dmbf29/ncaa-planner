@@ -19,6 +19,7 @@ const SECTION_NOUNS = {
   recruiting: ["class ranking", "class rankings"],
   awards: ["award winner", "award winners"],
   weekly: ["Player of the Week", "Players of the Week"],
+  teamRatings: ["team rating", "team ratings"],
 };
 
 const WEEK_NAMES = { 15: "Conference championships", 16: "Bowl Week 1", 17: "Bowl Week 2", 18: "CFP Semifinals", 19: "National Championship" };
@@ -356,10 +357,38 @@ function WeeklySection({ weekly, checked, onToggle }) {
   );
 }
 
+const RATING_LABELS = { overall: "OVR", offense: "OFF", defense: "DEF", prestige: "Prestige" };
+
+function TeamRatingsSection({ ratings, checked, onToggle }) {
+  const count = ratings.new + ratings.changed.length;
+  return (
+    <SectionCard
+      title="Team ratings"
+      hint="Each school's overall, offense, defense and prestige, as the game has them now. These replace the ratings you've saved; the starter-based ratings are separate and not touched."
+      count={count}
+      checked={checked}
+      onToggle={onToggle}
+    >
+      <ul className="space-y-0.5 text-sm text-textPrimary dark:text-white">
+        {ratings.changed.map((team) => (
+          <li key={team.team}>
+            <span className={team.coached ? "font-semibold text-burnt" : "font-semibold"}>{team.team}</span>
+            <span className="text-textSecondary">
+              {" "}· {Object.entries(team.changes).map(([field, { from, to }]) => `${RATING_LABELS[field] || field} ${from ?? "none"} → ${to}`).join(", ")}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {ratings.same > 0 && <p className="text-xs text-textSecondary">{ratings.same} teams already up to date.</p>}
+      {ratings.unmatched?.length > 0 && <Warning>Schools not in your list, skipped: {ratings.unmatched.join(", ")}.</Warning>}
+    </SectionCard>
+  );
+}
+
 function DynastyRewiredSyncPage() {
   const { dynastyId, seasonId, year, error: seasonError } = useLatestSeason();
   const [preview, setPreview] = useState(null);
-  const [checked, setChecked] = useState({ results: false, boxScores: false, rankings: false, recruiting: false, awards: false, weekly: false });
+  const [checked, setChecked] = useState({ results: false, boxScores: false, rankings: false, recruiting: false, awards: false, weekly: false, teamRatings: false });
   const [narratives, setNarratives] = useState(true);
   const [narrativeErrors, setNarrativeErrors] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -376,6 +405,7 @@ function DynastyRewiredSyncPage() {
       recruiting: next.recruiting.new + next.recruiting.changed > 0,
       awards: next.awards.new.length > 0,
       weekly: next.weekly.new.length > 0,
+      teamRatings: next.teamRatings.new + next.teamRatings.changed.length > 0,
     });
   };
 
@@ -396,7 +426,7 @@ function DynastyRewiredSyncPage() {
   }, [dynastyId, check]);
 
   const importSelected = async () => {
-    const sections = Object.entries({ results: "results", boxScores: "box_scores", rankings: "rankings", recruiting: "recruiting", awards: "awards", weekly: "weekly" })
+    const sections = Object.entries({ results: "results", boxScores: "box_scores", rankings: "rankings", recruiting: "recruiting", awards: "awards", weekly: "weekly", teamRatings: "team_ratings" })
       .filter(([key]) => checked[key])
       .map(([, name]) => name);
     setImporting(true);
@@ -413,6 +443,7 @@ function DynastyRewiredSyncPage() {
           saved.recruiting != null && plural(saved.recruiting, SECTION_NOUNS.recruiting),
           saved.awards != null && plural(saved.awards, SECTION_NOUNS.awards),
           saved.weekly != null && plural(saved.weekly, SECTION_NOUNS.weekly),
+          saved.teamRatings != null && plural(saved.teamRatings, SECTION_NOUNS.teamRatings),
         ]
           .filter(Boolean)
           .join(", "),
@@ -483,6 +514,7 @@ function DynastyRewiredSyncPage() {
             onToggle={() => setChecked((c) => ({ ...c, rankings: !c.rankings }))}
           />
           <RecruitingSection recruiting={preview.recruiting} checked={checked.recruiting} onToggle={() => setChecked((c) => ({ ...c, recruiting: !c.recruiting }))} />
+          <TeamRatingsSection ratings={preview.teamRatings} checked={checked.teamRatings} onToggle={() => setChecked((c) => ({ ...c, teamRatings: !c.teamRatings }))} />
           <WeeklySection weekly={preview.weekly} checked={checked.weekly} onToggle={() => setChecked((c) => ({ ...c, weekly: !c.weekly }))} />
           <AwardsSection awards={preview.awards} checked={checked.awards} onToggle={() => setChecked((c) => ({ ...c, awards: !c.awards }))} />
 

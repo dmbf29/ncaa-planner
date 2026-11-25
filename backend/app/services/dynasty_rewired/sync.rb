@@ -11,8 +11,9 @@ module DynastyRewired
   #   recruiting - the national recruiting class rankings, kept current until the class is finalized
   #   awards     - the season's award winners, matched to roster players (never overwrites a saved winner)
   #   weekly     - Players of the Week: national plus the user coaches' conferences, week by week
+  #   team_ratings - every school's overall/offense/defense and prestige (EA's numbers; replaces what's saved)
   class Sync
-    SECTIONS = %w[results box_scores rankings recruiting awards weekly].freeze
+    SECTIONS = %w[results box_scores rankings recruiting awards weekly team_ratings].freeze
     CFP_FIRST_WEEK = 10
 
     def initialize(season, client: Client.new)
@@ -29,7 +30,8 @@ module DynastyRewired
         rankings: rankings_json,
         recruiting: recruiting_json,
         awards: awards_json,
-        weekly: weekly_json
+        weekly: weekly_json,
+        team_ratings: team_ratings_json
       }
     end
 
@@ -48,6 +50,7 @@ module DynastyRewired
       saved[:recruiting] = apply_recruiting if sections.include?("recruiting")
       saved[:awards] = apply_awards if sections.include?("awards")
       saved[:weekly] = apply_weekly if sections.include?("weekly")
+      saved[:team_ratings] = TeamRatings.commit(plan[:team_ratings].rows) if sections.include?("team_ratings")
       @plan = nil
       saved
     end
@@ -66,7 +69,8 @@ module DynastyRewired
           rankings: ranking_plans(@client.rankings(@season.year), colleges),
           recruiting: ClassRankings.new(@client.recruiting(@season.year), season: @season, colleges: colleges).call,
           awards: AwardWinners.new(awards, season: @season, colleges: colleges).call,
-          weekly: WeeklyAwards.new(awards, season: @season, colleges: colleges).call
+          weekly: WeeklyAwards.new(awards, season: @season, colleges: colleges).call,
+          team_ratings: TeamRatings.new(schedule, season: @season, colleges: colleges).call
         }
       end
     end
@@ -193,6 +197,20 @@ module DynastyRewired
         same: Array(by_status[:same]).size,
         differs: Array(by_status[:differs]).map { |row| award_json(row).merge(saved: row.saved) },
         held: (by_status.slice(:unknown_award, :unmatched_school, :no_player, :several_players).values.flatten).map { |row| award_json(row).merge(reason: AWARD_HOLD_REASONS[row.status]) }
+      }
+    end
+
+    def team_ratings_json
+      result = plan[:team_ratings]
+      by_status = result.rows.group_by(&:status)
+      {
+        captured_at: result.captured_at,
+        new: Array(by_status[:new]).size,
+        same: Array(by_status[:same]).size,
+        changed: (Array(by_status[:new]) + Array(by_status[:changed])).sort_by { |row| row.college_season.college.name }.map do |row|
+          { team: row.college_season.college.name, coached: row.college_season.coach_id.present?, changes: row.changes.transform_values { |from, to| { from: from, to: to } } }
+        end,
+        unmatched: result.unmatched
       }
     end
 
