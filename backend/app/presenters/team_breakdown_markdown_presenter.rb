@@ -143,6 +143,7 @@ class TeamBreakdownMarkdownPresenter
     end
     lines << "- Team ratings: #{ratings[:overall] || '—'} overall (#{ratings[:offense] || '—'} offense, #{ratings[:defense] || '—'} defense)" \
              "#{rank_text(ratings[:conference_rank], ", ", " in the #{team[:college][:conference]}")}#{change_text(ratings[:change_from_last_year], ' from last year')}"
+    lines << last_season_arc_line(ratings) if ratings[:last_season_start]
     benchmarks = (ratings[:benchmarks] || {}).filter_map do |cohort, bench|
       bench && "would rank #{ordinal(bench[:rank])} of #{bench[:of]} among #{COHORT_LABELS.fetch(cohort.to_sym)} (average #{bench[:cohort_average]})"
     end
@@ -336,6 +337,16 @@ class TeamBreakdownMarkdownPresenter
     return "" unless rank
 
     "#{prefix}#{ordinal(rank[:rank])} of #{rank[:of]}#{suffix}"
+  end
+
+  # How last season's rating moved from the first week to the last, and where that leaves this year's team.
+  def last_season_arc_line(ratings)
+    start = ratings.dig(:last_season_start, :overall)
+    finish = ratings.dig(:last_season_end, :overall)
+    arc = finish && finish != start ? "started last season at #{start} overall and finished at #{finish} (#{finish > start ? 'up' : 'down'} #{(finish - start).abs} over the year)" : "started and finished last season at #{start} overall"
+    from_start = ratings[:change_from_last_season_start]
+    now = from_start && from_start != 0 ? "; this year's team is #{from_start.positive? ? 'up' : 'down'} #{from_start.abs} from where last year's began" : ""
+    "- Last season's arc: #{arc}#{now}"
   end
 
   def change_text(change, suffix)

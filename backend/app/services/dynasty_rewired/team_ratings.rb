@@ -3,7 +3,9 @@ module DynastyRewired
   # list, which holds all 138 schools: EA's own numbers, the ones the team attributes page has you enter by
   # hand. Prestige comes as stars (0.5 steps), the form we save. The API's values replace ours: EA's ratings
   # move during the season, and a rating that differs here is just an older reading. The starter-based ratings
-  # we calculate from rosters (StarterRatings) are separate and untouched.
+  # we calculate from rosters (StarterRatings) are separate and untouched. Before anything is replaced, the
+  # first import of a season keeps the ratings as they were as that season's preseason_* ratings, which are
+  # never overwritten (the recap and next season's preview compare against them).
   class TeamRatings
     FIELDS = { overall: "overall", offense: "offense", defense: "defense", prestige: "prestigeStars" }.freeze
 
@@ -32,9 +34,18 @@ module DynastyRewired
     def self.commit(rows)
       changed = rows.select { |row| row.status != :same }
       CollegeSeason.transaction do
+        rows.each { |row| snapshot_preseason(row.college_season) }
         changed.each { |row| row.college_season.update!(row.changes.transform_values(&:last)) }
       end
       changed.size
+    end
+
+    # Keeps the saved ratings as the preseason ones, once.
+    def self.snapshot_preseason(college_season)
+      attributes = %i[overall offense defense].filter_map do |field|
+        [ :"preseason_#{field}", college_season[field] ] if college_season[:"preseason_#{field}"].nil? && !college_season[field].nil?
+      end.to_h
+      college_season.update!(attributes) if attributes.any?
     end
 
     private

@@ -81,7 +81,7 @@ class MidseasonReportCardSerializer
     {
       college: college_json(college_season.college, college_season.conference),
       coach: { id: college_season.coach.id, name: college_season.coach.name },
-      ratings: ratings_json(college_season),
+      ratings: ratings_json(college_season, with_preseason: true),
       record: record,
       record_note: record_note(college_season, record),
       conference_standing: conference_standing_json(college_season),
@@ -113,10 +113,14 @@ class MidseasonReportCardSerializer
     { id: college.id, name: college.name, conference: conference }
   end
 
-  def ratings_json(college_season)
+  # `with_preseason` adds how the team started the season, for the team's own card (not its opponents').
+  def ratings_json(college_season, with_preseason: false)
     return nil unless college_season
 
-    { overall: college_season.overall, offense: college_season.offense, defense: college_season.defense }
+    ratings = { overall: college_season.overall, offense: college_season.offense, defense: college_season.defense }
+    return ratings unless with_preseason && college_season.preseason_overall
+
+    ratings.merge(preseason: { overall: college_season.preseason_overall, offense: college_season.preseason_offense, defense: college_season.preseason_defense })
   end
 
   # Derived directly from recorded game results rather than

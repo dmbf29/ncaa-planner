@@ -157,7 +157,12 @@ class MidseasonReportCardMarkdownPresenter
   def ratings_line(ratings)
     return "—" unless ratings
 
-    "Overall #{ratings[:overall]}, Offense #{ratings[:offense]}, Defense #{ratings[:defense]}"
+    line = "Overall #{ratings[:overall]}, Offense #{ratings[:offense]}, Defense #{ratings[:defense]}"
+    start = ratings.dig(:preseason, :overall)
+    return line unless start && ratings[:overall]
+
+    change = ratings[:overall] - start
+    "#{line} (overall #{change.zero? ? "unchanged from the preseason #{start}" : "#{change.positive? ? 'up' : 'down'} #{change.abs} from #{start} in the preseason"})"
   end
 
   def record_line(record)

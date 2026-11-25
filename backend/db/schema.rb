@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_11_24_140000) do
+ActiveRecord::Schema[8.0].define(version: 2026_11_25_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -193,6 +193,9 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_24_140000) do
     t.datetime "schedule_uploaded_at"
     t.datetime "schedule_confirmed_at"
     t.jsonb "schedule_locked_week_ids", default: [], null: false
+    t.integer "preseason_overall"
+    t.integer "preseason_offense"
+    t.integer "preseason_defense"
     t.index ["coach_id"], name: "index_college_seasons_on_coach_id"
     t.index ["college_id"], name: "index_college_seasons_on_college_id"
     t.index ["offseason_coach_id"], name: "index_college_seasons_on_offseason_coach_id"

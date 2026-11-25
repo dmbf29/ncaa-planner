@@ -363,7 +363,10 @@ class TeamBreakdownSerializer
         prestige: college_season.prestige,
         conference_rank: overall_rank(college_season),
         benchmarks: BENCHMARKS.keys.to_h { |cohort| [ cohort, overall_benchmark(college_season, cohort) ] },
-        change_from_last_year: previous&.overall && college_season.overall && (college_season.overall - previous.overall)
+        change_from_last_year: previous&.overall && college_season.overall && (college_season.overall - previous.overall),
+        last_season_start: preseason_ratings(previous),
+        last_season_end: previous&.overall && { overall: previous.overall, offense: previous.offense, defense: previous.defense },
+        change_from_last_season_start: previous&.preseason_overall && college_season.overall && (college_season.overall - previous.preseason_overall)
       },
       last_season: previous && {
         wins: previous.wins, losses: previous.losses,
@@ -376,6 +379,13 @@ class TeamBreakdownSerializer
         total: starters.size
       }
     }
+  end
+
+  # How a past season's team rated when that season began, or nil when it wasn't kept.
+  def preseason_ratings(college_season)
+    return nil unless college_season&.preseason_overall
+
+    { overall: college_season.preseason_overall, offense: college_season.preseason_offense, defense: college_season.preseason_defense }
   end
 
   # The conference a team left to join this one, or nil when it didn't move
