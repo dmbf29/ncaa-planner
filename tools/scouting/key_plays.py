@@ -135,7 +135,7 @@ def read_situation(path, t):
             subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-ss", str(second), "-i", path, "-frames:v", "1", "-vf", "scale=1280:720", "-q:v", "2", frame], check=True)
             if not os.path.exists(frame):
                 continue
-            board = scout.parse_board(scout.read_frame(Image.open(frame)))
+            board = scout.parse_board(scout.read_board(Image.open(frame)))
         if board.get("qtr") and board.get("clock"):
             return {"quarter": board["qtr"], "clock": board["clock"], "left_score": board.get("left_score"), "right_score": board.get("right_score")}
     return {}

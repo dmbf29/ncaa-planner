@@ -3,7 +3,7 @@ module GameScoring
   # Every step is read off what the tools leave behind; nothing here starts or changes anything:
   #
   #   recording   streams/<channel>/<start>.ts, still growing while the stream is live (twitch-recorder.sh)
-  #   scout       <start>.scout.json + .keyplays.json + .edges.json (tools/scouting/scout_watch.py, every 10 minutes)
+  #   scoreboard  <start>.scout.json + .keyplays.json + .edges.json (tools/scouting/scout_watch.py, every 10 minutes)
   #   attach      games.scoring_summary (the game page or the dashboard's recording inbox)
   #   highlights  streams/highlights/game-<id>.mp4, then a "highlights" GameVideo (rake youtube:publish_pending)
   #   full game   a "full" GameVideo (same run)
@@ -180,14 +180,14 @@ module GameScoring
     end
 
     def scout_stage
-      return stage("scout", "Scout", "done", "Scouted.") if attached_source && current.nil?
+      return stage("scout", "Read scoreboard", "done", "Read.") if attached_source && current.nil?
 
       recording = current
       case recording&.dig(:state)
-      when nil, "recording" then stage("scout", "Scout", "pending", "Starts once the recording has been idle #{IDLE_MINUTES} minutes.")
-      when "waiting" then stage("scout", "Scout", "pending", "Queued; the watcher runs every 10 minutes.")
-      when "scouting" then stage("scout", "Scout", "active", "Reading the scoreboard, then turnovers and the game's end.")
-      else stage("scout", "Scout", "done", "#{recording[:plays]} scoring plays, final #{recording[:final_score]&.join('-')}.")
+      when nil, "recording" then stage("scout", "Read scoreboard", "pending", "Starts once the recording has been idle #{IDLE_MINUTES} minutes.")
+      when "waiting" then stage("scout", "Read scoreboard", "pending", "Queued; the watcher runs every 10 minutes.")
+      when "scouting" then stage("scout", "Read scoreboard", "active", "Reading the scoreboard, then turnovers and the game's end.")
+      else stage("scout", "Read scoreboard", "done", "#{recording[:plays]} scoring plays, final #{recording[:final_score]&.join('-')}.")
       end
     end
 
