@@ -12,7 +12,8 @@ module Api
             id: coach.id,
             nil_amount: coach.nil_amount,
             job_security: coach.job_security,
-            job_security_label: coach.job_security_label
+            job_security_label: coach.job_security_label,
+            twitch_name: coach.twitch_name
           }
         else
           render json: { error: coach.errors.full_messages.to_sentence, code: "unprocessable_entity" },
@@ -23,7 +24,7 @@ module Api
       private
 
       def coach_params
-        params.require(:coach).permit(:nil_amount, :job_security)
+        params.require(:coach).permit(:nil_amount, :job_security, :twitch_name)
       end
     end
   end

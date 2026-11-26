@@ -616,6 +616,10 @@ export const fetchScoringRecordings = (id) => api.get(`/api/v1/games/${id}/scori
 //      turnovers: [{ time, quarter, clock, team, kind: "Turnover" | "Fumble", lost, homeScore, awayScore }] } }
 export const attachScoringSummary = (id, recording) => api.post(`/api/v1/games/${id}/attach_scoring_summary`, { recording }).then((r) => r.data);
 
+// Local-only: this game's recording on its way to YouTube
+// => { channels, current, publishing, recordings: [{ id, channel, minutes, state, finalScore }], stages: [{ key, label, status, detail }] }
+export const fetchVideoPipeline = (id) => api.get(`/api/v1/games/${id}/pipeline_status`).then((r) => r.data);
+
 // Local-only inbox of scouted stream recordings not attached to a game yet, each with the game it probably is
 // => { recordings: [{ id, channel, startedAt, teams, plays, finalScore, suggestion: { gameId, label } | null, openGames: [{ gameId, label }] }] }
 export const fetchRecordingInbox = (dynastyId) => api.get(`/api/v1/dynasties/${dynastyId}/recordings`).then((r) => r.data);

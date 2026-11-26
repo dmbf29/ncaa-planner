@@ -4,7 +4,8 @@ module GameScoring
   # week's box scores are in.
   #
   # The final score can't match a recording to a game yet, so the match is the streamer: each channel is one coach's
-  # team, learned from the games already attached (the one college every game of that channel has in common). The
+  # team: the college of the coach whose Twitch channel it is (coaches.twitch_name) this season, or else learned from the
+  # games already attached (the one college every game of that channel has in common). The
   # suggestion is that college's earliest game with no box score and no recording. A channel with fewer than two attached
   # games can't be learned and gets no suggestion, only the list of open games. Recordings are attached in the order they
   # were made, so one older than the channel's newest attached recording is a game that was skipped on purpose and stays out. A recording
@@ -19,7 +20,7 @@ module GameScoring
 
     def call
       attached = attached_games
-      colleges = streamer_colleges(attached)
+      colleges = channel_colleges(attached)
       open_games = open_games(attached, colleges.values.compact.uniq)
       recordings(attached.filter_map { |game| game.scoring_summary["source"] }).map do |recording|
         college_id = colleges[recording[:channel]]
@@ -37,7 +38,21 @@ module GameScoring
       FileUtils.touch(Recordings::STREAMS_DIR.join("#{recording_id}.scout.dismissed"))
     end
 
+    # { "douglascribs" => college_id } for every channel whose team is known.
+    def channel_colleges(attached = attached_games)
+      streamer_colleges(attached).compact.merge(coach_channels)
+    end
+
     private
+
+    # A coach's own Twitch channel beats the learned one, and follows a coach who changes schools.
+    def coach_channels
+      season = @dynasty.seasons.order(:year).last
+      return {} unless season
+
+      CollegeSeason.where(season_id: season.id).where.not(coach_id: nil).includes(:coach)
+                   .each_with_object({}) { |college_season, map| map[college_season.coach.twitch_name] = college_season.college_id if college_season.coach.twitch_name.present? }
+    end
 
     def games
       Game.joins(week: :season).where(seasons: { dynasty_id: @dynasty.id })

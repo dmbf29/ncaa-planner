@@ -142,6 +142,7 @@ Rails.application.routes.draw do
           get :scoring_recordings
           post :attach_scoring_summary
           delete :detach_scoring_summary
+          get :pipeline_status
         end
       end
 

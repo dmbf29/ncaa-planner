@@ -5,7 +5,7 @@ module Api
       skip_after_action :verify_authorized
       skip_before_action :authenticate_user!, only: :show
       before_action :set_game
-      before_action :require_local_capture, only: %i[capture_start capture_status capture_finish capture_cancel capture_mute scoring_recordings attach_scoring_summary]
+      before_action :require_local_capture, only: %i[capture_start capture_status capture_finish capture_cancel capture_mute scoring_recordings attach_scoring_summary pipeline_status]
 
       SECTION_ATTACHMENTS = {
         "box_score" => :box_score_screenshots,
@@ -184,6 +184,12 @@ module Api
         render json: { scoring_summary: @game.scoring_summary }
       rescue GameScoring::Recordings::Error => e
         render json: { error: e.message, code: "scoring_summary_failed" }, status: :unprocessable_entity
+      end
+
+      # Local-only: how far this game's stream recording is on its way to YouTube. See GameScoring::Pipeline.
+      def pipeline_status
+        authorize @game, :scoring_recordings?
+        render json: GameScoring::Pipeline.new(@game).call
       end
 
       def detach_scoring_summary

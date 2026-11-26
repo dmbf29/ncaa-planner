@@ -1,0 +1,257 @@
+module GameScoring
+  # Local-only: where one game's stream recording is on its way to YouTube, for the status card on the game page.
+  # Every step is read off what the tools leave behind; nothing here starts or changes anything:
+  #
+  #   recording   streams/<channel>/<start>.ts, still growing while the stream is live (twitch-recorder.sh)
+  #   scout       <start>.scout.json + .keyplays.json + .edges.json (tools/scouting/scout_watch.py, every 10 minutes)
+  #   attach      games.scoring_summary (the game page or the dashboard's recording inbox)
+  #   highlights  streams/highlights/game-<id>.mp4, then a "highlights" GameVideo (rake youtube:publish_pending)
+  #   full game   a "full" GameVideo (same run)
+  #
+  # Before a recording is attached, the game's recordings are found by its coaches' Twitch channels (coaches.twitch_name),
+  # falling back to the channels the recording inbox has learned from earlier games.
+  class Pipeline
+    STREAMS_DIR = Recordings::STREAMS_DIR
+    # scout_watch.py treats a recording as finished once it hasn't been written to for this long.
+    IDLE_MINUTES = 10
+    SCOUT_LOCK = STREAMS_DIR.join(".scout.lock")
+    SCOUT_LOG = Pathname("/tmp/ncaa-scout.log")
+    PUBLISH_LOCK = Rails.root.join("tmp", "youtube_publish.lock")
+    PUBLISH_LOG = Rails.root.join("log", "youtube_publish.log")
+    RECENT_DAYS = 3
+
+    def initialize(game)
+      @game = game
+    end
+
+    def call
+      {
+        channels: channels,
+        recordings: candidates.map { |recording| recording.except(:path) },
+        current: current&.dig(:id),
+        stages: [ recording_stage, scout_stage, attach_stage, video_stage("highlights"), video_stage("full") ],
+        publishing: publishing?
+      }
+    end
+
+    private
+
+    def summary
+      @game.scoring_summary
+    end
+
+    def attached_source
+      summary&.dig("source")
+    end
+
+    def season
+      @game.week.season
+    end
+
+    def channels
+      @channels ||= begin
+        from_coaches = CollegeSeason.where(season_id: season.id, college_id: college_ids).includes(:coach)
+                                    .filter_map { |college_season| college_season.coach&.twitch_name.presence }
+        learned = Inbox.new(season.dynasty).channel_colleges.select { |_channel, college_id| college_ids.include?(college_id) }.keys
+        (from_coaches + learned + [ attached_source&.split("/")&.first ]).compact.uniq
+      end
+    end
+
+    def college_ids
+      [ @game.home_college_id, @game.away_college_id ]
+    end
+
+    # This game's recordings: the attached one, or each channel's recent recordings made after its newest one attached
+    # to another game (an older one belongs to an earlier game).
+    def candidates
+      @candidates ||= if attached_source
+        [ recording_json(STREAMS_DIR.join("#{attached_source}.ts")) ].compact
+      else
+        attached_elsewhere = Game.where.not(id: @game.id).where.not(scoring_summary: nil).pluck(:scoring_summary).map { |s| s["source"] }
+        cutoff = RECENT_DAYS.days.ago
+        channels.flat_map do |channel|
+          newest_other = attached_elsewhere.select { |source| source.start_with?("#{channel}/") }.filter_map { |source| started_at(source) }.max
+          Dir[STREAMS_DIR.join(channel, "*.ts")].filter_map do |path|
+            id = "#{channel}/#{File.basename(path, '.ts')}"
+            start = started_at(id)
+            next if start.nil? || start < cutoff || attached_elsewhere.include?(id)
+            next if newest_other && start <= newest_other
+
+            recording_json(Pathname(path))
+          end
+        end.sort_by { |recording| recording[:started_at] }.reverse
+      end
+    end
+
+    # The recording this game is waiting on: the attached one, else the newest one still in play (not dismissed or
+    # skipped, and not scouted to a different final score).
+    def current
+      @current ||= candidates.find { |recording| %w[dismissed skipped other_game no_plays].exclude?(recording[:state]) }
+    end
+
+    def recording_json(path)
+      return unless path.file?
+
+      id = path.to_s.delete_prefix("#{STREAMS_DIR}/").delete_suffix(".ts")
+      start = started_at(id)
+      base = path.sub_ext("")
+      report = scout_report(base)
+      state = recording_state(base, path, report)
+      {
+        id: id, path: path, channel: id.split("/").first, started_at: start&.iso8601,
+        minutes: start && ((path.mtime - start) / 60).round, gigabytes: (path.size / 1e9).round(2),
+        state: state, teams: report&.dig("teams"), plays: report&.dig("scoring")&.size,
+        final_score: final_score(report)
+      }
+    end
+
+    def recording_state(base, path, report)
+      return "dismissed" if file(base, "scout.dismissed").exist?
+      return "skipped" if file(base, "scout.skip").exist?
+      return "recording" if path.mtime > IDLE_MINUTES.minutes.ago
+      return "scouting" if scouting?(path)
+      return "waiting" unless report && file(base, "keyplays.json").exist? && file(base, "edges.json").exist?
+      return "no_plays" if report["scoring"].blank?
+      return "other_game" if box_score? && orientation(report).nil?
+
+      "scouted"
+    end
+
+    def file(base, extension)
+      Pathname("#{base}.#{extension}")
+    end
+
+    def scout_report(base)
+      path = file(base, "scout.json")
+      JSON.parse(path.read) if path.exist?
+    rescue JSON::ParserError
+      nil
+    end
+
+    # The watcher logs "scouting <path>" before each recording and holds its lock until the whole batch is done.
+    def scouting?(path)
+      return false unless SCOUT_LOCK.exist? && SCOUT_LOG.exist?
+
+      last = File.foreach(SCOUT_LOG).grep(/\Ascouting /).last
+      last && File.expand_path(last.delete_prefix("scouting ").strip) == path.to_s
+    end
+
+    def box_score?
+      @game.college_game_stats.size == 2
+    end
+
+    def recordings_helper
+      @recordings_helper ||= Recordings.new(@game)
+    end
+
+    def orientation(report)
+      recordings_helper.send(:orientation, report)
+    end
+
+    # [away, home] when the scoreboard's sides are known, else as read (left, right).
+    def final_score(report)
+      score = report&.dig("scoring")&.last&.dig("score")
+      return unless score
+
+      home_is_left = box_score? ? orientation(report) : Recordings::PROVISIONAL_HOME_IS_LEFT
+      home_is_left ? score.reverse : score
+    end
+
+    # The recorder names files by their start in this Mac's local time.
+    def started_at(id)
+      Time.strptime(id.split("/").last, "%Y-%m-%d_%H-%M-%S")
+    rescue ArgumentError
+      nil
+    end
+
+    def stage(key, label, status, detail)
+      { key: key, label: label, status: status, detail: detail }
+    end
+
+    def recording_stage
+      recording = current
+      return stage("recording", "Recording", "pending", "Nothing recorded yet from #{channels.join(', ').presence || 'this game\'s coaches (no Twitch channel known)'}.") unless recording
+
+      if recording[:state] == "recording"
+        stage("recording", "Recording", "active", "Live on #{recording[:channel]}, #{recording[:minutes]} min so far.")
+      else
+        stage("recording", "Recording", "done", "#{recording[:id]}: #{recording[:minutes]} min, #{recording[:gigabytes]} GB.")
+      end
+    end
+
+    def scout_stage
+      return stage("scout", "Scout", "done", "Scouted.") if attached_source && current.nil?
+
+      recording = current
+      case recording&.dig(:state)
+      when nil, "recording" then stage("scout", "Scout", "pending", "Starts once the recording has been idle #{IDLE_MINUTES} minutes.")
+      when "waiting" then stage("scout", "Scout", "pending", "Queued; the watcher runs every 10 minutes.")
+      when "scouting" then stage("scout", "Scout", "active", "Reading the scoreboard, then turnovers and the game's end.")
+      else stage("scout", "Scout", "done", "#{recording[:plays]} scoring plays, final #{recording[:final_score]&.join('-')}.")
+      end
+    end
+
+    def attach_stage
+      if summary
+        notes = [ summary["verified"] ? "plays add up to the final" : "plays don't add up to the final", ("provisional until the box score is saved" if summary["provisional"]) ].compact
+        return stage("attach", "Scoring summary", "done", "#{attached_source} (#{notes.join('; ')}).")
+      end
+
+      if current&.dig(:state) == "scouted"
+        stage("attach", "Scoring summary", "ready", "#{current[:id]} is ready to attach.")
+      else
+        stage("attach", "Scoring summary", "pending", "Waiting for a scouted recording.")
+      end
+    end
+
+    def video_stage(kind)
+      key, label = kind == "full" ? [ "full", "Full game" ] : [ "highlights", "Highlights" ]
+      video = @game.game_videos.find { |v| v.kind == kind }
+      return stage(key, label, "done", video.provider == "youtube" ? "https://youtu.be/#{video.source}" : video.source) if video
+      return stage(key, label, "pending", "Starts after the scoring summary is attached.") unless summary
+
+      built = kind == "highlights" && Highlights::Builder::OUTPUT_DIR.join("game-#{@game.id}.mp4").exist?
+      failure = last_publish_line(kind)
+      if publishing?
+        stage(key, label, "active", built ? "Built; uploading to YouTube." : (kind == "full" ? "Uploading (after the highlights)." : "Cutting clips."))
+      elsif youtube_signed_out?
+        stage(key, label, "failed", "YouTube sign-in expired. Run bin/rails youtube:authorize, put the new YOUTUBE_REFRESH_TOKEN in backend/.env, then publish again.")
+      elsif failure
+        stage(key, label, "failed", failure)
+      else
+        stage(key, label, "pending", built ? "Built, not uploaded yet (run rake youtube:publish_pending)." : "Not started (run rake youtube:publish_pending).")
+      end
+    end
+
+    # The publish run holds an exclusive flock for as long as it runs.
+    def publishing?
+      return @publishing if defined?(@publishing)
+
+      @publishing = PUBLISH_LOCK.exist? && File.open(PUBLISH_LOCK) do |lock|
+        acquired = lock.flock(File::LOCK_EX | File::LOCK_NB)
+        lock.flock(File::LOCK_UN) if acquired
+        !acquired
+      end
+    end
+
+    # The last publish run died on Google refusing the refresh token (it expires after 7 days while the OAuth app is in
+    # "Testing"); nothing uploads until someone signs in again.
+    def youtube_signed_out?
+      return @youtube_signed_out if defined?(@youtube_signed_out)
+
+      lines = PUBLISH_LOG.exist? ? File.foreach(PUBLISH_LOG).to_a : []
+      refused = lines.rindex { |line| line.include?("invalid_grant") }
+      uploaded = lines.rindex { |line| line.start_with?("UPLOADED") }
+      @youtube_signed_out = !refused.nil? && (uploaded.nil? || refused > uploaded)
+    end
+
+    # The newest SKIP/Stopped/abort line about this game from the publish log, if that's the last word on it.
+    def last_publish_line(kind)
+      return unless PUBLISH_LOG.exist?
+
+      lines = File.foreach(PUBLISH_LOG).select { |line| line.match?(/\b#{@game.id} /) || line.include?("game #{@game.id}") }
+      last = lines.last&.strip
+      last if last&.match?(/\A(SKIP|Stopped at|ffmpeg failed)/) && (kind == "highlights" || !last.start_with?("SKIP"))
+    end
+  end
+end

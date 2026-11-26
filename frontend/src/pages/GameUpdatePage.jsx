@@ -4,6 +4,7 @@ import PageHeader from "../components/PageHeader";
 import Card from "../components/Card";
 import GameSummary from "../components/GameSummary";
 import GameCapturePanel from "../components/GameCapturePanel";
+import VideoPipelineCard from "../components/VideoPipelineCard";
 import ScoringSummaryPanel from "../components/ScoringSummaryPanel";
 import ScreenshotLightbox from "../components/ScreenshotLightbox";
 import {
@@ -973,6 +974,10 @@ function GameUpdatePage() {
               onFinished={handleCaptureFinished}
               onBusyChange={setCaptureBusy}
             />
+          )}
+
+          {import.meta.env.DEV && (
+            <VideoPipelineCard gameId={gameId} onAttached={(scoringSummary) => setGame((prev) => ({ ...prev, scoringSummary }))} />
           )}
 
           <AccordionSection title="Game Recap" expanded={openSections.recap} onToggle={() => toggleSection("recap")}>
