@@ -43,15 +43,22 @@ record_channel() {
   local channel="$1"
   local folder="$SAVE_DIR/$channel"
   local current
+  local waiting=""
 
   mkdir -p "$folder"
 
   while true; do
     current="$(category "$channel")"
     if [ -z "$current" ]; then
+      # Say so once each time the channel goes quiet, not on every check.
+      if [ -z "$waiting" ]; then
+        echo "[$channel] Offline. Checking every ${POLL_EVERY}s for a stream in '$ALLOWED_CATEGORY'..."
+        waiting=1
+      fi
       sleep "$POLL_EVERY"
       continue
     fi
+    waiting=""
     if ! allowed "$current"; then
       note "$channel" "live in '$current', not recording"
       sleep "$SKIP_WAIT"
@@ -81,7 +88,7 @@ record_channel() {
     done
     wait "$pid" 2>/dev/null
 
-    echo "[$channel] Recording ended. Checking again in $POLL_EVERY seconds..."
+    echo "[$channel] Recording ended."
     sleep "$POLL_EVERY"
   done
 }
