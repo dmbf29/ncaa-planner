@@ -88,6 +88,20 @@ module Podcast
 
     def script_text = read_text(FILES[:fact_check]) || read_text(FILES[:script])
 
+    # The markdown the script is written (and fact-checked) from, in the order the hosts get it. Only the ones this
+    # episode has built so far are listed.
+    SOURCES = [
+      [ "recap.md", "Recap" ], [ "preview.md", "Preview" ], [ "scoreboard.md", "Scoreboard" ],
+      [ "proving.md", "Something to Prove" ], [ "history.md", "League history" ]
+    ].freeze
+
+    def sources
+      SOURCES.filter_map do |file, label|
+        text = read_text(file)
+        { file: file, label: (file == "recap.md" && !@spec.weekly? ? @spec.title : label), markdown: text } if text.present?
+      end
+    end
+
     def fact_check_report = read_text("factcheck.md")
 
     def audio_path = path(FILES[:audio])

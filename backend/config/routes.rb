@@ -110,6 +110,7 @@ Rails.application.routes.draw do
           resources :podcast_episodes, only: %i[show], param: :slug do
             member do
               post :make
+              post :build_sources
               post :prepare
               post :produce
               post :publish
@@ -118,6 +119,7 @@ Rails.application.routes.draw do
               get :art
               get :audio
               get :script
+              get :sources
               patch "script", action: :update_script
               patch "fact_check/:issue", action: :update_fact_check_issue, as: :fact_check_issue
             end

@@ -5,6 +5,7 @@ import {
   fetchPodcastEpisode,
   fetchPodcastFileUrl,
   fetchPodcastScript,
+  fetchPodcastSources,
   savePodcastScript,
   setPodcastFactCheckFix,
   startPodcastStep,
@@ -248,6 +249,80 @@ function ScriptEditor({ dynastyId, seasonId, slug, locked, onSaved }) {
             {text !== saved && <span className="text-xs text-warning">Unsaved changes</span>}
             {error && <span className="text-xs text-danger">{error}</span>}
           </div>
+        </div>
+      )}
+    </Collapsible>
+  );
+}
+
+// The markdown the script is written and fact-checked from, read-only, with copy and download for each document.
+function SourceDocuments({ dynastyId, seasonId, slug, filePrefix }) {
+  const [sources, setSources] = useState(null);
+  const [active, setActive] = useState(0);
+  const [error, setError] = useState(null);
+  const [copied, setCopied] = useState(false);
+
+  const load = useCallback(async () => {
+    if (sources !== null) return;
+    try {
+      setSources(await fetchPodcastSources(dynastyId, seasonId, slug));
+    } catch (err) {
+      setError(err.message);
+    }
+  }, [dynastyId, seasonId, slug, sources]);
+
+  const doc = sources?.[active];
+
+  const copy = async () => {
+    await navigator.clipboard.writeText(doc.markdown);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([doc.markdown], { type: "text/markdown" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${filePrefix}_${doc.file}`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <Collapsible title="Source documents (markdown)" onOpen={load}>
+      {sources === null ? (
+        <p className="text-sm text-textSecondary">{error || "Loading..."}</p>
+      ) : sources.length === 0 ? (
+        <p className="text-sm text-textSecondary">No source documents yet.</p>
+      ) : (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {sources.map((source, index) => (
+              <button
+                key={source.file}
+                type="button"
+                onClick={() => setActive(index)}
+                className={clsx(
+                  "rounded-md border px-2.5 py-1 text-xs transition",
+                  index === active
+                    ? "border-burnt bg-burnt text-white"
+                    : "border-border text-charcoal hover:bg-border/30 dark:border-darkborder dark:text-white dark:hover:bg-white/10",
+                )}
+              >
+                {source.label}
+              </button>
+            ))}
+            <span className="flex-1" />
+            <button type="button" onClick={copy} className={clsx(buttonSecondary, "px-2.5 py-1 text-xs")}>
+              {copied ? "Copied!" : "Copy"}
+            </button>
+            <button type="button" onClick={download} className={clsx(buttonSecondary, "px-2.5 py-1 text-xs")}>
+              Download .md
+            </button>
+          </div>
+          <pre className="max-h-[32rem] overflow-auto whitespace-pre-wrap rounded-md bg-charcoal/5 p-3 font-mono text-xs text-charcoal dark:bg-white/5 dark:text-white">
+            {doc.markdown}
+          </pre>
         </div>
       )}
     </Collapsible>
@@ -599,9 +674,9 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
 
               <ul className="space-y-3">
                 <StepRow
-                  state={stepState(steps.markdown, ["prepare", "make"])}
+                  state={stepState(steps.markdown, ["build_sources", "sources", "prepare", "make"])}
                   label={weekly ? `${episode.opener ? "" : "Recap and "} ${episode.previewLabel || `Week ${episode.previewWeek}`} preview from your data` : "Source document from your data"}
-                  detail={activeDetail(["prepare", "make"])}
+                  detail={activeDetail(["sources", "prepare", "make"])}
                 />
                 <StepRow state={steps.art ? "done" : stepState(false, ["prepare", "make", "regenerate_art"])} label="Cover art" />
                 <StepRow
@@ -635,24 +710,49 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
 
               {!prepared && (
                 <div className="space-y-2">
-                  <button type="button" disabled={busy} onClick={() => start("make")} className={buttonPrimary}>
-                    {running && ["make", "prepare"].includes(job.name)
-                      ? "Making the episode..."
-                      : failed && ["make", "prepare"].includes(job.name)
-                        ? "Retry"
-                        : "Make episode"}
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" disabled={busy} onClick={() => start("make")} className={buttonPrimary}>
+                      {running && ["make", "prepare"].includes(job.name)
+                        ? "Making the episode..."
+                        : failed && ["make", "prepare"].includes(job.name)
+                          ? "Retry"
+                          : "Make episode"}
+                    </button>
+                    {!steps.markdown && (
+                      <button type="button" disabled={busy} onClick={() => start("build_sources")} className={buttonSecondary}>
+                        {running && job.name === "sources" ? "Building..." : "Build source only"}
+                      </button>
+                    )}
+                  </div>
                   <p className="text-xs text-textSecondary">
                     {weekly
                       ? `Builds the recap and the ${episode.previewLabel || `Week ${episode.previewWeek}`} preview, generates the cover, writes and fact-checks the script, then voices and mixes the episode, all in one go (about 25 minutes, and it uses paid voice credits). Previewing locks that game's lines and picks, the same as the old export did, even if it has already been played.`
                       : "Builds the source from your data, generates the cover, writes and fact-checks the script, then voices and mixes the episode, all in one go (about 20 minutes, and it uses paid voice credits)."}{" "}
                     Nothing is published until you say so.
+                    {!steps.markdown &&
+                      ` Build source only makes just the markdown, without writing the script or using voice credits, so you can read it first${weekly ? " (it locks the preview's lines and picks too)" : ""}.`}
                   </p>
+                  {steps.markdown && !running && (
+                    <SourceDocuments
+                      key={`${slug}-${mediaVersion}`}
+                      dynastyId={dynastyId}
+                      seasonId={seasonId}
+                      slug={slug}
+                      filePrefix={`${episode.year}_${slug}`}
+                    />
+                  )}
                 </div>
               )}
 
               {prepared && (
                 <div className="space-y-3">
+                  <SourceDocuments
+                    key={`${slug}-${mediaVersion}`}
+                    dynastyId={dynastyId}
+                    seasonId={seasonId}
+                    slug={slug}
+                    filePrefix={`${episode.year}_${slug}`}
+                  />
                   {factCheck?.report && (
                     <Collapsible title={`Fact-check report${factCheckSummary ? ` (${factCheckSummary})` : ""}`}>
                       {factCheck.issues?.length ? (

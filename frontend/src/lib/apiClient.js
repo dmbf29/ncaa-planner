@@ -314,12 +314,16 @@ const podcastEpisodeBase = (dynastyId, seasonId, slug) =>
 export const fetchPodcastEpisode = (dynastyId, seasonId, slug) =>
   api.get(podcastEpisodeBase(dynastyId, seasonId, slug)).then((r) => r.data);
 
-// step: "prepare" | "produce" | "publish" | "regenerate_art"
+// step: "make" | "build_sources" | "prepare" | "produce" | "publish" | "regenerate_art"
 export const startPodcastStep = (dynastyId, seasonId, slug, step, body = {}) =>
   api.post(`${podcastEpisodeBase(dynastyId, seasonId, slug)}/${step}`, body).then((r) => r.data);
 
 export const fetchPodcastScript = (dynastyId, seasonId, slug) =>
   api.get(`${podcastEpisodeBase(dynastyId, seasonId, slug)}/script`).then((r) => r.data.script);
+
+// The markdown documents the script is written from (recap, preview, league history, ...): [{ file, label, markdown }].
+export const fetchPodcastSources = (dynastyId, seasonId, slug) =>
+  api.get(`${podcastEpisodeBase(dynastyId, seasonId, slug)}/sources`).then((r) => r.data.sources);
 
 export const savePodcastScript = (dynastyId, seasonId, slug, script) =>
   api.patch(`${podcastEpisodeBase(dynastyId, seasonId, slug)}/script`, { script }).then((r) => r.data);

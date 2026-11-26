@@ -1,5 +1,5 @@
 # Runs one step of a podcast episode (see Podcast::EpisodeRun) in the background: make (prepare + produce in one go),
-# prepare (source markdown, art, script, fact-check), produce (voices, mix, description), publish or regenerate_art. These take minutes, so the
+# sources (only the source markdown), prepare (source markdown, art, script, fact-check), produce (voices, mix, description), publish or regenerate_art. These take minutes, so the
 # Export page polls Podcast::EpisodeStatus for progress. The controller marks the job as started before enqueueing it;
 # the job marks it finished or failed. Steps skip work that's already on disk, so a failure can simply be retried.
 class PodcastEpisodeJob < ApplicationJob
@@ -12,6 +12,7 @@ class PodcastEpisodeJob < ApplicationJob
     case step
     when "make" then run.make
     when "prepare" then run.prepare
+    when "sources" then run.write_markdown
     when "produce" then run.produce(redo_audio: redo_audio)
     when "publish" then run.publish
     when "regenerate_art" then run.regenerate_art
