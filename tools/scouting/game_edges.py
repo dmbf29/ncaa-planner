@@ -30,6 +30,9 @@ BOARD_CROP = (250, 600, 1030, 700)  # the scoreboard bar and the "Final" card, a
 RESULT = re.compile(r"\bPAT\b|PAT\s?(NO\s?)?GOOD|2.?PT|NO\s?GOOD|FAILED|CONVERSION|BLOCKED|MISSED", re.I)
 KICKOFF = re.compile(r"KICK\s?OFF|CKOFF|ICKOF|KOFF", re.I)
 FINAL = re.compile(r"\bFinal\b", re.I)
+# The Final card replaces the game clock. While a game is on, the same crop also catches the play-call menu ("FINAL DEFENSE
+# AUTO-FLIPPED") and arena signs that Vision reads as "Final", always next to a running clock, so a read with a clock isn't the card.
+GAME_CLOCK = re.compile(r"\b\d{1,2}:\d\d\b")
 POST_GAME = re.compile(r"POST\s?GAME|OF THE GAME|RETURN TO HUB|VIEW HIGHLIGHTS", re.I)  # Vision reads "PLAYER" as "PLAVEII" at times
 TOP_CROP = (0, 0, 1280, 130)  # where those screens print their title, at 1280x720
 LABEL_GAP = 4  # seconds the label may flicker out of the read before it counts as gone
@@ -75,6 +78,10 @@ def conversion_end(path, score_time):
         return {"score_time": score_time, "end": None, "source": None}
 
 
+def is_final_card(text):
+    return bool(FINAL.search(text)) and not GAME_CLOCK.search(text)
+
+
 def game_end(path, after, duration):
     """{end, source} for where the game is over, scanning from `after` and stopping at the first sign of it, or None."""
     with tempfile.TemporaryDirectory() as bars, tempfile.TemporaryDirectory() as tops:
@@ -84,7 +91,7 @@ def game_end(path, after, duration):
         for t in sorted(bar_frames):
             if t in top_frames and POST_GAME.search(ocr(top_frames[t], "fast")):
                 return {"end": t, "source": "post game screen"}
-            on_card = bool(FINAL.search(ocr(bar_frames[t], "accurate")))
+            on_card = is_final_card(ocr(bar_frames[t], "accurate"))
             if card_seen and not on_card:
                 return {"end": t, "source": "final card"}
             card_seen = card_seen or on_card
