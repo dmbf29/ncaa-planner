@@ -91,10 +91,10 @@ def parse_board(items):
     if "clock" not in s and not any(re.search(r"\b\d{1,2}:\d\d\b", i["t"]) for i in b if 560 < i["x"] < 680):
         s.pop("left_score", None)
         s.pop("right_score", None)
-    # a ranked team prints as "22 GA SOUTHERN"; the rank is dropped
+    # a ranked team prints as "22 GA SOUTHERN" (or "4USC"); the rank is dropped. Short names (LSU, USC, BYU) count too.
     def team(lo, hi):
-        found = [re.sub(r"^\d{1,2}\s+", "", i["t"].strip()) for i in b if lo < i["x"] < hi]
-        return next((n for n in found if re.fullmatch(r"[A-Z][A-Z .&']{3,}", n) and not re.search(r"SPORTS|SOUTHER[NM]?$|GEORG|SUN BELT|^SEC|^ACC", n) or n.startswith("GA ")), None)
+        found = [re.sub(r"^\d{1,2}\s*", "", i["t"].strip()) for i in b if lo < i["x"] < hi]
+        return next((n for n in found if re.fullmatch(r"[A-Z][A-Z .&']{2,}", n) and not re.search(r"SPORTS|SOUTHER[NM]?$|GEORG|SUN BELT|^SEC|^ACC", n) or n.startswith("GA ")), None)
     left_name = [team(350, 480)]
     right_name = [team(740, 900)]
     left_name, right_name = [n for n in left_name if n], [n for n in right_name if n]
@@ -181,6 +181,21 @@ def scoring_plays(boards, teams):
 
 
 
+# Vision often reads a team's poll rank as a letter stuck to the name: 5 -> S ("SUL MONROE"), 1 -> T or I ("T LSU")
+RANK_LOOKALIKES = "SITLl|BZG"
+
+
+def team_name(readings):
+    """The most-read name for one side, after folding "SUL MONROE" into "UL MONROE" when the bare name was also read."""
+    seen = set(readings)
+
+    def bare(n):
+        rest = n[1:].lstrip()
+        return rest if n[0] in RANK_LOOKALIKES and rest in seen else n
+
+    return collections.Counter(bare(n) for n in readings).most_common(1)[0][0]
+
+
 def analyze(path):
     tmp = tempfile.mkdtemp(prefix="scout_")
     try:
@@ -188,7 +203,7 @@ def analyze(path):
         boards = read_scoreboards(tmp, seconds)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    teams = [collections.Counter(b[k] for b in boards.values() if k in b).most_common(1)[0][0] for k in ("left_team", "right_team") if any(k in b for b in boards.values())]
+    teams = [team_name([b[k] for b in boards.values() if k in b]) for k in ("left_team", "right_team") if any(k in b for b in boards.values())]
     if len(teams) == 2 and teams[0] == teams[1]:  # e.g. Bulls vs Bulls: the broadcast prints the same name for both
         teams = [f"{teams[0]} (left)", f"{teams[1]} (right)"]
     last = next(({"left": b["left_score"], "right": b["right_score"]} for _t, b in sorted(boards.items(), reverse=True)
