@@ -6,9 +6,6 @@ import { fetchDynasties, fetchSeason, fetchStandings, createSeason } from "../li
 
 const WEEKLY_UPDATES = [
   { key: "dynasty-rewired", label: "Sync from Dynasty Rewired", icon: "fa-solid fa-rotate", description: "Pull scores, box scores and the Top 25 straight from the game, no screenshots.", to: "/dynasty/updates/dynasty-rewired" },
-  { key: "games", label: "Games/Results", icon: "fa-solid fa-stopwatch", description: "Upload the weekly schedule screenshots.", to: "/dynasty/updates/schedule" },
-  { key: "top25", label: "Top 25", icon: "fa-solid fa-arrow-up-right-dots", description: "Upload the weekly AP-style poll screenshots.", to: "/dynasty/updates/top25" },
-  { key: "players-of-the-week", label: "Players of the Week", icon: "fa-solid fa-award", description: "Upload the weekly Players of the Week screenshots.", to: "/dynasty/updates/players-of-the-week" },
   { key: "heisman", label: "Heisman Candidates", icon: "fa-solid fa-trophy", description: "Upload the weekly Heisman Watch List screenshot.", to: "/dynasty/updates/heisman" },
   { key: "coach-info", label: "Coach Info", icon: "fa-solid fa-user-tie", description: "Enter each user coach's NIL amount and job security.", to: "/dynasty/updates/coach-info" },
   { key: "recruitment-trail", label: "Recruitment Trail", icon: "fa-solid fa-file-signature", description: "Upload a team's weekly recruits.", to: "/dynasty/updates/recruitment-trail" },
@@ -21,32 +18,33 @@ const MIDSEASON_UPDATES = [
 ];
 
 const BOWL_WEEK_UPDATES = [
-  { key: "award-winners", label: "Award Winners", icon: "fa-solid fa-medal", description: "Record this season's national award winners.", to: "/dynasty/updates/award-winners" },
   { key: "final-all-americans", label: "Final All-Americans", icon: "fa-solid fa-people-line", description: "Upload the National/Conference All-American screenshots.", to: "/dynasty/updates/all-americans" },
   { key: "coach-outcomes", label: "Coach Outcomes", icon: "fa-solid fa-user-slash", description: "Mark which user coaches were fired, are leaving, or are staying.", to: "/dynasty/updates/coach-outcomes" },
 ];
 
 const AFTER_CHAMPIONSHIP_UPDATES = [
   { key: "portal-preview", label: "Portal Preview", icon: "fa-solid fa-door-open", description: "Upload each team's players leaving ahead of the transfer portal.", to: "/dynasty/updates/portal-preview" },
-  { key: "mark-transfers", label: "Mark Transfers", icon: "fa-solid fa-person-through-window", description: "Upload a recording of the transfers to flag who's in the portal.", to: "/dynasty/updates/mark-transfers" },
-];
-
-const SIGNING_DAY_UPDATES = [
-  { key: "recruiting", label: "Recruiting Recap", icon: "fa-solid fa-signature", description: "Upload the national recruiting class rankings screenshots.", to: "/dynasty/updates/recruiting" },
-  { key: "recruit-overalls", label: "Recruit Overalls", icon: "fa-solid fa-pen-to-square", description: "Set each new recruit's overall for the signing day breakdown.", to: "/dynasty/updates/recruit-overalls" },
 ];
 
 const OFFSEASON_UPDATES = [
   { key: "season", label: "Start a New Season", icon: "fa-regular fa-calendar", description: "Create the next season for your dynasty." },
-  { key: "import-rosters", label: "Import Rosters", icon: "fa-solid fa-file-import", description: "Import rosters for the new season.", toStandings: true },
-  { key: "nil-spend", label: "NIL Spend", icon: "fa-solid fa-sack-dollar", description: "Upload the conference NIL spend screenshots.", to: "/dynasty/updates/nil-spend" },
   { key: "scheduling", label: "Schedule Setup", icon: "fa-regular fa-rectangle-list", description: "Set bye weeks and load each coached team's non-conference options.", to: "/dynasty/updates/scheduling" },
   { key: "preseason-all-americans", label: "Preseason All-Americans", icon: "fa-solid fa-people-line", description: "Upload the National/Conference All-American screenshots.", to: "/dynasty/updates/all-americans" },
-  { key: "team-attributes", label: "Team Attributes", icon: "fa-solid fa-bars-progress", description: "Update overall, offense, defense, and prestige for every team.", to: "/dynasty/updates/team-attributes" },
 ];
 
-const COMING_SOON_UPDATES = [
-  { key: "player-stats", label: "Player Stats", icon: "fa-solid fa-chart-line", description: "Coming soon." },
+// Screenshot uploads that Dynasty Rewired sync and other automation now cover —
+// kept for backfills or when a sync misses something.
+const MANUAL_UPDATES = [
+  { key: "games", label: "Games/Results", icon: "fa-solid fa-stopwatch", description: "Upload the weekly schedule screenshots.", to: "/dynasty/updates/schedule" },
+  { key: "top25", label: "Top 25", icon: "fa-solid fa-arrow-up-right-dots", description: "Upload the weekly AP-style poll screenshots.", to: "/dynasty/updates/top25" },
+  { key: "players-of-the-week", label: "Players of the Week", icon: "fa-solid fa-award", description: "Upload the weekly Players of the Week screenshots.", to: "/dynasty/updates/players-of-the-week" },
+  { key: "award-winners", label: "Award Winners", icon: "fa-solid fa-medal", description: "Record this season's national award winners.", to: "/dynasty/updates/award-winners" },
+  { key: "mark-transfers", label: "Mark Transfers", icon: "fa-solid fa-person-through-window", description: "Upload a recording of the transfers to flag who's in the portal.", to: "/dynasty/updates/mark-transfers" },
+  { key: "recruiting", label: "Recruiting Recap", icon: "fa-solid fa-signature", description: "Upload the national recruiting class rankings screenshots.", to: "/dynasty/updates/recruiting" },
+  { key: "recruit-overalls", label: "Recruit Overalls", icon: "fa-solid fa-pen-to-square", description: "Set each new recruit's overall for the signing day breakdown.", to: "/dynasty/updates/recruit-overalls" },
+  { key: "import-rosters", label: "Import Rosters", icon: "fa-solid fa-file-import", description: "Import rosters for the new season.", toStandings: true },
+  { key: "nil-spend", label: "NIL Spend", icon: "fa-solid fa-sack-dollar", description: "Upload the conference NIL spend screenshots.", to: "/dynasty/updates/nil-spend" },
+  { key: "team-attributes", label: "Team Attributes", icon: "fa-solid fa-bars-progress", description: "Update overall, offense, defense, and prestige for every team.", to: "/dynasty/updates/team-attributes" },
 ];
 
 const BADGE_TONE_CLASSES = {
@@ -273,9 +271,14 @@ function DynastyUpdatesPage() {
         <UpdateSection title="Midseason" updates={MIDSEASON_UPDATES} />
         <UpdateSection title="Bowl Week" updates={BOWL_WEEK_UPDATES} />
         <UpdateSection title="After National Championship" updates={AFTER_CHAMPIONSHIP_UPDATES} />
-        <UpdateSection title="National Signing Day" updates={SIGNING_DAY_UPDATES} />
         <UpdateSection title="Offseason" updates={OFFSEASON_UPDATES} onSeasonClick={openSeasonModal} standingsPath={standingsPath} />
-        <UpdateSection title="Coming Soon" updates={COMING_SOON_UPDATES} />
+        <UpdateSection
+          title="Manual"
+          hint="Mostly synced automatically now — use these to fill gaps or fix a sync."
+          updates={MANUAL_UPDATES}
+          statuses={weeklyStatuses}
+          standingsPath={standingsPath}
+        />
       </div>
 
       {showSeasonModal && (
