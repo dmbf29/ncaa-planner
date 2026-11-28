@@ -364,6 +364,7 @@ class BigGameBreakdownSerializer
       week_number: game.week.number,
       opponent: (home ? game.away_college : game.home_college).name,
       home: home,
+      neutral_site: game.neutral_site?,
       team_score: team_stat.final_score,
       opponent_score: opponent_stat.final_score,
       won: team_stat.final_score > opponent_stat.final_score,
@@ -806,6 +807,7 @@ class BigGameBreakdownSerializer
       broadcast: broadcast_text(game),
       away: also_on_team(game.away_college_id),
       home: also_on_team(game.home_college_id),
+      neutral_site: game.neutral_site?,
       line: also_on_line(game)
     }
   end

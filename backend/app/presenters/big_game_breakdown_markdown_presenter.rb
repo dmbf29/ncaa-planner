@@ -319,7 +319,7 @@ class BigGameBreakdownMarkdownPresenter
   def recap_line(game)
     final = game[:home_score] ? " — Final: #{game[:away]} #{game[:away_score]}, #{game[:home]} #{game[:home_score]}" : ""
     bets = game[:picks].map { |pick| "#{pick[:host]}: #{pick[:bet]} — #{pick_result_word(pick[:result])}" }.join(" · ")
-    "- #{game[:away]} @ #{game[:home]}#{final}. #{bets}"
+    "- #{game[:away]} #{game[:neutral_site] ? 'vs' : '@'} #{game[:home]}#{final}. #{bets}"
   end
 
   def pick_result_word(result)
@@ -529,9 +529,14 @@ class BigGameBreakdownMarkdownPresenter
     "#{streak[:length]} #{streak[:kind] == 'W' ? 'wins' : 'losses'} in a row"
   end
 
+  # "@ SMU" only for a road game: a neutral-site game is "vs SMU (neutral site)", a home game "vs SMU (home)", so the
+  # hosts never put one of ours in the other team's building (or call a home game neutral).
   def result_text(result)
-    where = result[:home] ? "vs" : "@"
-    "#{result[:won] ? 'W' : 'L'} #{result[:team_score]}-#{result[:opponent_score]} #{where} #{result[:opponent]} (Wk #{result[:week_number]})"
+    where = if result[:neutral_site] then "vs #{result[:opponent]} (neutral site)"
+    elsif result[:home] then "vs #{result[:opponent]} (home)"
+    else "@ #{result[:opponent]}"
+    end
+    "#{result[:won] ? 'W' : 'L'} #{result[:team_score]}-#{result[:opponent_score]} #{where} (Wk #{result[:week_number]})"
   end
 
   # Heisman candidates on either side. One facing our team (or ours facing a
@@ -805,7 +810,7 @@ class BigGameBreakdownMarkdownPresenter
     tags << "ranked vs. ranked" if entry[:ranked_matchup]
     tags << "#{entry[:conference]} game" if entry[:conference]
     parts = [ tags.join(" · "), (kickoff_text(entry[:time]) if entry[:time]), entry[:broadcast], line_note(entry[:line]) ].compact_blank
-    "- #{also_on_team_text(entry[:away])} @ #{also_on_team_text(entry[:home])} — #{parts.join(' · ')}"
+    "- #{also_on_team_text(entry[:away])} #{entry[:neutral_site] ? 'vs' : '@'} #{also_on_team_text(entry[:home])} — #{parts.join(' · ')}"
   end
 
   def also_on_team_text(team)

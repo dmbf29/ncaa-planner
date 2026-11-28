@@ -30,6 +30,7 @@ module BigGameBreakdown
           game_id: game.id,
           home: game.home_college.name,
           away: game.away_college.name,
+          neutral_site: game.neutral_site?,
           home_score: home_score,
           away_score: away_score,
           picks: game_picks.map { |pick| { host: pick.host, bet: pick.description, result: pick.result } }
