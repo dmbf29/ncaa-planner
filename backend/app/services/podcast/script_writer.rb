@@ -567,6 +567,8 @@ module Podcast
 
     # Postseason recap ending: the CFP roundup and the bracket, with none of the regular-season round-up.
     def postseason_wrap_segment
+      return bracket_wrap_segment if cfp_games_all_ours?
+
       Segment.new(
         label: "Around the CFP", kind: :review, words: 400,
         instruction: <<~TEXT
@@ -579,6 +581,28 @@ module Podcast
           sign off, and do not name or tease any upcoming episode.
         TEXT
       )
+    end
+
+    # Every playoff game of the week was one of ours, so each already had a full segment: running through them again
+    # (as the 2028 semifinal show did) just repeats the recaps. Only the bracket that's left is new.
+    def bracket_wrap_segment
+      Segment.new(
+        label: "The Bracket", kind: :review, words: 150,
+        instruction: <<~TEXT
+          Write the end of the recap half, short: every College Football Playoff game this week was one of ours and has
+          already been covered in full, so do NOT recap them, repeat their scores or run through them again. In a few
+          lines, say what the bracket looks like now, using the AROUND THE CFP section of the document (who's left and
+          the matchup that's set). NO standings, NO poll or rankings, and ignore the document's "Next Episode" section.
+          #{@scoreboard_only ? "Finish with a line that turns to the hosts' own scorecard, e.g. time to see how their bets did. Do NOT preview any games." : "Finish with a line that turns the show toward the next games, e.g. that it's time to look ahead."} Do NOT
+          sign off, and do not name or tease any upcoming episode.
+        TEXT
+      )
+    end
+
+    def cfp_games_all_ours?
+      section = @markdown[/^## 🏆 AROUND THE CFP\n(.*?)(?=^\*\*Still alive|^## |\z)/m, 1].to_s
+      games = section.lines.grep(/^- \[/)
+      games.any? && games.all? { |line| line.include?("(our team)") }
     end
 
     def preview_segments

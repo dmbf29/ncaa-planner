@@ -163,12 +163,19 @@ class SeasonWeeksMarkdownPresenter
   def postseason_segments
     return championship_segments if primary_week[:championship]
 
-    around_cfp = "Around the CFP — Every College Football Playoff result of the week and what it means for the " \
-                 "bracket. No standings, no poll."
+    cfp_games = primary_week[:cfp_games]
+    around_cfp =
+      if cfp_games.present? && cfp_games.all? { |game| game[:ours] }
+        "The Bracket — Every playoff game this week was ours and already had its own segment: do NOT recap them " \
+          "again. Just say who's left and what's set up next. No standings, no poll."
+      else
+        "Around the CFP — Every College Football Playoff result of the week and what it means for the " \
+          "bracket. No standings, no poll."
+      end
     [
       "#{primary_week ? reviewed_weeks_label : 'This Week'} Kickoff & Headlines",
       *game_segments,
-      (around_cfp if primary_week[:cfp_games].present?),
+      (around_cfp if cfp_games.present?),
       injury_report_segment,
       sign_off_segment
     ].compact
