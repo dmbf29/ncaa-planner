@@ -516,7 +516,8 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
   const failed = job.state === "failed" || job.state === "interrupted";
   const busy = starting || running;
   const prepared = steps.factCheck;
-  const needsAudio = prepared && !steps.published && (!steps.audio || episode.audioStale);
+  // A published episode whose script was edited afterwards needs its voices made again before it is published over.
+  const needsAudio = prepared && (!steps.audio || episode.audioStale);
   // A published episode keeps its number when it is published again.
   const episodeToPublish = steps.published ? episode.published.episode : episodeNumber === "" ? episode?.suggestedEpisode : Number(episodeNumber);
 
@@ -686,7 +687,7 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
                 />
                 <StepRow state={stepState(steps.factCheck, ["prepare", "make"])} label="Fact-check" detail={factCheckSummary} />
                 <StepRow
-                  state={stepState((steps.audio && !episode.audioStale) || steps.published, ["produce", "make"])}
+                  state={stepState(steps.audio ? !episode.audioStale : steps.published, ["produce", "make"])}
                   label="Voices and music mix"
                   detail={activeDetail(["produce", "make"]) || (episode.audioStale ? "The script changed since the voices were made" : undefined)}
                 />
