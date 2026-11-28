@@ -16,15 +16,22 @@ module DynastyRewired
 
     BOWL_WEEK_OFFSET = Week::BOWL_WEEK_OFFSET
     CONFERENCE_CHAMPIONSHIP_WEEK = 15
+    NATIONAL_CHAMPIONSHIP_WEEK = BOWL_WEEK_OFFSET + 4
 
     def self.week_number(label)
       label.to_s[/\AWeek (\d+)\z/, 1]&.to_i
     end
 
     # Like week_number, but "Bowl Week N" counts too. Rankings still use week_number: their weeks differ.
+    # The API labels the title game's week "National Championship" rather than "Bowl Week 4".
     def self.game_week_number(label)
       week_number(label) || conference_championship_label?(label) && CONFERENCE_CHAMPIONSHIP_WEEK ||
+        national_championship_label?(label) && NATIONAL_CHAMPIONSHIP_WEEK ||
         label.to_s[/\ABowl Week (\d+)\z/, 1]&.to_i&.+(BOWL_WEEK_OFFSET)
+    end
+
+    def self.national_championship_label?(label)
+      label.to_s.match?(/\ANational Championship\z/i)
     end
 
     def self.conference_championship_label?(label)
