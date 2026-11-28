@@ -139,6 +139,8 @@ module Podcast
         File.write(path("recap.md"), SeasonWeeksMarkdownPresenter.new(data).to_markdown)
       end
       return if File.exist?(path("preview.md")) || File.exist?(path("scoreboard.md")) || File.exist?(path("no_preview"))
+
+      check_next_cfp_round
       return write_scoreboard if @spec.scoreboard_only?
 
       if @spec.preview_week.nil?
@@ -159,6 +161,27 @@ module Podcast
         log "No coached team plays in #{@spec.preview_label}: this will be a recap-only episode"
         FileUtils.touch(path("no_preview"))
       end
+    end
+
+    # Once a CFP round is fully played, the next one has to be on the schedule before the episode is made, or the
+    # preview half silently drops it (the 2028 semifinal recap aired with no title-game preview because the game
+    # hadn't been synced yet). Nothing is previewed or locked until it is.
+    def check_next_cfp_round
+      record = @season.weeks.find_by(number: @week)
+      return unless record&.post_season
+
+      # Results through the recapped week only, so an older week's episode isn't judged by later rounds.
+      bracket = CfpBracket.new(@season, before_week: @week + 1)
+      return unless bracket.available? && bracket.alive_ids.size > 1
+
+      latest = CfpBracket::ROUNDS.reverse.find { |round| bracket.games_in(round).any? { |game| game.week_id == record.id } }
+      return unless latest && bracket.games_in(latest).all? { |game| bracket.winner_of(game) }
+
+      upcoming = CfpBracket::ROUNDS[CfpBracket::ROUNDS.index(latest) + 1]
+      return if upcoming.nil? || bracket.games_in(upcoming).any?
+
+      raise "The CFP #{bracket.round_name(upcoming)} isn't on the schedule yet, so it can't be previewed. Sync the " \
+            "results from Dynasty Rewired (it adds the scheduled games), then make the episode again."
     end
 
     # The opener's "Something to Prove" fact sheet: last season's losses and rankings for the coached teams on the card.
