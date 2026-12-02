@@ -18,7 +18,7 @@ module Api
         college_season = @season.college_seasons.where.not(coach_id: nil).find_by!(college_id: params[:college_id])
         week = @season.weeks.find_by!(number: params[:week_number])
 
-        warnings = RecruitmentTrail::CommitService.new(college_season, week).call([ signing_row(recruit) ])
+        warnings = RecruitmentTrail::CommitService.new(college_season, week).call([ DynastyRewired::RecruitPool.signing_row(recruit) ])
         @season.touch # the dashboard payload is cached on season.updated_at
         render json: { warnings: warnings, signed_with: college_season.college.name }
       rescue DynastyRewired::Client::Error => e
@@ -31,14 +31,6 @@ module Api
         dynasty = policy_scope(Dynasty).find(params[:dynasty_id])
         @season = dynasty.seasons.find(params[:season_id])
         authorize @season, :show?
-      end
-
-      def signing_row(recruit)
-        {
-          first_name: recruit[:first_name], last_name: recruit[:last_name], position: recruit[:position], state: recruit[:state],
-          star_rating: recruit[:stars], national_rank: recruit[:rank], position_rank: recruit[:position_rank],
-          state_rank: recruit[:state_rank], transfer: false
-        }
       end
     end
   end

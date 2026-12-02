@@ -9,11 +9,12 @@ module DynastyRewired
   #   rankings   - the Top 25 for the week: media poll before CFP_FIRST_WEEK, the CFP poll from then on
   #                (every poll the API has for the week is also kept in PollRanking)
   #   recruiting - the national recruiting class rankings, kept current until the class is finalized
+  #   signings   - where each high school recruit signed, every school (never moves a saved signing)
   #   awards     - the season's award winners, matched to roster players (never overwrites a saved winner)
   #   weekly     - Players of the Week: national plus the user coaches' conferences, week by week
   #   team_ratings - every school's overall/offense/defense and prestige (EA's numbers; replaces what's saved)
   class Sync
-    SECTIONS = %w[results box_scores rankings recruiting awards weekly team_ratings].freeze
+    SECTIONS = %w[results box_scores rankings recruiting signings awards weekly team_ratings].freeze
     CFP_FIRST_WEEK = 10
 
     def initialize(season, client: Client.new)
@@ -29,6 +30,7 @@ module DynastyRewired
         box_scores: box_scores_json,
         rankings: rankings_json,
         recruiting: recruiting_json,
+        signings: signings_json,
         awards: awards_json,
         weekly: weekly_json,
         team_ratings: team_ratings_json
@@ -48,6 +50,10 @@ module DynastyRewired
       end
       saved[:rankings] = apply_rankings if sections.include?("rankings")
       saved[:recruiting] = apply_recruiting if sections.include?("recruiting")
+      if sections.include?("signings")
+        saved[:signings] = RecruitSignings.commit(plan[:signings])
+        @season.touch # the dashboard payload is cached on season.updated_at
+      end
       saved[:awards] = apply_awards if sections.include?("awards")
       saved[:weekly] = apply_weekly if sections.include?("weekly")
       saved[:team_ratings] = TeamRatings.commit(plan[:team_ratings].rows) if sections.include?("team_ratings")
@@ -62,12 +68,14 @@ module DynastyRewired
         colleges = CollegeLookup.new
         schedule = @client.schedule(@season.year)
         awards = @client.awards(@season.year)
+        recruiting = @client.recruiting(@season.year)
         {
           stage: schedule.dig("currentStage", "label"),
           results: week_results(schedule, colleges, CfpRounds.new(@client.postseason(@season.year))),
           box_scores: box_score_plans(@client.box_scores(@season.year), colleges, period_weeks(schedule)),
           rankings: ranking_plans(@client.rankings(@season.year), colleges),
-          recruiting: ClassRankings.new(@client.recruiting(@season.year), season: @season, colleges: colleges).call,
+          recruiting: ClassRankings.new(recruiting, season: @season, colleges: colleges).call,
+          signings: RecruitSignings.new(recruiting, season: @season, colleges: colleges).call,
           awards: AwardWinners.new(awards, season: @season, colleges: colleges).call,
           weekly: WeeklyAwards.new(awards, season: @season, colleges: colleges).call,
           team_ratings: TeamRatings.new(schedule, season: @season, colleges: colleges).call
@@ -191,6 +199,27 @@ module DynastyRewired
         same: Array(by_status[:same]).size,
         top: result.rows.sort_by { |row| row[:entry]["rank"] }.first(5).map { |row| "#{row[:entry]['rank']}. #{row[:college].name}" },
         unmatched_schools: result.unmatched
+      }
+    end
+
+    # New signings are grouped by school, coached schools first, each school's best recruits first.
+    def signings_json
+      result = plan[:signings]
+      by_status = result.rows.group_by(&:status)
+      schools = Array(by_status[:new]).group_by(&:college_season).map do |college_season, rows|
+        recruits = rows.map(&:recruit).sort_by { |recruit| recruit[:rank] }
+        { team: college_season.college.name, coached: college_season.coach_id.present?, count: recruits.size,
+          top: recruits.first(3).map { |recruit| "#{recruit[:name]} (#{recruit[:stars]}★ #{recruit[:position]})" } }
+      end
+      {
+        stage: result.stage,
+        week_number: result.week&.number,
+        new: Array(by_status[:new]).size,
+        same: Array(by_status[:same]).size,
+        schools: schools.sort_by { |school| [ school[:coached] ? 0 : 1, -school[:count], school[:team] ] },
+        differs: Array(by_status[:differs]).map { |row| { recruit: row.recruit[:name], rank: row.recruit[:rank], school: row.college_season.college.name, saved_with: row.saved_with } },
+        unmatched: result.unmatched,
+        missing_recruits: result.missing_recruits
       }
     end
 

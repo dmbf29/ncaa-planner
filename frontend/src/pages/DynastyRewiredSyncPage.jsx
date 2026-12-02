@@ -17,6 +17,7 @@ const SECTION_NOUNS = {
   boxScores: ["box score", "box scores"],
   rankings: ["Top 25", "Top 25s"],
   recruiting: ["class ranking", "class rankings"],
+  signings: ["signing", "signings"],
   awards: ["award winner", "award winners"],
   weekly: ["Player of the Week", "Players of the Week"],
   teamRatings: ["team rating", "team ratings"],
@@ -284,6 +285,54 @@ function RecruitingSection({ recruiting, checked, onToggle }) {
   );
 }
 
+function SigningsSection({ signings, checked, onToggle }) {
+  const [showAll, setShowAll] = useState(false);
+  const schools = showAll ? signings.schools : signings.schools.slice(0, 12);
+  return (
+    <SectionCard
+      title="Signings"
+      hint="Where every high school recruit signed, for every school. A signing you've already saved is never changed or moved."
+      count={signings.new}
+      checked={checked}
+      onToggle={onToggle}
+    >
+      {signings.stage == null ? (
+        <p className="text-xs text-textSecondary">Dynasty Rewired hasn&rsquo;t taken a signing capture this season yet.</p>
+      ) : (
+        <p className="text-sm text-textSecondary">
+          As of {signings.stage}
+          {signings.new > 0 && ` · saved under the week each one committed, or ${WEEK_NAMES[signings.weekNumber] || `Week ${signings.weekNumber}`} when that isn't given`}
+          {signings.new > 0 && ` · ${plural(signings.schools.length, ["school", "schools"])}`}
+        </p>
+      )}
+      <ul className="space-y-0.5 text-sm text-textPrimary dark:text-white">
+        {schools.map((school) => (
+          <li key={school.team}>
+            <span className={school.coached ? "font-semibold text-burnt" : "font-semibold"}>{school.team}</span>
+            <span className="text-textSecondary">
+              {" "}· {school.count} · {school.top.join(", ")}
+              {school.count > school.top.length ? ", …" : ""}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {signings.schools.length > 12 && (
+        <button type="button" onClick={() => setShowAll((s) => !s)} className="text-xs text-burnt hover:underline">
+          {showAll ? "Show fewer" : `Show all ${signings.schools.length} schools`}
+        </button>
+      )}
+      {signings.differs.map((row) => (
+        <Warning key={row.rank}>
+          {row.recruit} (#{row.rank}): saved as signed with {row.savedWith}, Dynasty Rewired says {row.school}. Not changed.
+        </Warning>
+      ))}
+      {signings.same > 0 && <p className="text-xs text-textSecondary">{signings.same} signings already saved.</p>}
+      {signings.missingRecruits > 0 && <Warning>{signings.missingRecruits} signed recruits aren&rsquo;t in the recruit pool, skipped.</Warning>}
+      {signings.unmatched?.length > 0 && <Warning>Schools not in your list, skipped: {signings.unmatched.join(", ")}.</Warning>}
+    </SectionCard>
+  );
+}
+
 function AwardsSection({ awards, checked, onToggle }) {
   return (
     <SectionCard
@@ -388,7 +437,7 @@ function TeamRatingsSection({ ratings, checked, onToggle }) {
 function DynastyRewiredSyncPage() {
   const { dynastyId, seasonId, year, error: seasonError } = useLatestSeason();
   const [preview, setPreview] = useState(null);
-  const [checked, setChecked] = useState({ results: false, boxScores: false, rankings: false, recruiting: false, awards: false, weekly: false, teamRatings: false });
+  const [checked, setChecked] = useState({ results: false, boxScores: false, rankings: false, recruiting: false, signings: false, awards: false, weekly: false, teamRatings: false });
   const [narratives, setNarratives] = useState(true);
   const [narrativeErrors, setNarrativeErrors] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -403,6 +452,7 @@ function DynastyRewiredSyncPage() {
       boxScores: next.boxScores.new.length > 0,
       rankings: next.rankings.some((item) => item.status === "new"),
       recruiting: next.recruiting.new + next.recruiting.changed > 0,
+      signings: next.signings.new > 0,
       awards: next.awards.new.length > 0,
       weekly: next.weekly.new.length > 0,
       teamRatings: next.teamRatings.new + next.teamRatings.changed.length > 0,
@@ -426,7 +476,7 @@ function DynastyRewiredSyncPage() {
   }, [dynastyId, check]);
 
   const importSelected = async () => {
-    const sections = Object.entries({ results: "results", boxScores: "box_scores", rankings: "rankings", recruiting: "recruiting", awards: "awards", weekly: "weekly", teamRatings: "team_ratings" })
+    const sections = Object.entries({ results: "results", boxScores: "box_scores", rankings: "rankings", recruiting: "recruiting", signings: "signings", awards: "awards", weekly: "weekly", teamRatings: "team_ratings" })
       .filter(([key]) => checked[key])
       .map(([, name]) => name);
     setImporting(true);
@@ -441,6 +491,7 @@ function DynastyRewiredSyncPage() {
           saved.narratives > 0 && plural(saved.narratives, ["narrative summary", "narrative summaries"]),
           saved.rankings != null && plural(saved.rankings, SECTION_NOUNS.rankings),
           saved.recruiting != null && plural(saved.recruiting, SECTION_NOUNS.recruiting),
+          saved.signings != null && plural(saved.signings, SECTION_NOUNS.signings),
           saved.awards != null && plural(saved.awards, SECTION_NOUNS.awards),
           saved.weekly != null && plural(saved.weekly, SECTION_NOUNS.weekly),
           saved.teamRatings != null && plural(saved.teamRatings, SECTION_NOUNS.teamRatings),
@@ -514,6 +565,7 @@ function DynastyRewiredSyncPage() {
             onToggle={() => setChecked((c) => ({ ...c, rankings: !c.rankings }))}
           />
           <RecruitingSection recruiting={preview.recruiting} checked={checked.recruiting} onToggle={() => setChecked((c) => ({ ...c, recruiting: !c.recruiting }))} />
+          <SigningsSection signings={preview.signings} checked={checked.signings} onToggle={() => setChecked((c) => ({ ...c, signings: !c.signings }))} />
           <TeamRatingsSection ratings={preview.teamRatings} checked={checked.teamRatings} onToggle={() => setChecked((c) => ({ ...c, teamRatings: !c.teamRatings }))} />
           <WeeklySection weekly={preview.weekly} checked={checked.weekly} onToggle={() => setChecked((c) => ({ ...c, weekly: !c.weekly }))} />
           <AwardsSection awards={preview.awards} checked={checked.awards} onToggle={() => setChecked((c) => ({ ...c, awards: !c.awards }))} />

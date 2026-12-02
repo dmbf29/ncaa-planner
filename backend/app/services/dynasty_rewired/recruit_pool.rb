@@ -3,9 +3,10 @@ module DynastyRewired
   # season) for the public Recruits page and for filling in a signed recruit's details. It isn't saved: the parsed pool is
   # cached for a few hours (per server), so a page load doesn't re-download ~1 MB or spend API calls.
   #
-  # The API says who a recruit is, not where they signed, so signing is still recorded here (see #match
-  # and Api::V1::RecruitPoolsController). A recruit's API position is often "ATH" (undecided); the coach
-  # places them after they sign.
+  # Where a recruit signed comes from the `recruit_status` capture (see RecruitSignings), which has only
+  # named the school since November 27, 2026, so a signing can also be recorded by hand here (see #match and
+  # Api::V1::RecruitPoolsController). A recruit's API position is often "ATH" (undecided); the coach places
+  # them after they sign.
   class RecruitPool
     CACHE_TTL = 6.hours
 
@@ -44,19 +45,33 @@ module DynastyRewired
       text.to_s.unicode_normalize(:nfkd).downcase.gsub(/[^a-z ]/, "").squeeze(" ").strip
     end
 
-    private
+    # A pool recruit as a RecruitmentTrail::CommitService row (a high school signee).
+    def self.signing_row(recruit)
+      {
+        first_name: recruit[:first_name], last_name: recruit[:last_name], position: recruit[:position], state: recruit[:state],
+        star_rating: recruit[:stars], national_rank: recruit[:rank], position_rank: recruit[:position_rank],
+        state_rank: recruit[:state_rank], transfer: false
+      }
+    end
 
-    def load
-      capture = @client.recruiting(@season.year).select { |c| c["dataset"] == "all_recruits" }.max_by { |c| c["capturedAt"].to_i }
+    # The pool from a recruiting response (the latest `all_recruits` capture in it).
+    def self.parse(captures)
+      capture = Array(captures).select { |c| c["dataset"] == "all_recruits" }.max_by { |c| c["capturedAt"].to_i }
       Array(capture&.dig("recruits")).map do |recruit|
         first, last = Student.split_full_name(recruit["name"])
         {
-          rank: recruit["rank"], name: recruit["name"], first_name: first, last_name: last, search_name: self.class.normalize(recruit["name"]),
+          rank: recruit["rank"], name: recruit["name"], first_name: first, last_name: last, search_name: normalize(recruit["name"]),
           stars: recruit["stars"], position: recruit["position"], state: recruit["state"], hometown: recruit["hometown"],
           height_inches: recruit["height"], weight_lbs: recruit["weight"], state_rank: recruit["stateRank"],
           position_rank: recruit["positionRank"], pipeline: recruit["pipeline"], archetype: recruit["archetype"]
         }
       end
+    end
+
+    private
+
+    def load
+      self.class.parse(@client.recruiting(@season.year))
     end
   end
 end

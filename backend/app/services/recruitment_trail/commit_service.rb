@@ -29,7 +29,6 @@ module RecruitmentTrail
     def initialize(college_season, week)
       @college_season = college_season
       @week = week
-      @transfer_matcher = RecruitmentTrail::TransferMatcher.new(college_season.season)
     end
 
     def call(rows)
@@ -81,8 +80,13 @@ module RecruitmentTrail
         recruit.student_id = row[:student_id]
         recruit.first_name = recruit.student.first_name if recruit.first_name.blank? && recruit.student
       elsif recruit.student_id.nil?
-        recruit.student = @transfer_matcher.student_for(recruit)
+        recruit.student = transfer_matcher.student_for(recruit)
       end
+    end
+
+    # Loads the whole season's rosters, so only built once a transfer needs it.
+    def transfer_matcher
+      @transfer_matcher ||= RecruitmentTrail::TransferMatcher.new(@college_season.season)
     end
 
     def recruit_label(row)
