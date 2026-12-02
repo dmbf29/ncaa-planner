@@ -266,15 +266,24 @@ module Podcast
     def write_show_markdown
       return if File.exist?(path("recap.md"))
 
+      # A show that needs hand-uploaded data (the report cards' conference team stats) says so instead of quietly
+      # using whatever was uploaded last.
+      missing = show_serializer.missing_inputs_message if show_serializer.respond_to?(:missing_inputs_message)
+      raise missing if missing
+
       log "Building the #{@spec.title} source from the app's data"
       File.write(path("recap.md"), @spec.show[:presenter].constantize.new(show_data).to_markdown)
     end
 
     # The season-long show's serializer hash: the source of both its markdown and its cover.
     def show_data
-      @show_data ||= begin
+      @show_data ||= show_serializer.as_json
+    end
+
+    def show_serializer
+      @show_serializer ||= begin
         serializer = @spec.show[:serializer].constantize
-        (@spec.per_week? ? serializer.new(@season, @week) : serializer.new(@season)).as_json
+        @spec.per_week? ? serializer.new(@season, @week) : serializer.new(@season)
       end
     end
 

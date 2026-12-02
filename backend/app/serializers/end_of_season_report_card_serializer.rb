@@ -63,6 +63,7 @@ class EndOfSeasonReportCardSerializer < MidseasonReportCardSerializer
       cfp_round: game[:game].cfp_round,
       national_champion: game[:game].championship? && game[:result][:won],
       home: game[:home],
+      neutral_site: game[:neutral_site],
       opponent: college_json(game[:opponent_college], game[:opponent]&.conference),
       opponent_ratings: ratings_json(game[:opponent]),
       result: game[:result]
@@ -90,11 +91,16 @@ class EndOfSeasonReportCardSerializer < MidseasonReportCardSerializer
     our_pct = win_pct(our_wins, played_games.size - our_wins)
 
     signature_wins = played_games.select { |g| g[:result][:won] && signature_win?(g[:opponent]) }
-    bad_losses = played_games.select { |g| !g[:result][:won] && bad_loss?(g[:opponent], our_pct) }
+    losses = played_games.reject { |g| g[:result][:won] }
+    # A loss to another of our coaches is a storyline, not a bad loss: the 2028 show filed Marshall's Sun Belt title
+    # game loss to the eventual 16-1 runner-up as one, and the hosts had to explain it away.
+    fellow_losses, other_losses = losses.partition { |g| fellow_coached_opponent?(g[:opponent]) }
+    bad_losses = other_losses.select { |g| bad_loss?(g[:opponent], our_pct) }
 
     {
       signature_wins: signature_wins.map { |g| notable_game_json(g) },
-      bad_losses: bad_losses.map { |g| notable_game_json(g) }
+      bad_losses: bad_losses.map { |g| notable_game_json(g) },
+      fellow_coach_losses: fellow_losses.map { |g| notable_game_json(g) }
     }
   end
 
@@ -121,8 +127,6 @@ class EndOfSeasonReportCardSerializer < MidseasonReportCardSerializer
 
   def bad_loss?(opponent_college_season, our_pct)
     return false unless opponent_college_season
-
-    return true if fellow_coached_opponent?(opponent_college_season)
 
     record = opponent_final_record(opponent_college_season)
     opponent_pct = win_pct(record[:wins], record[:losses])

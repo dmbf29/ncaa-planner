@@ -232,8 +232,7 @@ class MidseasonReportCardMarkdownPresenter
   end
 
   def notable_result_line(game)
-    where = game[:home] ? "vs" : "@"
-    "#{game[:week_label]} #{where} #{game[:opponent][:name]} (#{game[:score][:team]}-#{game[:score][:opponent]})"
+    "#{game[:week_label]} #{matchup_text(game)} (#{game[:score][:team]}-#{game[:score][:opponent]})"
   end
 
   def team_stats_section(stats)
@@ -284,14 +283,20 @@ class MidseasonReportCardMarkdownPresenter
     lines
   end
 
+  # "@ X" only for a road game; a neutral-site game (conference title game, bowl, CFP) says so, since "vs" alone
+  # also means a home game here.
+  def matchup_text(game)
+    where = game[:home] || game[:neutral_site] ? "vs" : "@"
+    "#{where} #{game[:opponent][:name]}#{' (neutral site)' if game[:neutral_site]}"
+  end
+
   def played_game_line(g)
-    where = g[:home] ? "vs" : "@"
     outcome = g[:result][:won] ? "W" : "L"
     score = "#{g[:result][:team_score]}-#{g[:result][:opponent_score]}"
     opp_ratings = g[:opponent_ratings]
     opp_summary = opp_ratings ? " (#{opp_ratings[:overall]} OVR)" : ""
     label = PROJECTION_LABELS.fetch(g[:pregame_projection], "")
-    "- #{outcome} #{score} — #{g[:week_label]} #{where} #{g[:opponent][:name]}#{opp_summary} — preseason had this as a #{label}"
+    "- #{outcome} #{score} — #{g[:week_label]} #{matchup_text(g)}#{opp_summary} — preseason had this as a #{label}"
   end
 
   def improve_your_grade_section
@@ -313,11 +318,10 @@ class MidseasonReportCardMarkdownPresenter
   end
 
   def remaining_game_line(g)
-    where = g[:home] ? "vs" : "@"
     opp_ratings = g[:opponent_ratings]
     opp_summary = opp_ratings ? " (#{opp_ratings[:overall]} OVR)" : ""
     label = PROJECTION_LABELS.fetch(g[:projection], "")
-    "- #{g[:week_label]} #{where} #{g[:opponent][:name]}#{opp_summary} — #{label}"
+    "- #{g[:week_label]} #{matchup_text(g)}#{opp_summary} — #{label}"
   end
 
   def ordinal(number)

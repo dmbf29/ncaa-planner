@@ -43,8 +43,10 @@ class EndOfSeasonReportCardMarkdownPresenter < MidseasonReportCardMarkdownPresen
       "A Signature Win/Bad Loss is judged by the opponent's own final record, not a preseason expectation: a " \
       "signature win means beating a team with 8+ wins; a bad loss means losing to a team at or below .500 if " \
       "our own team finished above .500, or losing to a team with an even worse winning percentage than ours " \
-      "if we didn't. Either way, a game against another one of our coached teams always counts as a signature " \
-      "win or bad loss regardless of that team's record — a friend's team is always a storyline.",
+      "if we didn't. A win over another one of our coached teams always counts as a signature win, whatever that " \
+      "team's record. A loss to one is listed on its own as a loss to a fellow coach: a storyline, never a bad loss.",
+      "Team and player ratings (the OVR numbers) are backstage: never say a rating out loud. Use a team's record " \
+      "instead (\"a 6-6 team\").",
       "Arlis tends to grade on the eye test and the storyline — expectations, drama, signature moments, how " \
       "the season actually ended. Ty tends to grade on the scoreboard and whether the team actually hit their " \
       "preseason number. Let that tension show."
@@ -129,6 +131,13 @@ class EndOfSeasonReportCardMarkdownPresenter < MidseasonReportCardMarkdownPresen
       notable[:bad_losses].each { |g| lines << "- #{notable_result_line(g)}" }
       lines << ""
     end
+
+    if notable[:fellow_coach_losses].present?
+      lines << "### 🤝 Losses to Fellow Coaches (a storyline, not a bad loss)"
+      lines << ""
+      notable[:fellow_coach_losses].each { |g| lines << "- #{notable_result_line(g)}" }
+      lines << ""
+    end
     lines
   end
 
@@ -140,13 +149,12 @@ class EndOfSeasonReportCardMarkdownPresenter < MidseasonReportCardMarkdownPresen
   # another one of our coached teams always lands here regardless of that
   # team's record, since it's always a notable storyline for this group.
   def notable_result_line(game)
-    where = game[:home] ? "vs" : "@"
     tags = []
     tags << "fellow coach" if game[:opponent_coached_by_us]
     record = game[:opponent_record]
     tags << "finished #{record[:wins]}-#{record[:losses]}" if record
     tag_note = tags.present? ? " (#{tags.join(', ')})" : ""
-    "#{game[:week_label]} #{where} #{game[:opponent][:name]}#{tag_note} (#{game[:score][:team]}-#{game[:score][:opponent]})"
+    "#{game[:week_label]} #{matchup_text(game)}#{tag_note} (#{game[:score][:team]}-#{game[:score][:opponent]})"
   end
 
   # Renamed from the inherited "Results So Far" — every game on this list
@@ -175,12 +183,11 @@ class EndOfSeasonReportCardMarkdownPresenter < MidseasonReportCardMarkdownPresen
   end
 
   def bowl_game_line(game)
-    where = game[:home] ? "vs" : "@"
     outcome = game[:result][:won] ? "W" : "L"
     score = "#{game[:result][:team_score]}-#{game[:result][:opponent_score]}"
     opp_ratings = game[:opponent_ratings]
     opp_summary = opp_ratings ? " (#{opp_ratings[:overall]} OVR)" : ""
-    "- #{bowl_game_label(game)}: #{outcome} #{score} #{where} #{game[:opponent][:name]}#{opp_summary}#{bowl_game_note(game)}"
+    "- #{bowl_game_label(game)}: #{outcome} #{score} #{matchup_text(game)}#{opp_summary}#{bowl_game_note(game)}"
   end
 
   CFP_ROUND_LABELS = {

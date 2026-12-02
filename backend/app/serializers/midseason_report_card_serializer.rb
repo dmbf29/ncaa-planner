@@ -29,6 +29,27 @@ class MidseasonReportCardSerializer
     defensive_sacks: :higher, fumble_recoveries: :higher, defensive_interceptions: :higher
   }.freeze
 
+  # Each stat column summed from a game's box score: (our CollegeGameStat, the opponent's, our sacks that game).
+  BOX_SCORE_STATS = {
+    points_scored: ->(own, _opp, _sacks) { own.final_score },
+    total_offensive_yards: ->(own, _opp, _sacks) { own.total_offense },
+    passing_yards: ->(own, _opp, _sacks) { own.passing_yards },
+    passing_touchdowns: ->(own, _opp, _sacks) { own.passing_tds },
+    rushing_yards: ->(own, _opp, _sacks) { own.rushing_yards },
+    rushing_touchdowns: ->(own, _opp, _sacks) { own.rushing_tds },
+    first_downs: ->(own, _opp, _sacks) { own.first_downs },
+    points_allowed: ->(_own, opp, _sacks) { opp.final_score },
+    total_yards_allowed: ->(_own, opp, _sacks) { opp.total_offense },
+    passing_yards_allowed: ->(_own, opp, _sacks) { opp.passing_yards },
+    rushing_yards_allowed: ->(_own, opp, _sacks) { opp.rushing_yards },
+    defensive_sacks: ->(_own, _opp, sacks) { sacks },
+    fumble_recoveries: ->(_own, opp, _sacks) { opp.fumbles_lost },
+    defensive_interceptions: ->(_own, opp, _sacks) { opp.interceptions_thrown }
+  }.freeze
+
+  # Ranked across the whole conference from final scores alone (every game has one), so no screenshot is needed.
+  SCORE_STATS = %i[points_scored points_allowed].freeze
+
   def initialize(season)
     @season = season
     @calculator = WinTotals::Calculator.new(coach_carryover: WinTotals::CoachCarryover.new(season))
@@ -192,6 +213,7 @@ class MidseasonReportCardSerializer
       game: game,
       week: week,
       home: home,
+      neutral_site: game.neutral_site?,
       opponent_college: opponent_college,
       opponent: college_seasons_by_college_id[opponent_college.id],
       played: result.present?,
@@ -251,6 +273,7 @@ class MidseasonReportCardSerializer
       week_number: game[:week].number,
       week_label: week_label_for(game[:week]),
       home: game[:home],
+      neutral_site: game[:neutral_site],
       opponent: college_json(game[:opponent_college], game[:opponent]&.conference),
       score: { team: game[:result][:team_score], opponent: game[:result][:opponent_score] }
     }
@@ -266,33 +289,98 @@ class MidseasonReportCardSerializer
     "Week #{week.number}"
   end
 
+  # Our teams' numbers come from their own box scores, so they're always complete and current. The conference ranks
+  # for points come from every team's final scores; the rest need the conference team-stats screenshots, and are
+  # only shown while those match the games played (see team_stats_staleness).
   def team_stats_json(college_season, games_played)
+    games = box_score_games(college_season)
     {
       games_played: games_played,
-      offense: stat_group_json(college_season, OFFENSE_STAT_COLUMNS, games_played)
-                 .merge(yards_per_play: rate_stat_json(college_season)),
-      defense: stat_group_json(college_season, DEFENSE_STAT_COLUMNS, games_played)
+      offense: stat_group_json(college_season, OFFENSE_STAT_COLUMNS, games, games_played)
+                 .merge(yards_per_play: rate_stat_json(college_season, games)),
+      defense: stat_group_json(college_season, DEFENSE_STAT_COLUMNS, games, games_played)
     }
   end
 
-  def stat_group_json(college_season, columns, games_played)
+  def stat_group_json(college_season, columns, games, games_played)
     columns.index_with do |column|
-      total = college_season.public_send(column)
-      next nil if total.nil?
+      values = games.filter_map { |own, opp, sacks| BOX_SCORE_STATS.fetch(column).call(own, opp, sacks) }
+      next nil if values.empty?
 
+      total = values.sum
+      total = total.round(1) if total.is_a?(Float)
       {
         total: total,
-        per_game: games_played.positive? ? (total.to_f / games_played).round(1) : nil,
+        per_game: (total.to_f / values.size).round(1),
+        games: (values.size if values.size < games_played),
         conference_rank: conference_stat_rank(college_season, column)
-      }
+      }.compact
     end
   end
 
-  def rate_stat_json(college_season)
-    value = college_season.yards_per_play
-    return nil if value.nil?
+  def rate_stat_json(college_season, games)
+    with_plays = games.select { |own, _opp, _sacks| own.total_offense && own.total_plays.to_i.positive? }
+    return nil if with_plays.empty?
 
-    { rate: value, conference_rank: conference_stat_rank(college_season, :yards_per_play) }
+    value = (with_plays.sum { |own, _, _| own.total_offense }.to_f / with_plays.sum { |own, _, _| own.total_plays }).round(1)
+    { rate: value, conference_rank: conference_stat_rank(college_season, :yards_per_play) }.compact
+  end
+
+  # [our stat, opponent's stat, our sacks] for every played game. A game synced with only its final score still
+  # counts toward points; its yardage fields are nil and are skipped stat by stat.
+  def box_score_games(college_season)
+    played = scheduled_games(college_season).select { |g| g[:played] }
+    sacks = StudentGameStat.joins(student_season: :college_season)
+                           .where(game_id: played.map { |g| g[:game].id }, college_seasons: { college_id: college_season.college_id })
+                           .group(:game_id).sum(:defense_sacks)
+    played.map do |g|
+      stats = g[:game].college_game_stats.index_by(&:college_id)
+      own = stats[college_season.college_id]
+      opp = stats.values.find { |s| s.college_id != college_season.college_id }
+      [ own, opp, (sacks[g[:game].id] if own.total_offense) ]
+    end
+  end
+
+  public
+
+  # The conference team-stats screenshots behind the non-points ranks are uploaded by hand, so they can be left from
+  # an earlier week. They're current when each coached team's saved points match its games (all of them, or the
+  # regular season and conference title game, in case the screen leaves bowls out). One entry per team that doesn't.
+  def team_stats_staleness
+    coached_college_seasons.filter_map do |cs|
+      played = scheduled_games(cs).select { |g| g[:played] }.sort_by { |g| g[:week].number }
+      totals = [ played, played.reject { |g| g[:week].post_season } ].map { |games| games.sum { |g| g[:result][:team_score] } }
+      next if cs.points_scored && totals.include?(cs.points_scored)
+
+      running = 0
+      through = played.find { |g| (running += g[:result][:team_score]) == cs.points_scored }
+      { team: cs.college.name, saved_points: cs.points_scored, actual_points: totals.first,
+        through: through && week_label_for(through[:week]) }
+    end
+  end
+
+  # What the podcast panel shows when the screenshots are stale: which screens to upload and why.
+  def missing_inputs_message
+    stale = team_stats_staleness
+    return nil if stale.empty?
+
+    example = stale.first
+    detail = if example[:saved_points].nil?
+      "#{example[:team]} has none saved"
+    else
+      "the saved ones #{example[:through] ? "only run through #{example[:through]}" : "don't match the games played"} " \
+        "(#{example[:team]}: #{example[:saved_points]} points saved, #{example[:actual_points]} in its games)"
+    end
+    "Upload this season's conference team stats (offense and defense screens) first: #{detail}. " \
+      "Every team's conference ranks for yards, touchdowns and sacks come from them."
+  end
+
+  private
+
+  def team_stats_current?
+    return @team_stats_current if defined?(@team_stats_current)
+
+    @team_stats_current = team_stats_staleness.empty?
   end
 
   # Ranked on a per-game basis (total ÷ games actually played) rather than
@@ -301,6 +389,7 @@ class MidseasonReportCardSerializer
   def conference_stat_rank(college_season, column)
     conference = college_season.conference
     return nil unless conference
+    return nil unless SCORE_STATS.include?(column) || team_stats_current?
 
     leaderboard = conference_stat_leaderboard(conference, column)
     index = leaderboard.index { |cs_id, _value| cs_id == college_season.id }
@@ -322,6 +411,7 @@ class MidseasonReportCardSerializer
   end
 
   def stat_per_game_value(college_season, column)
+    return score_per_game(college_season, column) if SCORE_STATS.include?(column)
     return college_season.yards_per_play if column == :yards_per_play
 
     total = college_season.public_send(column)
@@ -331,6 +421,32 @@ class MidseasonReportCardSerializer
     return nil if played.zero?
 
     total.to_f / played
+  end
+
+  # Points scored or allowed a game from final scores, for any team in the conference.
+  def score_per_game(college_season, column)
+    totals = score_totals[college_season.college_id]
+    return nil unless totals && totals[:games].positive?
+
+    (column == :points_scored ? totals[:for] : totals[:against]).to_f / totals[:games]
+  end
+
+  def score_totals
+    @score_totals ||= begin
+      totals = Hash.new { |hash, id| hash[id] = { for: 0, against: 0, games: 0 } }
+      Game.joins(:week).where(weeks: { season_id: @season.id }).includes(:college_game_stats).find_each do |game|
+        stats = game.college_game_stats
+        next unless stats.size == 2 && stats.all?(&:final_score)
+
+        a, b = stats
+        [ [ a, b ], [ b, a ] ].each do |own, opp|
+          totals[own.college_id][:for] += own.final_score
+          totals[own.college_id][:against] += opp.final_score
+          totals[own.college_id][:games] += 1
+        end
+      end
+      totals
+    end
   end
 
   # Lightweight games-played count for conference-wide leaderboards (every
@@ -355,6 +471,7 @@ class MidseasonReportCardSerializer
       week_number: game[:week].number,
       week_label: week_label_for(game[:week]),
       home: game[:home],
+      neutral_site: game[:neutral_site],
       opponent: college_json(game[:opponent_college], game[:opponent]&.conference),
       opponent_ratings: ratings_json(game[:opponent]),
       result: game[:result],
@@ -367,6 +484,7 @@ class MidseasonReportCardSerializer
       week_number: game[:week].number,
       week_label: week_label_for(game[:week]),
       home: game[:home],
+      neutral_site: game[:neutral_site],
       opponent: college_json(game[:opponent_college], game[:opponent]&.conference),
       opponent_ratings: ratings_json(game[:opponent]),
       projection: pregame_projection(game)
