@@ -65,7 +65,7 @@ module DynastyRewired
         {
           stage: schedule.dig("currentStage", "label"),
           results: week_results(schedule, colleges, CfpRounds.new(@client.postseason(@season.year))),
-          box_scores: box_score_plans(@client.box_scores(@season.year), colleges),
+          box_scores: box_score_plans(@client.box_scores(@season.year), colleges, period_weeks(schedule)),
           rankings: ranking_plans(@client.rankings(@season.year), colleges),
           recruiting: ClassRankings.new(@client.recruiting(@season.year), season: @season, colleges: colleges).call,
           awards: AwardWinners.new(awards, season: @season, colleges: colleges).call,
@@ -85,10 +85,17 @@ module DynastyRewired
       end
     end
 
-    def box_score_plans(boxes, colleges)
+    # The API's period id (a box score's periodId, the schedule week's id) to our week number: 16 is "Conf
+    # Championships" (15), 21 "National Championship" (19).
+    def period_weeks(schedule)
+      schedule["weeks"].to_h { |week| [ week["id"].to_i, WeekResults.game_week_number(week["label"]) ] }.compact
+    end
+
+    def box_score_plans(boxes, colleges, period_weeks = {})
       with_stats = CollegeGameStat.where.not(total_offense: nil).distinct.pluck(:game_id).to_set
       boxes.map do |box|
-        mapped = BoxScoreMapper.new(box, season: @season, colleges: colleges).call
+        week_number = period_weeks[(box["periodId"] || box.dig("game", "periodId")).to_i]
+        mapped = BoxScoreMapper.new(box, season: @season, colleges: colleges, week_number: week_number).call
         label = "#{box.dig('game', 'awayName')} @ #{box.dig('game', 'homeName')}"
         status, reason =
           if mapped.game.nil? then [ :problem, "No game between these teams in this season's schedule" ]

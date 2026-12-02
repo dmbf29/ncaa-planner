@@ -6,16 +6,19 @@ module DynastyRewired
   class BoxScoreMapper
     Result = Struct.new(:game, :college_stats, :player_stats, :unmatched, :ambiguous, keyword_init: true)
 
-    def initialize(box_score, season:, colleges: CollegeLookup.new)
+    # week_number: the game's week, from the box score's periodId. Needed when the same two teams met twice with the
+    # same home team (UL Monroe hosted Marshall in both the 2028 Sun Belt title game and the national title game).
+    def initialize(box_score, season:, colleges: CollegeLookup.new, week_number: nil)
       @box = box_score
       @season = season
       @colleges = colleges
+      @week_number = week_number
     end
 
     def call
       home = @colleges.find(@box.dig("game", "homeName"))
       away = @colleges.find(@box.dig("game", "awayName"))
-      game = home && away && Game.joins(:week).find_by(weeks: { season_id: @season.id }, home_college: home, away_college: away)
+      game = home && away && find_game(home, away)
 
       Result.new(game: game, college_stats: game ? college_stats(home, away) : [], player_stats: [], unmatched: [], ambiguous: []).tap do |result|
         player_rows(result, "home" => home, "away" => away) if game
@@ -27,6 +30,13 @@ module DynastyRewired
     end
 
     private
+
+    def find_game(home, away)
+      games = Game.joins(:week).where(weeks: { season_id: @season.id }, home_college: home, away_college: away).includes(:week).to_a
+      return games.first if games.size <= 1
+
+      games.find { |game| game.week.number == @week_number }
+    end
 
     def college_stats(home, away)
       { "home" => home, "away" => away }.map do |side, college|
