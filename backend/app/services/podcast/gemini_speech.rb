@@ -26,7 +26,11 @@ module Podcast
       attempts = 0
       begin
         attempts += 1
-        audio = find_base64_audio(JSON.parse(post(request_body).body))
+        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        reply = JSON.parse(post(request_body).body)
+        # Before the audio check: a reply with no audio in it can still be billed.
+        LlmUsage.record_gemini(MODEL, reply, seconds: Process.clock_gettime(Process::CLOCK_MONOTONIC) - started)
+        audio = find_base64_audio(reply)
         raise "No audio in Gemini response" unless audio
 
         Base64.decode64(audio)
