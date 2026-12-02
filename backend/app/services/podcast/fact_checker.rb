@@ -123,6 +123,7 @@ module Podcast
         issues.concat(check(chunk))
       end
       issues = issues.uniq(&:turn)
+      @issue_count = issues.size
       confirmed, @rejected = issues.partition { |issue| confirmed?(issue) }
       fixed, @needs_review = confirmed.partition { |issue| own_words?(issue) }
       @needs_review.each { |issue| issue.claim = "#{issue.claim} (NOT applied: the proposed fix repeats a neighboring turn's wording)" }
@@ -180,15 +181,13 @@ module Podcast
     end
 
     def check(chunk)
-      parse(chat.ask(prompt(chunk)).content, chunk.map(&:first))
+      parse(chat.ask(with_sources(check_request(chunk), cache: numbered_chunks.many?)).content, chunk.map(&:first))
     end
 
     # Second opinion on a single flagged turn, so a misreading by the first pass doesn't rewrite a true statement.
     def confirmed?(issue)
       $stderr.puts "[factcheck] confirming turn #{issue.turn}"
-      reply = confirm_chat.ask(<<~PROMPT).content
-        #{sources_block}
-
+      reply = confirm_chat.ask(with_sources(<<~PROMPT, cache: @issue_count > 1)).content
         Flagged line: #{turns[issue.turn - 1][:text]}
         Reviewer's claim: #{issue.claim}
         Reviewer's source quote: #{issue.evidence}
@@ -226,11 +225,21 @@ module Podcast
       sources.map { |name, text| "<source name=\"#{name}\">\n#{text}\n</source>" }.join("\n\n")
     end
 
-    def prompt(chunk)
+    # Every check, and every confirmation, opens with the same sources (close to 30k tokens), so they go in a block of their
+    # own that Anthropic caches for 5 minutes, renewed by each call that reads it: the first call pays 1.25x to write it
+    # and the rest pay 0.1x. The cache matches from the start of the request, system prompt included, so checks and
+    # confirmations each have their own, and anything that varies has to come after the sources. A single call has
+    # nothing to share, so it isn't cached. Look for cache_read in the [LLM] log lines.
+    def with_sources(request, cache:)
+      RubyLLM::Content::Raw.new([
+        *RubyLLM::Providers::Anthropic::Content.new(sources_block, cache: cache).value,
+        { type: "text", text: request }
+      ])
+    end
+
+    def check_request(chunk)
       lines = chunk.map { |number, turn| "[#{number}] #{turn[:speaker]}: #{turn[:text]}" }.join("\n")
       <<~PROMPT
-        #{sources_block}
-
         Check these turns of the script (turn numbers are in brackets):
 
         #{lines}
