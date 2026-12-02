@@ -794,7 +794,13 @@ class SeasonWeeksMarkdownPresenter
   # completions/attempts) rather than a curated subset.
   def team_stats_lines(team)
     stats = team[:game][:team_stats]
-    return [] if stats.blank?
+    if stats.blank?
+      return [] unless team[:game][:status] == "final"
+
+      return [ "### 📊 Team Stats", "",
+               "No box score for this game: only the final score is known. Don't describe how it went (who led, " \
+               "momentum, drives, who was shut down) beyond what this document lists.", "" ]
+    end
 
     team_name = team[:college][:name]
     opponent_name = team[:game][:opponent][:name]
@@ -966,6 +972,12 @@ class SeasonWeeksMarkdownPresenter
   # everyone else is done for the year.
   def season_outlook_lines(outlook)
     record = record_str(outlook[:wins], outlook[:losses])
+    if (post = outlook[:postseason])
+      return [ "- Season over — national champions at #{record}." ] if post[:champion]
+      return [ "- Still alive in the College Football Playoff at #{record}; the next game isn't on the schedule yet." ] if post[:cfp_alive]
+
+      return [ "- Season over — finished #{record}." ]
+    end
     return [ "- Season over — finished #{record}, short of bowl eligibility." ] unless outlook[:bowl_eligible]
 
     lines = [ "- Regular season done at #{record} — bowl eligible, waiting to get invited to a bowl." ]

@@ -415,7 +415,23 @@ class SeasonWeeksSerializer
       wins: record[:wins],
       losses: record[:losses],
       bowl_eligible: record[:wins] >= BOWL_ELIGIBILITY_WINS,
-      projected_bowl: projected_bowl_for(college_season.college_id)
+      projected_bowl: projected_bowl_for(college_season.college_id),
+      postseason: postseason_outlook(college_season.college_id, games, week)
+    }
+  end
+
+  # After the team's last postseason game so far: national champions, still alive in the playoff with the next game
+  # not scheduled yet, or done. Nil before the postseason (the team is waiting on a bowl invite).
+  def postseason_outlook(college_id, games, week)
+    last = games.select { |game| game.week.post_season && game.week.number <= week.number && game_result(game, college_id) }
+                .max_by { |game| game.week.number }
+    return nil unless last
+
+    won = game_result(last, college_id)[:won]
+    bracket = CfpBracket.new(@season, games: all_games, before_week: week.number + 1)
+    {
+      champion: won && last.cfp_round == "championship",
+      cfp_alive: won && last.cfp_round.present? && last.cfp_round != "championship" && !bracket.eliminated?(college_id)
     }
   end
 
@@ -772,6 +788,8 @@ class SeasonWeeksSerializer
     team_stat = stats[college_id]
     opponent_stat = stats[opponent_id]
     return nil unless team_stat && opponent_stat
+    # A result synced on its own saves only the final score; that isn't a box score.
+    return nil if team_stat.total_offense.nil? && opponent_stat.total_offense.nil?
 
     { team: box_score_json(team_stat), opponent: box_score_json(opponent_stat) }
   end
