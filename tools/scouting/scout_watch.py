@@ -8,12 +8,20 @@ while the stream is live). When one session produced several files (disconnects,
 largest file within CLUSTER_MINUTES of its start is scouted and the rest get a .scout.skip marker. Each scouted
 recording is then also read by key_plays.py (turnovers) and game_edges.py (game end, extra points). The recorder script
 isn't touched. A lock file keeps overlapping runs from scouting the same game twice.
+
+Each step runs as a child process with a heartbeat file (see heartbeat.py). Apple Vision can hang for good after the Mac
+sleeps mid-run, so a step whose heartbeat hasn't moved for STALL_MINUTES of awake time is killed and run again, up to
+ATTEMPTS times. Awake time is measured with time.monotonic(), which stops while the Mac sleeps, so a lid closed for an
+hour doesn't by itself count as a stall.
 """
 import datetime
 import glob
 import os
+import shutil
+import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -22,6 +30,9 @@ STREAMS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "
 IDLE_MINUTES = 10
 CLUSTER_MINUTES = 15
 MIN_BYTES = 50 * 1024 * 1024
+STALL_MINUTES = 10
+ATTEMPTS = 3
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def started_at(path):
@@ -71,6 +82,37 @@ def notify(f):
         pass
 
 
+def run_step(script, f):
+    """Run one script on recording f, killing and retrying it when its heartbeat stalls. True once it succeeds."""
+    for attempt in range(1, ATTEMPTS + 1):
+        work = tempfile.mkdtemp(prefix="scout_step_")  # the child's TMPDIR: a killed child leaves its frames here
+        beat = os.path.join(work, "heartbeat")
+        env = dict(os.environ, SCOUT_HEARTBEAT=beat, TMPDIR=work)
+        try:
+            # its own process group, so a kill also takes any ffmpeg it started
+            proc = subprocess.Popen([sys.executable, os.path.join(HERE, script), f], env=env, start_new_session=True)
+            last_mtime, last_change = None, time.monotonic()
+            while proc.poll() is None:
+                time.sleep(15)
+                mtime = os.path.getmtime(beat) if os.path.exists(beat) else None
+                if mtime != last_mtime:
+                    last_mtime, last_change = mtime, time.monotonic()
+                elif time.monotonic() - last_change > STALL_MINUTES * 60:
+                    print(f"{script} stalled (no progress for {STALL_MINUTES} min), killing attempt {attempt}:", f, flush=True)
+                    os.killpg(proc.pid, signal.SIGKILL)
+                    proc.wait()
+                    break
+            else:
+                if proc.returncode == 0:
+                    return True
+                print(f"{script} failed (exit {proc.returncode}):", f, flush=True)
+                return False  # a real error, not a hang: retrying won't help
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    print(f"{script} gave up after {ATTEMPTS} stalled attempts:", f, flush=True)
+    return False
+
+
 def main():
     dry = "--dry-run" in sys.argv
     lock = os.path.join(STREAMS, ".scout.lock")
@@ -83,20 +125,13 @@ def main():
         return
     open(lock, "w").close()
     try:
-        from scout import scout_file
         for f in todo:
             print("scouting", f, flush=True)
-            try:
-                scout_file(f)
-            except Exception as e:  # one bad recording shouldn't block the rest
-                print("failed:", f, e, flush=True)
+            if not run_step("scout.py", f):  # no .scout.json, so the next run tries this recording again
                 continue
             # turnovers and where the game / extra points end, which the game's Game Events and highlights read
             for script in ("key_plays.py", "game_edges.py"):
-                try:
-                    subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), script), f], check=True)
-                except Exception as e:
-                    print(f"{script} failed:", f, e, flush=True)
+                run_step(script, f)
             notify(f)
     finally:
         os.remove(lock)

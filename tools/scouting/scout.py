@@ -26,15 +26,18 @@ warnings.filterwarnings("ignore")
 
 from PIL import Image  # noqa: E402
 
+import heartbeat  # noqa: E402
+
 BOARD_CROP = (250, 612, 1030, 685)
 
 def ocr(img, level):
     from ocrmac import ocrmac
+    heartbeat.beat()
     return ocrmac.OCR(img, recognition_level=level).recognize()
 
 
 def extract_frames(path, out_dir):
-    subprocess.run(
+    heartbeat.run(
         ["ffmpeg", "-nostdin", "-v", "error", "-i", path, "-vf", "fps=1,scale=1280:720:flags=lanczos", "-q:v", "3", os.path.join(out_dir, "%05d.jpg")],
         check=True, stderr=subprocess.DEVNULL,
     )

@@ -28,6 +28,8 @@ warnings.filterwarnings("ignore")
 
 from PIL import Image  # noqa: E402
 
+import heartbeat  # noqa: E402
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scout  # noqa: E402  (its scoreboard reader parses quarter, clock and score)
 
@@ -51,11 +53,12 @@ KINDS = (
 
 def ocr(img):
     from ocrmac import ocrmac
+    heartbeat.beat()
     return ocrmac.OCR(img, recognition_level="fast").recognize()
 
 
 def extract_frames(path, out_dir):
-    subprocess.run(
+    heartbeat.run(
         ["ffmpeg", "-nostdin", "-v", "error", "-i", path, "-vf", "fps=1,scale=1280:720,crop=%d:%d:%d:%d" % (
             BOARD_CROP[2] - BOARD_CROP[0], BOARD_CROP[3] - BOARD_CROP[1], BOARD_CROP[0], BOARD_CROP[1]), "-q:v", "3", os.path.join(out_dir, "%05d.jpg")],
         check=True,

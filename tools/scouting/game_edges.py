@@ -25,6 +25,8 @@ warnings.filterwarnings("ignore")
 
 from PIL import Image  # noqa: E402
 
+import heartbeat  # noqa: E402
+
 CONVERSION_WINDOW = 75  # seconds after the touchdown to look for the conversion
 BOARD_CROP = (250, 600, 1030, 700)  # the scoreboard bar and the "Final" card, at 1280x720
 RESULT = re.compile(r"\bPAT\b|PAT\s?(NO\s?)?GOOD|2.?PT|NO\s?GOOD|FAILED|CONVERSION|BLOCKED|MISSED", re.I)
@@ -43,13 +45,14 @@ END_SCAN_STEP = 3
 
 def ocr(img, level):
     from ocrmac import ocrmac
+    heartbeat.beat()
     return " ".join(item[0] for item in ocrmac.OCR(img.resize((img.width * 2, img.height * 2)), recognition_level=level).recognize())
 
 
 def frames(path, start, length, step, tmp, crop):
     """{second: image} for `length` seconds from `start`, one frame every `step` seconds, cut to `crop` of the 1280x720 frame.
     A recording whose last seconds can't be decoded gives what was read."""
-    subprocess.run(
+    heartbeat.run(
         ["ffmpeg", "-nostdin", "-v", "error", "-ss", str(start), "-t", str(length), "-i", path, "-vf", "fps=1/%d,scale=1280:720,crop=%d:%d:%d:%d" % (
             step, crop[2] - crop[0], crop[3] - crop[1], crop[0], crop[1]), "-q:v", "3", os.path.join(tmp, "%05d.jpg")],
         check=False, stderr=subprocess.DEVNULL,
