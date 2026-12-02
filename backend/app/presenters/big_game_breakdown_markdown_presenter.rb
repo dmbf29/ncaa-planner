@@ -285,6 +285,8 @@ class BigGameBreakdownMarkdownPresenter
   # "last week's" normally; "Week 2's" when the most recent bets are older
   # than last week (a week our teams had no games, so no show for it).
   def recap_label
+    return @data.dig(:pick_ledger, :label) if @data.dig(:pick_ledger, :label)
+
     recap_week = @data.dig(:pick_ledger, :last_week_number)
     current = @data.dig(:week, :number)
     recap_week.nil? || recap_week == current - 1 ? "last week's" : "Week #{recap_week}'s"

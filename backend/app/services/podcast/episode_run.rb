@@ -141,6 +141,7 @@ module Podcast
       return if File.exist?(path("preview.md")) || File.exist?(path("scoreboard.md")) || File.exist?(path("no_preview"))
 
       check_next_cfp_round
+      return write_final_scoreboard if @spec.championship?
       return write_scoreboard if @spec.scoreboard_only?
 
       if @spec.preview_week.nil?
@@ -227,6 +228,20 @@ module Podcast
       markdown = BigGameBreakdownMarkdownPresenter.new(data).scoreboard_markdown
       return FileUtils.touch(path("no_preview")) if markdown.blank?
 
+      File.write(path("scoreboard.md"), markdown)
+    end
+
+    # The national championship episode: there's no next week whose preview would grade the title-game bets, so they
+    # and the hosts' final season records are read straight from the scorecard.
+    def write_final_scoreboard
+      scorecard = BigGameBreakdown::Scorecard.new(@season)
+      data = { week: { number: @week + 1 },
+               pick_ledger: { season_record: scorecard.record(through_week_number: @week), last_week_number: @week,
+                              last_week: scorecard.week_results(@week), label: "the national championship game's" } }
+      markdown = BigGameBreakdownMarkdownPresenter.new(data).scoreboard_markdown
+      return FileUtils.touch(path("no_preview")) if markdown.blank?
+
+      log "Grading the hosts' national championship bets"
       File.write(path("scoreboard.md"), markdown)
     end
 

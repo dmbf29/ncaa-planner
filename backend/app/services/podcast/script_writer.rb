@@ -653,8 +653,8 @@ module Podcast
       )
     end
 
-    # The national championship episode: the title game, then the champion's road to it, then a sign-off. No team
-    # round-up, no preview, no bets.
+    # The national championship episode: the title game, then the champion's road to it, the hosts' last bets (when
+    # there were any), then a sign-off. No team round-up, no preview.
     def championship_segments
       narrator, co_host = PodcastShow::HOSTS
       [
@@ -691,6 +691,7 @@ module Podcast
             invent a play. End with a natural handoff, not a goodbye.
           TEXT
         ),
+        (final_bets_segment if @preview),
         Segment.new(
           label: "Sign-off", kind: :review, words: 250,
           instruction: <<~TEXT
@@ -699,7 +700,20 @@ module Podcast
             upcoming episode.
           TEXT
         )
-      ]
+      ].compact
+    end
+
+    # The last bets of the season: the title game graded, then each host's final record (who won the year).
+    def final_bets_segment
+      Segment.new(
+        label: "Final bet scoreboard", kind: :scoreboard, words: 300,
+        instruction: <<~TEXT
+          Write the hosts' last bet scoreboard of the season, using THE SCOREBOARD section of the preview source (ignore
+          where it says to put it: it goes here, after the road to the title). Name the national championship game and its
+          final score, say each host's bet and whether it hit or missed, with a short reaction each. Then each host's
+          FINAL season record, and who won the year. No new welcome, no preview of anything.
+        TEXT
+      )
     end
 
     # No preview (it was all previewed already): just the scoreboard of the hosts' bets, then the sign-off.
