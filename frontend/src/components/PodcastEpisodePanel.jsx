@@ -712,12 +712,13 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
               {!prepared && (
                 <div className="space-y-2">
                   <div className="flex flex-wrap gap-2">
-                    <button type="button" disabled={busy} onClick={() => start("make")} className={buttonPrimary}>
+                    {/* Stops after the fact-check so the script can be read (and edited) before any voice credits are spent. */}
+                    <button type="button" disabled={busy} onClick={() => start("prepare")} className={buttonPrimary}>
                       {running && ["make", "prepare"].includes(job.name)
-                        ? "Making the episode..."
+                        ? "Writing the script..."
                         : failed && ["make", "prepare"].includes(job.name)
                           ? "Retry"
-                          : "Make episode"}
+                          : "Write the script"}
                     </button>
                     {!steps.markdown && (
                       <button type="button" disabled={busy} onClick={() => start("build_sources")} className={buttonSecondary}>
@@ -727,8 +728,8 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
                   </div>
                   <p className="text-xs text-textSecondary">
                     {weekly
-                      ? `Builds the recap and the ${episode.previewLabel || `Week ${episode.previewWeek}`} preview, generates the cover, writes and fact-checks the script, then voices and mixes the episode, all in one go (about 25 minutes, and it uses paid voice credits). Previewing locks that game's lines and picks, the same as the old export did, even if it has already been played.`
-                      : "Builds the source from your data, generates the cover, writes and fact-checks the script, then voices and mixes the episode, all in one go (about 20 minutes, and it uses paid voice credits)."}{" "}
+                      ? `Builds the recap and the ${episode.previewLabel || `Week ${episode.previewWeek}`} preview, generates the cover, writes and fact-checks the script, then stops so you can read it before it's voiced (about 15 minutes). Voicing is the next step. Previewing locks that game's lines and picks, the same as the old export did, even if it has already been played.`
+                      : "Builds the source from your data, generates the cover, writes and fact-checks the script, then stops so you can read it before it's voiced (about 10 minutes). Voicing is the next step."}{" "}
                     Nothing is published until you say so.
                     {!steps.markdown &&
                       ` Build source only makes just the markdown, without writing the script or using voice credits, so you can read it first${weekly ? " (it locks the preview's lines and picks too)" : ""}.`}

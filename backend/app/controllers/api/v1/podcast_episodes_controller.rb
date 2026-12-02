@@ -22,7 +22,7 @@ module Api
       end
 
       # Only the source markdown (no script, no voices), so it can be read before making the episode. For the weekly
-      # episode this locks the previewed games' lines and picks, the same as Make episode does.
+      # episode this locks the previewed games' lines and picks, the same as Write the script does.
       def build_sources
         authorize @season, :manage_podcast_episode?
         start("sources", "Building the source documents")
