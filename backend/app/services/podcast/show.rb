@@ -21,7 +21,7 @@ module Podcast
     ROOT = File.expand_path("../../../../pod", __dir__)
     FEED_DIR = File.join(ROOT, "feed")
     ART_DIR = File.join(ROOT, "art")
-    COVER_SOURCE = File.join(ART_DIR, "rising_in_the_sun_belt.png")
+    COVER_SOURCE = File.join(ART_DIR, "rising_from_the_sun_belt.png") # the show logo: feed artwork and every cover's badge
     CLOUD_FOLDER = "rising_in_the_sun_belt".freeze
 
     # The dynasty season number doubles as the podcast season number (2026 was season 1).

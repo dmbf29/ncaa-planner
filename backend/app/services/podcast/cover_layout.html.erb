@@ -1,0 +1,116 @@
+<%#- The frame every cover shares (Podcast::Cover): background, show badge, headline, footer. Each cover passes
+       its own body (and that body's <style>) in `body`. Screenshotted at 1536x1536 by headless Chrome, using
+       only local macOS fonts and local files, so it renders the same offline. -%>
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    --navy: #0A1429;
+    --panel: #0F1D3A;
+    --panel-2: #142650;
+    --orange: #F26B1D;
+    --gold: #FFB547;
+    --white: #F7F5F0;
+    --muted: #9AA6C2;
+    --cond: "Avenir Next Condensed", "Helvetica Neue", Arial, sans-serif;
+    --num: "DIN Condensed", "Avenir Next Condensed", sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: <%= Cover::SIZE %>px; height: <%= Cover::SIZE %>px; overflow: hidden; }
+  body {
+    background: var(--navy);
+    color: var(--white);
+    font-family: var(--cond);
+    position: relative;
+    display: grid;
+    grid-template-columns: 100%;
+    grid-template-rows: 330px 1fr 64px;
+  }
+
+  /* Background: the show logo's sunset, blurred into a glow behind the header, fading to navy. */
+  .bg { position: absolute; inset: 0; z-index: 0; overflow: hidden; }
+  .bg .glow {
+    position: absolute; left: -10%; right: -10%; top: -35%; height: 90%;
+    background: url("<%= logo_url %>") center 30% / cover;
+    filter: blur(40px) saturate(1.2); opacity: .55;
+  }
+  .bg .fade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10,20,41,0) 0%, rgba(10,20,41,.75) 28%, var(--navy) 45%); }
+  .bg .stripes {
+    position: absolute; inset: 0; opacity: .05;
+    background: repeating-linear-gradient(115deg, #fff 0 2px, transparent 2px 26px);
+  }
+
+  header, main, footer { position: relative; z-index: 1; }
+
+  /* Header: logo badge + headline + subhead bar. */
+  header { display: grid; grid-template-columns: 290px 1fr; gap: 44px; align-items: center; padding: 26px 56px 18px; }
+  .badge {
+    width: 290px; height: 290px; border-radius: 22px; overflow: hidden;
+    box-shadow: 0 18px 40px rgba(0,0,0,.55), 0 0 0 4px rgba(255,181,71,.85);
+  }
+  .badge img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .titles { min-width: 0; }
+  .eyebrow { font-weight: 700; font-size: 30px; letter-spacing: .22em; color: var(--gold); margin-bottom: 4px; }
+  .headline {
+    font-weight: 800; font-style: italic; font-size: 150px; line-height: .92; letter-spacing: -.01em;
+    text-transform: uppercase; white-space: nowrap; text-shadow: 0 6px 24px rgba(0,0,0,.45);
+  }
+  .subhead {
+    display: inline-block; margin-top: 18px; padding: 10px 40px 8px 26px; max-width: 100%;
+    background: linear-gradient(90deg, var(--orange), #FF8A2A);
+    clip-path: polygon(0 0, 100% 0, calc(100% - 28px) 100%, 0 100%);
+    font-weight: 800; font-style: italic; font-size: 46px; color: #14100C; white-space: nowrap;
+  }
+
+  main { display: grid; gap: 26px; padding: 10px 56px 26px; min-height: 0; }
+  .panel {
+    container-type: size; min-height: 0; min-width: 0;
+    background: linear-gradient(180deg, var(--panel-2), var(--panel));
+    border: 2px solid rgba(255,255,255,.10); border-top: 6px solid var(--orange);
+    border-radius: 10px; overflow: hidden; box-shadow: 0 14px 30px rgba(0,0,0,.45);
+  }
+
+  footer {
+    display: flex; align-items: center; gap: 22px; padding: 0 56px;
+    background: rgba(0,0,0,.45); border-top: 3px solid var(--orange);
+    font-weight: 700; font-size: 24px; letter-spacing: .14em; color: var(--muted); white-space: nowrap; overflow: hidden;
+  }
+  footer b { color: var(--white); font-weight: 800; }
+  footer .dot { width: 8px; height: 8px; background: var(--orange); transform: rotate(45deg); }
+</style>
+</head>
+<body>
+  <div class="bg"><div class="glow"></div><div class="fade"></div><div class="stripes"></div></div>
+
+  <header>
+    <div class="badge"><img src="<%= logo_url %>" alt=""></div>
+    <div class="titles">
+      <% if eyebrow.present? %><div class="eyebrow"><%= ERB::Util.h(eyebrow) %></div><% end %>
+      <div class="headline fit"><%= ERB::Util.h(headline) %></div>
+      <% if subhead.present? %><div class="subhead fit"><%= ERB::Util.h(subhead) %></div><% end %>
+    </div>
+  </header>
+
+  <main>
+<%= body %>
+  </main>
+
+  <footer>
+    <b>RISING FROM THE SUN BELT</b><span class="dot"></span><span>A SUN BELT FOOTBALL PODCAST</span><span class="dot"></span><span>ARLIS BOARDINGHAM &amp; TY SIMPSON</span>
+  </footer>
+
+  <script>
+    // Shrink any one-line text that would overflow its box (long team names, long bowl names).
+    document.querySelectorAll(".fit").forEach((el) => {
+      let size = parseFloat(getComputedStyle(el).fontSize);
+      const box = el.parentElement;
+      while ((el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > box.getBoundingClientRect().right + 1) && size > 10) {
+        size -= 1;
+        el.style.fontSize = size + "px";
+      }
+    });
+  </script>
+</body>
+</html>

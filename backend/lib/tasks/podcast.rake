@@ -89,14 +89,13 @@ namespace :podcast do
     end
   end
 
-  desc "Generate episode cover art with the OpenAI image API into pod/art/<name>.png: " \
-       "rake podcast:artwork[../pod/markdown/2027_week-12-preview.md,11,12,2027_11_episode]"
-  task :artwork, %i[preview_path recap_week preview_week name] => :environment do |_task, args|
-    out = Rails.root.join("..", "pod", "art", "#{args.fetch(:name)}.png").cleanpath.to_s
-    Podcast::ArtworkGenerator.new(preview_path: File.expand_path(args.fetch(:preview_path), Dir.pwd),
-                                  recap_week: args.fetch(:recap_week), preview_week: args.fetch(:preview_week),
-                                  out_path: out, model: ENV["MODEL"]).call
-    puts "Wrote #{out} (prompt saved next to it)"
+  desc "Re-render an episode's cover art from its template (see Podcast::Cover) into pod/art/: " \
+       "rake podcast:artwork[2028,week-16] (or win_totals, cfp-week-16, ...). SEASON_ID picks a season."
+  task :artwork, %i[year slug] => :environment do |_task, args|
+    season = ENV["SEASON_ID"].present? ? Season.find(ENV["SEASON_ID"]) : Season.where(year: args.fetch(:year)).order(:id).last
+    spec = Podcast::EpisodeSpec.for(year: args.fetch(:year), slug: args.fetch(:slug), season: season) or abort("Unknown episode #{args[:slug].inspect}")
+    Podcast::EpisodeRun.new(spec: spec, season_id: season&.id).regenerate_art
+    puts "Wrote #{spec.art_path}"
   end
 
   desc "Download every episode's audio and art from the show's existing Spotify RSS feed (already saved at " \

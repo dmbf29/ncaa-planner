@@ -1,0 +1,26 @@
+<%#- The national champion (Podcast::ChampionshipCover), inside cover_layout.html.erb: one panel in the champion's
+       colors with its logo (or abbreviation), name and year, and confetti. -%>
+<% t = champion -%>
+<style>
+  main { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+  .panel { border-top-color: #FFB547; }
+  .c { position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2.4cqh; overflow: hidden; }
+  .c::before { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 42%, rgba(255,255,255,.22), rgba(255,255,255,0) 55%), linear-gradient(180deg, rgba(0,0,0,0) 40%, rgba(0,0,0,.45)); }
+  .piece { position: absolute; z-index: 0; border-radius: 2px; }
+  .crest { position: relative; z-index: 1; width: 46cqh; height: 46cqh; display: flex; align-items: center; justify-content: center; }
+  .crest .mark { font-family: var(--num); font-size: 30cqh; line-height: .9; text-shadow: 0 10px 30px rgba(0,0,0,.35); }
+  .crest img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 10px 24px rgba(0,0,0,.45)); }
+  .banner { position: relative; z-index: 1; padding: 1.4cqh 6cqw 1cqh; background: #FFB547; color: #14100C; clip-path: polygon(3% 0, 100% 0, 97% 100%, 0 100%); font-weight: 800; font-style: italic; font-size: 6.4cqh; letter-spacing: .06em; }
+  .team { position: relative; z-index: 1; font-weight: 800; font-style: italic; font-size: 13cqh; line-height: 1; white-space: nowrap; max-width: 92cqw; text-shadow: 0 8px 26px rgba(0,0,0,.4); }
+  .year { position: relative; z-index: 1; font-family: var(--num); font-size: 7cqh; letter-spacing: .3em; opacity: .9; }
+  img.outline { filter: drop-shadow(2px 0 0 #fff) drop-shadow(-2px 0 0 #fff) drop-shadow(0 2px 0 #fff) drop-shadow(0 -2px 0 #fff) drop-shadow(0 6px 12px rgba(0,0,0,.4)); }
+</style>
+<section class="panel"><div class="c" style="background: <%= t[:primary] %>">
+  <% confetti.each do |piece| -%>
+  <div class="piece" style="left: <%= piece[:left] %>%; top: <%= piece[:top] %>%; width: <%= piece[:width] %>px; height: <%= piece[:height] %>px; background: <%= piece[:color] %>; opacity: <%= piece[:opacity] %>; transform: rotate(<%= piece[:rotate] %>deg)"></div>
+  <% end -%>
+  <div class="crest"><% if t[:logo] %><img <% if t[:outline] %>class="outline"<% end %> src="<%= t[:logo] %>" alt=""><% else %><div class="mark" style="color: <%= t[:ink] %>"><%= h(t[:abbrev]) %></div><% end %></div>
+  <div class="banner">NATIONAL CHAMPIONS</div>
+  <div class="team fit"><%= h(t[:full_name]) %></div>
+  <div class="year"><%= @year %></div>
+</div></section>

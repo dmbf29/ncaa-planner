@@ -252,32 +252,38 @@ module Podcast
       return if File.exist?(path("recap.md"))
 
       log "Building the #{@spec.title} source from the app's data"
-      show = @spec.show
-      data = (@spec.per_week? ? show[:serializer].constantize.new(@season, @week) : show[:serializer].constantize.new(@season)).as_json
-      File.write(path("recap.md"), show[:presenter].constantize.new(data).to_markdown)
+      File.write(path("recap.md"), @spec.show[:presenter].constantize.new(show_data).to_markdown)
+    end
+
+    # The season-long show's serializer hash: the source of both its markdown and its cover.
+    def show_data
+      @show_data ||= begin
+        serializer = @spec.show[:serializer].constantize
+        (@spec.per_week? ? serializer.new(@season, @week) : serializer.new(@season)).as_json
+      end
     end
 
     def make_art
       return if File.exist?(art_path)
 
       unless @spec.weekly?
-        log "Generating the cover art"
-        return ShowArtworkGenerator.new(markdown_path: path("recap.md"), spec: @spec, out_path: art_path, model: @model).call
+        log "Rendering the cover art"
+        return ShowCover.new(spec: @spec, data: show_data, out_path: art_path).call
       end
 
       if @spec.championship?
-        log "Generating the national champions cover"
-        return ChampionshipArtworkGenerator.new(champion: @spec.champion, year: @year, out_path: art_path).call
+        log "Rendering the national champions cover"
+        return ChampionshipCover.new(champion: @spec.champion, year: @year, out_path: art_path).call
       end
 
       unless preview?
-        FileUtils.cp(Show::COVER_SOURCE, art_path) # recap-only: the show cover
+        FileUtils.cp(Cover::LOGO, art_path) # recap-only: the show logo
         return
       end
 
-      log "Generating the cover art"
-      ArtworkGenerator.new(preview_path: path("preview.md"), recap_week: @week, opener: @spec.opener?, year: @year, preview_week: @spec.preview_week,
-                           preview_label: @spec.preview_label, recap_label: @spec.recap_label, out_path: art_path, model: @model).call
+      log "Rendering the cover art"
+      PreviewCover.new(game_ids: previewed_game_ids, out_path: art_path, opener: @spec.opener?, year: @year,
+                       recap_label: @spec.recap_label, preview_label: @spec.preview_label.presence || "Week #{@spec.preview_week}").call
     end
 
     def write_script

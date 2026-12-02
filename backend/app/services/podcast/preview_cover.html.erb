@@ -1,0 +1,103 @@
+<%#- The weekly preview's game panels (Podcast::PreviewCover), inside cover_layout.html.erb, styled as TV matchup
+       cards: a title bar, two slanted team cards with their logos around the spread and total, and each host's
+       pick under his photo. Text sizes come from each panel's own box (container units), so the same markup works
+       for 1 to 8 games; short, wide panels (2 or 3 games) put the picks beside the matchup instead of under it. -%>
+<% count = panels.size; cols = count >= 4 ? 2 : 1; rows = (count.to_f / cols).ceil -%>
+<style>
+  main { grid-template-columns: repeat(<%= cols %>, 1fr); grid-template-rows: repeat(<%= rows %>, 1fr); gap: 22px; }
+  <% if count.odd? && cols == 2 -%>
+  .panel:last-child { grid-column: 1 / -1; }
+  <% end -%>
+  .panel { background: linear-gradient(180deg, #13244A, #0B1730); border: 2px solid rgba(255,150,60,.75); border-top-width: 2px; border-radius: 8px; }
+  .p { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto; grid-template-areas: "head" "match" "picks"; }
+
+  /* Title bar: an orange slash, then "UL MONROE vs INDIANA – COTTON BOWL". */
+  .head { grid-area: head; position: relative; display: flex; align-items: center; gap: 1.4cqw; padding: 1.8cqh 3cqw 1.6cqh 8cqw;
+          background: linear-gradient(90deg, #0A142B, #15295A 60%, #0A142B); border-bottom: 2px solid rgba(255,150,60,.55); }
+  .head::before { content: ""; position: absolute; left: 1.6cqw; top: 0; bottom: 0; width: 4.4cqw; background: var(--orange);
+                  clip-path: polygon(45% 0, 100% 0, 55% 100%, 0 100%); }
+  .head .title { flex: 1; min-width: 0; overflow: hidden; font-weight: 800; font-style: italic; font-size: min(5.6cqw, 9cqh); line-height: 1; white-space: nowrap; text-transform: uppercase; }
+  .head .rk { color: var(--gold); font-size: .78em; margin-right: .12em; }
+  .head .j { font-size: .78em; margin: 0 .28em; text-transform: lowercase; }
+  .head .dash { color: var(--gold); margin: 0 .3em; }
+
+  /* Matchup: slanted team cards around the lines. */
+  .match { grid-area: match; display: grid; grid-template-columns: minmax(0, 1fr) 26% minmax(0, 1fr); gap: 1.6cqw; align-items: stretch; padding: 2.4cqh 2.4cqw; min-height: 0; }
+  .card { position: relative; min-width: 0; display: flex; align-items: center; justify-content: center; min-height: 0; overflow: hidden; }
+  .card.away { clip-path: polygon(0 0, 100% 0, 91% 100%, 0 100%); border-radius: 6px 0 0 6px; }
+  .card.home { clip-path: polygon(9% 0, 100% 0, 100% 100%, 0 100%); border-radius: 0 6px 6px 0; }
+  .card::before { content: ""; position: absolute; inset: 0; background: linear-gradient(155deg, rgba(255,255,255,.22), rgba(255,255,255,0) 40%, rgba(0,0,0,.25)); }
+  .card .grain { position: absolute; inset: 0; opacity: .08; background: repeating-linear-gradient(115deg, #fff 0 2px, transparent 2px 14px); }
+  .card img { position: relative; z-index: 1; width: 78%; height: 72%; object-fit: contain; filter: drop-shadow(0 6px 12px rgba(0,0,0,.35)); }
+  .card .mark { position: relative; z-index: 1; font-family: var(--num); font-size: min(9cqw, 16cqh); line-height: .9; }
+  .card .edge { position: absolute; top: 0; bottom: 0; width: 3%; }
+  .card.away .edge { left: 0; }
+  .card.home .edge { right: 0; }
+
+  .lines { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto 1fr; min-height: 0; border: 2px solid rgba(255,255,255,.18); border-radius: 6px; overflow: hidden; background: #0A142B; }
+  .lines .k { text-align: center; font-weight: 800; font-size: min(2.6cqw, 4.4cqh); letter-spacing: .14em; padding: .7cqh 0 .5cqh; background: #0A142B; }
+  .lines .v { display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: min(5cqw, 9cqh); white-space: nowrap; padding: 0 .8cqw; }
+  .lines .v.spread { background: linear-gradient(180deg, #FF7A1F, #E85D0C); }
+  .lines .v.total { background: #0F1D3E; border-top: 1px solid rgba(255,255,255,.08); }
+
+  /* Picks: photo, "ARLIS PICK:", the bet in an orange bar. */
+  .picks { grid-area: picks; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 0 2.4cqw 2.4cqh; gap: 0; }
+  .pick { min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1.6cqw; align-items: center; padding-right: 1.6cqw; }
+  .pick + .pick { border-left: 2px solid rgba(255,255,255,.18); padding-left: 1.6cqw; padding-right: 0; }
+  .pick .face { width: min(11cqw, 17cqh); aspect-ratio: 1; background: #22345E center / cover; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: min(4cqw, 6cqh); }
+  .pick .body { min-width: 0; display: flex; flex-direction: column; gap: .8cqh; }
+  .pick .who { font-weight: 800; font-style: italic; font-size: min(3cqw, 5cqh); letter-spacing: .02em; white-space: nowrap; }
+  .pick .bet { font-weight: 800; font-size: min(3.6cqw, 6cqh); line-height: 1; white-space: nowrap; padding: .9cqh 1.2cqw .7cqh;
+               background: linear-gradient(180deg, #FF7A1F, #E85D0C); border-radius: 3px; }
+
+  @container (min-aspect-ratio: 23/10) {
+    .p { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: "head head" "match picks"; }
+    .head .title { font-size: min(3.6cqw, 10cqh); }
+    .match { padding: 2.6cqh 1.4cqw 2.6cqh 1.6cqw; gap: 1cqw; }
+    .card .mark { font-size: min(5.4cqw, 18cqh); }
+    .lines .k { font-size: min(1.5cqw, 4.6cqh); }
+    .lines .v { font-size: min(2.8cqw, 10cqh); }
+    .picks { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr 1fr; padding: 2.6cqh 1.6cqw 2.6cqh .4cqw; gap: 2cqh; }
+    .pick, .pick + .pick { border-left: 0; padding: 0; }
+    .pick .face { width: auto; height: 100%; max-height: 100%; }
+    .pick .who { font-size: min(1.7cqw, 5cqh); }
+    .pick .bet { font-size: min(2.2cqw, 7cqh); }
+  }
+  img.outline { filter: drop-shadow(2px 0 0 #fff) drop-shadow(-2px 0 0 #fff) drop-shadow(0 2px 0 #fff) drop-shadow(0 -2px 0 #fff) drop-shadow(0 6px 12px rgba(0,0,0,.4)); }
+</style>
+<% panels.each do |g| -%>
+<section class="panel"><div class="p">
+  <div class="head">
+    <div class="title fit"><% if g[:away][:rank] %><span class="rk">#<%= g[:away][:rank] %></span><% end %><%= h(g[:away][:name]) %><span class="j"><%= g[:joiner] %></span><% if g[:home][:rank] %><span class="rk">#<%= g[:home][:rank] %></span><% end %><%= h(g[:home][:name]) %><% if g[:label].present? %><span class="dash">–</span><%= h(g[:label]) %><% end %></div>
+  </div>
+
+  <div class="match">
+    <% [ [ g[:away], "away" ], nil, [ g[:home], "home" ] ].each do |t, side| -%>
+      <% if t -%>
+      <div class="card <%= side %>" style="background: <%= t[:primary] %>">
+        <div class="grain"></div>
+        <% if t[:logo] %><img <% if t[:outline] %>class="outline"<% end %> src="<%= t[:logo] %>" alt=""><% else %><div class="mark" style="color: <%= t[:ink] %>"><%= h(t[:abbrev]) %></div><% end %>
+        <div class="edge" style="background: <%= t[:secondary] %>"></div>
+      </div>
+      <% else -%>
+      <div class="lines">
+        <div class="k">SPREAD</div><div class="v spread fit"><%= h(g[:spread] || "—") %></div>
+        <div class="k">TOTAL</div><div class="v total fit"><%= h(g[:total] || "—") %></div>
+      </div>
+      <% end -%>
+    <% end -%>
+  </div>
+
+  <div class="picks">
+    <% g[:picks].each do |pick| -%>
+    <div class="pick">
+      <div class="face" <% if pick[:photo] %>style="background-image: url('<%= pick[:photo] %>')"<% end %>><%= pick[:photo] ? "" : pick[:host][0] %></div>
+      <div class="body">
+        <div class="who"><%= h(pick[:host]) %> PICK:</div>
+        <div class="bet fit"><%= h(pick[:text]) %></div>
+      </div>
+    </div>
+    <% end -%>
+  </div>
+</div></section>
+<% end -%>

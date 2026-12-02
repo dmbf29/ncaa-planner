@@ -78,10 +78,11 @@ module Podcast
       File.exist?(MANIFEST) ? JSON.parse(File.read(MANIFEST)) : []
     end
 
-    # Cloudinary wants square art of at least 1400px; the show logo file is 1254px, so a scaled copy is used.
+    # Cloudinary wants square art of at least 1400px; the show logo file is 1254px, so a scaled copy is used. It is
+    # rebuilt whenever the logo is newer, so swapping the logo file is enough to change the feed artwork.
     def cover_file
       scaled = File.join(Show::FEED_DIR, "cover_1500.png")
-      unless File.exist?(scaled)
+      unless File.exist?(scaled) && File.mtime(scaled) >= File.mtime(Show::COVER_SOURCE)
         _out, err, status = Open3.capture3("ffmpeg", "-loglevel", "error", "-y", "-i", Show::COVER_SOURCE,
                                            "-vf", "scale=1500:1500:flags=lanczos", scaled)
         raise "ffmpeg failed: #{err}" unless status.success?
