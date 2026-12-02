@@ -45,8 +45,6 @@ class EndOfSeasonReportCardMarkdownPresenter < MidseasonReportCardMarkdownPresen
       "our own team finished above .500, or losing to a team with an even worse winning percentage than ours " \
       "if we didn't. A win over another one of our coached teams always counts as a signature win, whatever that " \
       "team's record. A loss to one is listed on its own as a loss to a fellow coach: a storyline, never a bad loss.",
-      "Team and player ratings (the OVR numbers) are backstage: never say a rating out loud. Use a team's record " \
-      "instead (\"a 6-6 team\").",
       "Arlis tends to grade on the eye test and the storyline — expectations, drama, signature moments, how " \
       "the season actually ended. Ty tends to grade on the scoreboard and whether the team actually hit their " \
       "preseason number. Let that tension show."
