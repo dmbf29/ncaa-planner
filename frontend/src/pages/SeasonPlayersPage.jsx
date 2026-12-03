@@ -8,6 +8,7 @@ import OverallBadge from "../components/OverallBadge";
 import AddToSquadModal from "../components/AddToSquadModal";
 import { API_BASE_URL, fetchDynastyPortal, fetchFlags, fetchSeasonStudentSeasons } from "../lib/apiClient";
 import { formatHeight, parseHeight } from "../lib/height";
+import { comparePositions } from "../lib/positionOrder";
 import useWatchlist from "../lib/useWatchlist";
 
 // The full season pool is ~11k players — never render all of them. Filters
@@ -21,14 +22,6 @@ const inputClass =
 // top of the list is what you're looking for in the portal.
 const ASCENDING_BY_DEFAULT = new Set(["name", "team", "devTrait", "archetype"]);
 
-const POSITION_ORDER = [
-  "QB", "HB", "FB", "WR", "TE", "LT", "RT", "LG", "RG", "C", "LEDG", "REDG",
-  "DT", "SAM", "MIKE", "WILL", "CB", "FS", "SS", "K", "P",
-];
-const positionRank = (pos) => {
-  const i = POSITION_ORDER.indexOf(pos);
-  return i === -1 ? POSITION_ORDER.length : i;
-};
 
 const emptyFilters = () => ({
   search: "",
@@ -230,7 +223,7 @@ function SeasonPlayersPage() {
   const positionOptions = useMemo(
     () =>
       [...(data?.filters.positions ?? [])]
-        .sort((a, b) => positionRank(a) - positionRank(b) || a.localeCompare(b))
+        .sort(comparePositions)
         .map((pos) => ({ value: pos, label: pos })),
     [data],
   );

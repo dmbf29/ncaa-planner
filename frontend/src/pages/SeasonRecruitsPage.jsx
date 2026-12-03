@@ -5,6 +5,7 @@ import Card from "../components/Card";
 import MultiSelect from "../components/MultiSelect";
 import { fetchRecruitSigningTeams, fetchSeason, fetchSeasonRecruits, signRecruit } from "../lib/apiClient";
 import { formatHeight, parseHeight } from "../lib/height";
+import { comparePositions } from "../lib/positionOrder";
 import useWatchlist from "../lib/useWatchlist";
 
 // The pool is ~4,100 recruits, so only this many rows are painted at a time; "Show more" adds another page.
@@ -228,7 +229,7 @@ function SeasonRecruitsPage() {
   };
 
   const recruits = useMemo(() => data?.recruits ?? [], [data]);
-  const positionOptions = useMemo(() => toOptions([...new Set(recruits.map((r) => r.position))].filter(Boolean).sort()), [recruits]);
+  const positionOptions = useMemo(() => toOptions([...new Set(recruits.map((r) => r.position))].filter(Boolean).sort(comparePositions)), [recruits]);
   const starOptions = useMemo(() => [5, 4, 3, 2, 1].map((n) => ({ value: String(n), label: `${n}★` })), []);
   const stateOptions = useMemo(() => toOptions([...new Set(recruits.map((r) => r.state))].filter(Boolean).sort()), [recruits]);
   const archetypeOptions = useMemo(() => toOptions([...new Set(recruits.map((r) => r.archetype))].filter(Boolean).sort()), [recruits]);
