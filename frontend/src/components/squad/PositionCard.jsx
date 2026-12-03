@@ -10,11 +10,11 @@ const fmt = (n) => (n == null ? "—" : n.toFixed(1));
 function HeaderStat({ label, value, delta }) {
   return (
     <div className="leading-none">
-      <p className="font-crayon text-[9px] uppercase tracking-[0.15em] text-white/50">{label}</p>
-      <p className="mt-1 font-varsity text-lg">
+      <p className="font-crayon text-[9px] uppercase tracking-[0.15em] text-textSecondary">{label}</p>
+      <p className="mt-1 font-varsity text-lg text-charcoal dark:text-white">
         {value}
         {delta != null && Math.abs(delta) >= 0.05 && (
-          <span className={clsx("ml-1 font-sans text-[10px] font-semibold", delta > 0 ? "text-[#7BC47F]" : "text-[#F08080]")}>
+          <span className={clsx("ml-1 font-sans text-[10px] font-semibold", delta > 0 ? "text-success" : "text-danger")}>
             {delta > 0 ? "▲" : "▼"}
             {Math.abs(delta).toFixed(1)}
           </span>
@@ -26,18 +26,18 @@ function HeaderStat({ label, value, delta }) {
 
 function PriorityStepper({ value, busy, onChange }) {
   const btn =
-    "flex h-6 w-6 items-center justify-center rounded-full text-white/70 transition hover:bg-white/15 hover:text-white disabled:opacity-30";
+    "flex h-6 w-6 items-center justify-center rounded-full transition disabled:opacity-30";
   return (
     <div className="flex flex-col items-end gap-1">
-      <span className={clsx("font-crayon text-[9px] uppercase tracking-[0.15em]", value ? "text-burnt" : "text-white/50")}>
+      <span className={clsx("font-crayon text-[9px] uppercase tracking-[0.15em]", value ? "text-burnt" : "text-textSecondary")}>
         {value ? "Priority" : "Set priority"}
       </span>
-      <div className={clsx("flex items-center rounded-full p-0.5", value ? "bg-burnt" : "bg-white/10")}>
-        <button type="button" onClick={() => onChange(-1)} disabled={busy || value <= 0} className={btn} title="Fewer priority spots">
+      <div className={clsx("flex items-center rounded-full p-0.5", value ? "bg-burnt/10 text-burnt" : "bg-charcoal/[0.06] text-textSecondary")}>
+        <button type="button" onClick={() => onChange(-1)} disabled={busy || value <= 0} className={clsx(btn, value ? "hover:bg-burnt/15" : "hover:bg-charcoal/10 hover:text-charcoal")} title="Fewer priority spots">
           <i className="fa-solid fa-minus text-[9px]" aria-hidden="true" />
         </button>
         <span className="w-5 text-center font-varsity text-sm">{value}</span>
-        <button type="button" onClick={() => onChange(1)} disabled={busy} className={btn} title="More priority spots">
+        <button type="button" onClick={() => onChange(1)} disabled={busy} className={clsx(btn, value ? "hover:bg-burnt/15" : "hover:bg-charcoal/10 hover:text-charcoal")} title="More priority spots">
           <i className="fa-solid fa-plus text-[9px]" aria-hidden="true" />
         </button>
       </div>
@@ -49,14 +49,14 @@ function NeedBadge({ summary, lens }) {
   const gap = lens === "next" ? summary.gap : summary.needs;
   if (gap === 0) {
     return (
-      <span className="rounded-full bg-[#7BC47F]/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#7BC47F]">
+      <span className="rounded-full bg-success/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-success">
         <i className="fa-solid fa-check mr-1" aria-hidden="true" />
         Set
       </span>
     );
   }
   return (
-    <span className="rounded-full bg-[#F08080]/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#F08080]">
+    <span className="rounded-full bg-danger/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-danger">
       Need {gap}
     </span>
   );
@@ -152,32 +152,33 @@ const PositionCard = forwardRef(function PositionCard(
         busy && "pointer-events-none",
       )}
     >
-      <header className="bg-charcoal px-3.5 pb-3 pt-3 text-white">
+      <header className="border-b border-border bg-warmgray/40 px-3.5 pb-3 pt-3 text-charcoal dark:border-darkborder dark:text-white">
         <div className="flex items-start gap-2">
           <button
             type="button"
             draggable
             onDragStart={dnd.onCardDragStart}
             onDragEnd={dnd.onCardDragEnd}
-            className="mt-1 cursor-grab text-white/30 transition hover:text-white"
+            className="mt-1 cursor-grab text-charcoal/25 transition hover:text-charcoal dark:text-white/30 dark:hover:text-white"
             title="Drag to reorder positions"
           >
             <i className="fa-solid fa-grip-vertical" aria-hidden="true" />
           </button>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
-              <h3 className="font-varsity text-2xl uppercase leading-none tracking-[0.07em]">
+              <h3 className="font-varsity text-xl uppercase leading-none tracking-[0.07em]">
+                {/* A dark name tab anchors each card without darkening the whole header. */}
                 <button
                   type="button"
                   onClick={onEditAttributes}
-                  className="uppercase decoration-burnt decoration-2 underline-offset-4 transition hover:text-burnt hover:underline"
+                  className="rounded-md bg-charcoal px-2.5 pb-1 pt-1.5 uppercase text-white transition hover:bg-burnt dark:bg-white dark:text-charcoal"
                   title="Choose which ratings show for this position"
                 >
                   {board.name}
                 </button>
               </h3>
               <NeedBadge summary={summary} lens={lens} />
-              {busy && <i className="fa-solid fa-spinner fa-spin text-xs text-white/50" aria-hidden="true" />}
+              {busy && <i className="fa-solid fa-spinner fa-spin text-xs text-textSecondary" aria-hidden="true" />}
             </div>
             <div className="mt-2.5 flex flex-wrap gap-x-5 gap-y-2">
               <HeaderStat
@@ -193,7 +194,7 @@ const PositionCard = forwardRef(function PositionCard(
                 label="NIL"
                 value={
                   <span className="inline-flex items-center gap-1">
-                    <i className="fa-solid fa-diamond text-[9px] text-white/50" aria-hidden="true" />
+                    <i className="fa-solid fa-diamond text-[9px] text-textSecondary" aria-hidden="true" />
                     {summary.nilTotal.toLocaleString()}
                   </span>
                 }
@@ -202,7 +203,7 @@ const PositionCard = forwardRef(function PositionCard(
           </div>
           <PriorityStepper value={summary.priorities} busy={priorityBusy} onChange={onPriorityChange} />
         </div>
-        <DepthBar summary={summary} lens={lens} dark className="mt-3 h-1.5" />
+        <DepthBar summary={summary} lens={lens} className="mt-3 h-1.5" />
       </header>
 
       <section className="space-y-1 px-2.5 pb-4 pt-2.5">
