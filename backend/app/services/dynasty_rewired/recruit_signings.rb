@@ -12,8 +12,6 @@ module DynastyRewired
   # A signing already saved for the same school is left as it is (a coach may have placed an "ATH" or
   # filled in an overall), and one saved for a different school is reported, never moved.
   class RecruitSignings
-    SIGNED_STAGE = 6
-
     Row = Struct.new(:college_season, :recruit, :week, :status, :saved_with, keyword_init: true)
     Result = Struct.new(:stage, :captured_at, :week, :rows, :unmatched, :missing_recruits, keyword_init: true)
 
@@ -33,7 +31,7 @@ module DynastyRewired
       unmatched = Set.new
       missing = 0
       rows = Array(capture["status"]).filter_map do |entry|
-        next unless entry["stage"] == SIGNED_STAGE && entry["school"]
+        next unless entry["stage"] == RecruitPool::SIGNED_STAGE && entry["school"]
 
         recruit = pool[entry["recruitId"].to_s.delete_prefix("rank:").to_i]
         next missing += 1 unless recruit

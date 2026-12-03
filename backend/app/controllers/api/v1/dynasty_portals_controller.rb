@@ -86,16 +86,32 @@ module Api
         render json: ::SeasonStudentSeasonsSerializer.new(set_season).as_json
       end
 
-      # The season's recruit pool from Dynasty Rewired (cached, see DynastyRewired::RecruitPool), each
-      # recruit tagged with the coached team they signed with once one has been recorded.
+      # The season's recruit pool from Dynasty Rewired (cached, see DynastyRewired::RecruitPool), each recruit
+      # with their current recruiting stage (`status`, school names as ours) and where they signed:
+      #   signed_with    - the saved signing's school, else the school the latest status has them signed with
+      #   signing_saved  - a signing is saved here (the owner's Sign button is offered only when not)
+      #   signed_by_user - signed_with is a user-coached school (user_teams lists them, for the page's filter)
       def recruits
         season = set_season
-        signed = SignedRecruit.joins(college_season: :college)
-                              .where(college_seasons: { season_id: season.id }, transfer: false)
-                              .where.not(national_rank: nil)
-                              .pluck(:national_rank, "colleges.name").to_h
-        recruits = DynastyRewired::RecruitPool.new(season).all.map { |recruit| recruit.except(:search_name).merge(signed_with: signed[recruit[:rank]]) }
-        render json: { season: { id: season.id, year: season.year }, recruits: recruits }
+        pool = DynastyRewired::RecruitPool.new(season)
+        saved = SignedRecruit.joins(college_season: :college)
+                             .where(college_seasons: { season_id: season.id }, transfer: false)
+                             .where.not(national_rank: nil)
+                             .pluck(:national_rank, "colleges.name").to_h
+        coached = season.college_seasons.where.not(coach_id: nil).joins(:college).pluck("colleges.name").to_set
+        colleges = DynastyRewired::CollegeLookup.new
+        school_name = Hash.new { |names, name| names[name] = colleges.find(name)&.name || name }
+        statuses = pool.statuses
+
+        recruits = pool.all.map do |recruit|
+          status = statuses[recruit[:rank]]&.then { |s| s.merge(school: s[:school] && school_name[s[:school]]) }
+          signed_with = saved[recruit[:rank]] || (status[:school] if status && status[:stage] == DynastyRewired::RecruitPool::SIGNED_STAGE)
+          recruit.except(:search_name).merge(
+            status: status, signed_with: signed_with, signing_saved: saved.key?(recruit[:rank]),
+            signed_by_user: coached.include?(signed_with)
+          )
+        end
+        render json: { season: { id: season.id, year: season.year }, has_status: statuses.any?, user_teams: coached.sort, recruits: recruits }
       rescue DynastyRewired::Client::Error => e
         render json: { error: e.message, code: "dynasty_rewired_error" }, status: :bad_gateway
       end

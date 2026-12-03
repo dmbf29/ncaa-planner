@@ -1,14 +1,19 @@
 module DynastyRewired
   # The season's recruit pool (Dynasty Rewired's `all_recruits` capture, about 4,100 recruits taken once a
   # season) for the public Recruits page and for filling in a signed recruit's details. It isn't saved: the parsed pool is
-  # cached for a few hours (per server), so a page load doesn't re-download ~1 MB or spend API calls.
+  # cached for an hour (per server), so a page load doesn't re-download ~1 MB or spend API calls.
   #
-  # Where a recruit signed comes from the `recruit_status` capture (see RecruitSignings), which has only
-  # named the school since November 27, 2026, so a signing can also be recorded by hand here (see #match and
-  # Api::V1::RecruitPoolsController). A recruit's API position is often "ATH" (undecided); the coach places
-  # them after they sign.
+  # Each recruit's current recruiting stage comes from the `recruit_status` capture (read weekly through
+  # National Signing Day), cached with the pool (#statuses). A committed or signed recruit carries the school,
+  # a signed one only since November 27, 2026; RecruitSignings saves the signings, and a signing can also be
+  # recorded by hand here (see #match and Api::V1::RecruitPoolsController). A recruit's API position is often
+  # "ATH" (undecided); the coach places them after they sign.
   class RecruitPool
-    CACHE_TTL = 6.hours
+    CACHE_TTL = 1.hour # the status moves every week the league advances
+    # EA stage 0 is "Top 10": a list of schools the recruit prefers, but nothing is locked and anyone can sign
+    # them, so it's shown as Open. Top 5, Top 3 and Battle shut out schools not on the list.
+    STAGE_LABELS = { 0 => "Open", 1 => "Top 5", 2 => "Top 3", 3 => "Battle", 4 => "Soft commit", 5 => "Hard commit", 6 => "Signed" }.freeze
+    SIGNED_STAGE = 6
 
     def initialize(season, client: Client.new)
       @season = season
@@ -16,11 +21,17 @@ module DynastyRewired
     end
 
     def all
-      Rails.cache.fetch("dynasty_rewired/recruit_pool/#{@season.year}", expires_in: CACHE_TTL, race_condition_ttl: 30.seconds) { load }
+      cached[:recruits]
+    end
+
+    # rank => { stage:, label:, school: (the API's name), committed_since: }, from the latest status capture; a
+    # recruit it doesn't list (or a season without one) is missing.
+    def statuses
+      cached[:statuses]
     end
 
     def refresh
-      Rails.cache.delete("dynasty_rewired/recruit_pool/#{@season.year}")
+      Rails.cache.delete(cache_key)
       all
     end
 
@@ -68,10 +79,29 @@ module DynastyRewired
       end
     end
 
+    # The latest `recruit_status` capture's entries by national rank.
+    def self.parse_statuses(captures)
+      capture = Array(captures).select { |c| c["dataset"] == "recruit_status" }.max_by { |c| c["capturedAt"].to_i }
+      Array(capture&.dig("status")).to_h do |entry|
+        stage = entry["stage"]
+        [ entry["recruitId"].to_s.delete_prefix("rank:").to_i,
+          { stage: stage, label: STAGE_LABELS[stage], school: entry.dig("school", "name"), committed_since: entry["committedSince"] } ]
+      end
+    end
+
     private
 
+    def cache_key
+      "dynasty_rewired/recruit_pool/v3/#{@season.year}"
+    end
+
+    def cached
+      Rails.cache.fetch(cache_key, expires_in: CACHE_TTL, race_condition_ttl: 30.seconds) { load }
+    end
+
     def load
-      self.class.parse(@client.recruiting(@season.year))
+      captures = @client.recruiting(@season.year)
+      { recruits: self.class.parse(captures), statuses: self.class.parse_statuses(captures) }
     end
   end
 end

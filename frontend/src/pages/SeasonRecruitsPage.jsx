@@ -37,7 +37,7 @@ const emptyFilters = () => ({
   states: [],
   archetypes: [],
   pipelines: [],
-  signing: "all",
+  status: "all",
   pool: "all",
   minHeight: "",
   maxHeight: "",
@@ -72,15 +72,51 @@ function Stars({ count }) {
   );
 }
 
-// "Signed · Team" once a signing is recorded, else the owner's team picker and Sign button. Only the signed-in
-// owner sees this: signings are tracked for user teams alone, so for anyone else "available" would mislead.
+const COMMITTED_STAGES = new Set([4, 5]);
+// EA's "Top 10" stage: the recruit has a list of schools they prefer, but nothing is locked, so anyone can sign them.
+const OPEN_STAGE = 0;
+
+// Which bucket of the Status filter a recruit falls in: signed (saved here or in the latest status), committed
+// (soft or hard), open (anyone can still sign them), or narrowed (Top 5, Top 3 or Battle: only the schools on
+// that list, which the API doesn't name). A recruit the status doesn't list falls in no bucket.
+const statusGroup = (recruit) => {
+  if (recruit.signedWith) return "signed";
+  const stage = recruit.status?.stage;
+  if (COMMITTED_STAGES.has(stage)) return "committed";
+  if (stage === OPEN_STAGE) return "open";
+  if (stage != null) return "narrowed";
+  return null;
+};
+
+// Where the recruit stands: "Signed · Team" (your teams in bold), "Hard commit · Team", or their recruiting
+// stage ("Open", "Top 5", "Battle") from Dynasty Rewired's latest weekly status.
+function StatusBadge({ recruit }) {
+  if (recruit.signedWith) {
+    return (
+      <span className={`inline-block whitespace-nowrap rounded-full bg-success/10 px-2 py-0.5 text-xs text-success ${recruit.signedByUser ? "font-bold" : "font-semibold"}`}>
+        Signed · {recruit.signedWith}
+      </span>
+    );
+  }
+  const status = recruit.status;
+  if (!status) return <span className="text-textSecondary">—</span>;
+  if (COMMITTED_STAGES.has(status.stage)) {
+    return (
+      <span className="inline-block whitespace-nowrap rounded-full bg-warning/10 px-2 py-0.5 text-xs font-semibold text-warning">
+        {status.label}{status.school ? ` · ${status.school}` : ""}
+      </span>
+    );
+  }
+  return <span className="whitespace-nowrap text-xs text-textSecondary">{status.label}</span>;
+}
+
+// The owner's team picker and Sign button, for a recruit nobody has signed yet: the weekly status can lag
+// behind the game, so a signing can still be recorded by hand.
 function Signing({ recruit, teams, onSign }) {
   const [collegeId, setCollegeId] = useState("");
   const [saving, setSaving] = useState(false);
 
-  if (recruit.signedWith) {
-    return <span className="inline-block rounded-full bg-success/10 px-2 py-0.5 text-xs font-semibold text-success">Signed · {recruit.signedWith}</span>;
-  }
+  if (recruit.signedWith) return null;
   const sign = async () => {
     setSaving(true);
     await onSign(recruit, Number(collegeId));
@@ -142,7 +178,10 @@ function RecruitCard({ recruit, teams, onSign, watched, onToggleWatch }) {
       <p className="text-xs text-textSecondary">
         {formatHeight(recruit.heightInches)} · {recruit.weightLbs ?? "—"} · {recruit.pipeline} · St {recruit.stateRank} · Pos {recruit.positionRank}
       </p>
-      {showSigning && <div className="pt-1"><Signing recruit={recruit} teams={teams} onSign={onSign} /></div>}
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        <StatusBadge recruit={recruit} />
+        {showSigning && <Signing recruit={recruit} teams={teams} onSign={onSign} />}
+      </div>
     </div>
   );
 }
@@ -210,8 +249,9 @@ function SeasonRecruitsPage() {
       if (filters.archetypes.length && !filters.archetypes.includes(r.archetype)) return false;
       if (filters.pipelines.length && !filters.pipelines.includes(r.pipeline)) return false;
       if (filters.pool === "watchlist" && !watchlist.has(r.rank)) return false;
-      if (filters.signing === "available" && r.signedWith) return false;
-      if (filters.signing === "signed" && !r.signedWith) return false;
+      if (filters.status === "userTeams" && !r.signedByUser) return false;
+      if (filters.status.startsWith("team:") && r.signedWith !== filters.status.slice(5)) return false;
+      if (["open", "narrowed", "committed", "signed"].includes(filters.status) && statusGroup(r) !== filters.status) return false;
       if (minHeight != null && (r.heightInches ?? -1) < minHeight) return false;
       if (maxHeight != null && (r.heightInches == null || r.heightInches > maxHeight)) return false;
       if (minWeight != null && (r.weightLbs ?? -1) < minWeight) return false;
@@ -239,7 +279,7 @@ function SeasonRecruitsPage() {
 
   const shown = filtered.slice(0, shownCount);
   const activeFilterCount = Object.entries(filters).filter(([key, value]) =>
-    key === "signing" || key === "pool" ? value !== "all" : Array.isArray(value) ? value.length > 0 : value !== "",
+    key === "status" || key === "pool" ? value !== "all" : Array.isArray(value) ? value.length > 0 : value !== "",
   ).length;
 
   const sign = async (recruit, collegeId) => {
@@ -249,7 +289,9 @@ function SeasonRecruitsPage() {
       const result = await signRecruit(dynastyId, seasonId, recruit.rank, collegeId, weekNumber);
       setData((prev) => ({
         ...prev,
-        recruits: prev.recruits.map((item) => (item.rank === recruit.rank ? { ...item, signedWith: result.signedWith } : item)),
+        recruits: prev.recruits.map((item) =>
+          item.rank === recruit.rank ? { ...item, signedWith: result.signedWith, signingSaved: true, signedByUser: true } : item,
+        ),
       }));
       setNotice(`${recruit.name} signed with ${result.signedWith}.`);
     } catch (err) {
@@ -302,16 +344,20 @@ function SeasonRecruitsPage() {
                     <option value="watchlist">Watchlist ({watchlist.size.toLocaleString()})</option>
                   </select>
                 </label>
-                {showSigning && (
-                  <label className={`${labelClass} col-span-2 lg:col-span-1`}>
-                    <span>Signing</span>
-                    <select value={filters.signing} onChange={(e) => setFilter("signing", e.target.value)} className={inputClass}>
-                      <option value="all">All recruits</option>
-                      <option value="available">Not signed by you</option>
-                      <option value="signed">Signed by you</option>
-                    </select>
-                  </label>
-                )}
+                <label className={`${labelClass} col-span-2 lg:col-span-1`}>
+                  <span>Status</span>
+                  <select value={filters.status} onChange={(e) => setFilter("status", e.target.value)} className={inputClass}>
+                    <option value="all">All recruits</option>
+                    <option value="open">Open</option>
+                    <option value="narrowed">Top 5 / Top 3 / Battle</option>
+                    <option value="committed">Committed</option>
+                    <option value="signed">Signed</option>
+                    <option value="userTeams">Signed by user teams</option>
+                    {(data.userTeams ?? []).map((team) => (
+                      <option key={team} value={`team:${team}`}>Signed by {team}</option>
+                    ))}
+                  </select>
+                </label>
                 <MultiSelect label="Positions" options={positionOptions} selected={filters.positions} onChange={(vals) => setFilter("positions", vals)} />
                 <MultiSelect label="Stars" options={starOptions} selected={filters.stars} onChange={(vals) => setFilter("stars", vals)} />
                 <MultiSelect label="Archetype" options={archetypeOptions} selected={filters.archetypes} onChange={(vals) => setFilter("archetypes", vals)} searchable />
@@ -381,7 +427,7 @@ function SeasonRecruitsPage() {
                     <SortableTh label="St" field="stateRank" sort={sort} onSort={toggleSort} align="right" />
                     <SortableTh label="Pos" field="positionRank" sort={sort} onSort={toggleSort} align="right" />
                     <SortableTh label="Hometown" field="hometown" sort={sort} onSort={toggleSort} />
-                    {showSigning && <th className="px-3 py-2 text-left">Signing</th>}
+                    <th className="px-3 py-2 text-left">Status</th>
                   </tr>
                 </thead>
                 <tbody className="text-textPrimary dark:text-white">
@@ -399,7 +445,12 @@ function SeasonRecruitsPage() {
                       <td className="px-3 py-2 text-right tabular-nums text-textSecondary">{recruit.stateRank}</td>
                       <td className="px-3 py-2 text-right tabular-nums text-textSecondary">{recruit.positionRank}</td>
                       <td className="whitespace-nowrap px-3 py-2 text-textSecondary">{recruit.hometown}, {recruit.state}</td>
-                      {showSigning && <td className="px-3 py-2"><Signing recruit={recruit} teams={teams} onSign={sign} /></td>}
+                      <td className="px-3 py-2">
+                        <div className="flex items-center gap-2">
+                          <StatusBadge recruit={recruit} />
+                          {showSigning && <Signing recruit={recruit} teams={teams} onSign={sign} />}
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
