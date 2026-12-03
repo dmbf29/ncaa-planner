@@ -13,7 +13,6 @@ function SlotBody({ slot }) {
     return (
       <p className="font-semibold text-textPrimary dark:text-white">
         {slot.pick.isAway ? "@" : "vs"} {slot.pick.opponent.name}
-        {slot.pick.shared && <span className="ml-1 text-xs font-normal text-textSecondary">(set by opponent)</span>}
       </p>
     );
   }

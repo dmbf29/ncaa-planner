@@ -25,7 +25,7 @@ module Scheduling
     private
 
     def coached_college_seasons
-      @season.college_seasons.where.not(coach_id: nil).includes(:college, :coach, :schedule_options, schedule_picks: %i[opponent_college mirrored_from]).sort_by { |cs| cs.college.name }
+      @season.college_seasons.where.not(coach_id: nil).includes(:college, :coach, :schedule_options, schedule_picks: :opponent_college).sort_by { |cs| cs.college.name }
     end
 
     def team_json(college_season, weeks)
@@ -58,7 +58,7 @@ module Scheduling
       options = college_season.schedule_options.select { |option| option.week_id == week.id }
       pick = college_season.schedule_picks.find { |candidate| candidate.week_id == week.id }
       slot = { week_id: week.id, week_number: week.number, state: "open", option_count: options.size, ranked_count: options.count(&:ranked) }
-      slot[:pick] = { opponent: { id: pick.opponent_college.id, name: pick.opponent_college.name }, is_away: pick.is_away, shared: pick.mirrored? } if pick
+      slot[:pick] = { opponent: { id: pick.opponent_college.id, name: pick.opponent_college.name }, is_away: pick.is_away } if pick
       slot
     end
   end

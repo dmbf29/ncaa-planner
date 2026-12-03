@@ -1,6 +1,7 @@
 module Scheduling
   # What a coach sees on their share-link page: their own grid with the opponents they can pick for each open week (each
-  # tagged ok / warning / blocked by PickRules), whether they can confirm yet, and everyone else's schedules read-only.
+  # tagged ok / warning / blocked by PickRules; other coaches' teams are left out, since those games are locked in the
+  # game), whether they can confirm yet, and everyone else's schedules read-only.
   class CoachView
     def initialize(college_season)
       @cs = college_season
@@ -29,7 +30,9 @@ module Scheduling
     def options_by_week
       ratings = @season.college_seasons.index_by(&:college_id)
       weeks = @season.weeks.index_by(&:id)
-      @cs.schedule_options.includes(:opponent_college).group_by(&:week_id).to_h do |week_id, options|
+      coached = @season.college_seasons.where.not(coach_id: nil).pluck(:college_id)
+      @cs.schedule_options.includes(:opponent_college).reject { |option| coached.include?(option.opponent_college_id) }
+         .group_by(&:week_id).to_h do |week_id, options|
         week = weeks[week_id]
         [ week.number, options.map { |option| option_json(option, week, ratings[option.opponent_college_id]) }.sort_by { |o| order_key(o) } ]
       end

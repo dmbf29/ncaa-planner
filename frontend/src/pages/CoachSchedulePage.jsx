@@ -58,36 +58,29 @@ function WeekPanel({ slot, options, onPick, onRemove, busy }) {
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-border/30 p-3 text-sm dark:bg-white/10">
             <p className="font-semibold text-textPrimary dark:text-white">
               {pick.isAway ? "@" : "vs"} {pick.opponent.name}
-              {pick.shared && <span className="ml-2 text-xs font-normal text-textSecondary">Set by the other coach &mdash; only they can change it.</span>}
             </p>
-            {!pick.shared && (
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => onPick({ college: pick.opponent }, !pick.isAway)}
-                  className="rounded-md border border-border px-3 py-1.5 dark:border-darkborder dark:text-white"
-                >
-                  Switch to {pick.isAway ? "home" : "away"}
-                </button>
-                <button type="button" disabled={busy} onClick={onRemove} className="rounded-md border border-danger px-3 py-1.5 text-danger">
-                  Remove
-                </button>
-              </div>
-            )}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onPick({ college: pick.opponent }, !pick.isAway)}
+                className="rounded-md border border-border px-3 py-1.5 dark:border-darkborder dark:text-white"
+              >
+                Switch to {pick.isAway ? "home" : "away"}
+              </button>
+              <button type="button" disabled={busy} onClick={onRemove} className="rounded-md border border-danger px-3 py-1.5 text-danger">
+                Remove
+              </button>
+            </div>
           </div>
         )}
-        {!pick?.shared && (
-          <>
-            <p className="text-xs text-textSecondary">Choose an opponent. Teams already on another coach&rsquo;s schedule are flagged, and can only go after that coach&rsquo;s week.</p>
-            <div className="max-h-[28rem] space-y-2 overflow-y-auto">
-              {options.length === 0 && <p className="text-sm text-textSecondary">No opponents have been loaded for this week yet.</p>}
-              {options.map((option) => (
-                <OptionRow key={option.college.id} option={option} onPick={onPick} busy={busy} />
-              ))}
-            </div>
-          </>
-        )}
+        <p className="text-xs text-textSecondary">Choose an opponent. Teams already on another coach&rsquo;s schedule are flagged, and can only go after that coach&rsquo;s week.</p>
+        <div className="max-h-[28rem] space-y-2 overflow-y-auto">
+          {options.length === 0 && <p className="text-sm text-textSecondary">No opponents have been loaded for this week yet.</p>}
+          {options.map((option) => (
+            <OptionRow key={option.college.id} option={option} onPick={onPick} busy={busy} />
+          ))}
+        </div>
       </div>
     </Card>
   );
@@ -135,7 +128,8 @@ function CoachSchedulePage() {
         <div className="space-y-2 p-4 text-sm">
           <p className={roadOk ? "text-success" : "text-textPrimary dark:text-white"}>
             Non-conference road games: <strong>{data.roadGames}</strong> of at least <strong>{data.roadGamesRequired}</strong>
-            {data.roadGamesRequired > 1 && " (reigning national champions need 2)"}
+            {data.roadGamesRequired > 1 && " (reigning national champions need 2)"}. Locked road games against non-conference teams, other
+            coaches included, count.
           </p>
           {data.byeWeekNumbers.length > 0 && <p className="text-textSecondary">Bye weeks: {data.byeWeekNumbers.join(", ")}</p>}
           {data.confirmed ? (

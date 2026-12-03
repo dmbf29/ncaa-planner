@@ -9,6 +9,7 @@ module Scheduling
   #   bye     - padlock + OPEN
   #   option  - opponent but no padlock: the game's suggestion for the week, which stays open for the coach
   #   open    - OPEN, no padlock
+  # A game against another coached team is always locked, padlock or not: those are set in the game, not chosen here.
   # Home/away is the AT/VS cell when Vision could read it, otherwise "not the team's own stadium" (the stadium most
   # weeks share). Anything unmatched is left for the review screen rather than guessed.
   class TeamReader
@@ -34,6 +35,7 @@ module Scheduling
       by_week = merge_rows(frames)
       home_stadium = by_week.values.filter_map { |row| row["stadium"].presence }.tally.max_by(&:last)&.first
       week_ids = season.weeks.where(number: Rules::WEEK_NUMBERS).pluck(:number, :id).to_h
+      @coached_college_ids = season.college_seasons.where.not(coach_id: nil).pluck(:college_id)
 
       rows = Rules::WEEK_NUMBERS.map { |number| build_row(number, week_ids[number], by_week[number], home_stadium) }
       warnings = rows.filter_map { |row| row.delete(:issue) }
@@ -77,7 +79,7 @@ module Scheduling
 
       opponent = resolve_college(reading["opponent"])
       row = base.merge(
-        state: reading["locked"] ? "locked" : "option", opponent_college_id: opponent&.id, opponent_raw_name: reading["opponent"],
+        state: reading["locked"] || @coached_college_ids.include?(opponent&.id) ? "locked" : "option", opponent_college_id: opponent&.id, opponent_raw_name: reading["opponent"],
         is_away: away?(reading, home_stadium)
       )
       row[:issue] = "Week #{number}: couldn't match “#{reading['opponent']}” to a team." if opponent.nil?

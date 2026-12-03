@@ -9,7 +9,7 @@ module Scheduling
     end
 
     def call(rows)
-      rows = Array(rows).map { |row| row.to_h.deep_symbolize_keys }
+      rows = Array(rows).map { |row| lock_coached_game(row.to_h.deep_symbolize_keys) }
       locked = rows.select { |row| %w[locked bye].include?(row[:state]) }
 
       warnings = TeamSchedule::CommitService.new(@college_season).call({}, locked.map { |row| commit_row(row) })
@@ -18,6 +18,12 @@ module Scheduling
     end
 
     private
+
+    # Games between coached teams are set in the game, so they're locked even if the review left them as an option.
+    def lock_coached_game(row)
+      @coached_college_ids ||= @season.college_seasons.where.not(coach_id: nil).pluck(:college_id)
+      row[:state] == "option" && @coached_college_ids.include?(row[:opponent_college_id]) ? row.merge(state: "locked") : row
+    end
 
     def commit_row(row)
       { week_id: row[:week_id], is_bye: row[:state] == "bye", opponent_college_id: row[:opponent_college_id], is_away: row[:is_away], week_label: row[:week_number].to_s }

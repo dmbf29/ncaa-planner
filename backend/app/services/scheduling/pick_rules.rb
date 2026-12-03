@@ -5,8 +5,10 @@ module Scheduling
   # * a team can't be on one schedule twice, or play two games in a week;
   # * a team another coach already has can only be added in a LATER week than that coach's earliest one, with a
   #   warning naming them (so the coach who chose first gets the team first);
-  # * picking another coach's team makes one shared game, shown on both schedules (see SchedulePick);
-  # * to confirm: every open week filled, and at least 1 non-conference road game (2 for the reigning champion).
+  # * another coach's team can't be picked: games between coached teams are set in the game itself and come in as
+  #   locked games with the schedule screenshots (Scheduling::TeamReader);
+  # * to confirm: every open week filled, and at least 1 non-conference road game (2 for the reigning champion),
+  #   counting locked non-conference road games (those against other coaches included) as well as picks.
   class PickRules
     Error = Class.new(StandardError)
 
@@ -30,8 +32,8 @@ module Scheduling
       plays = plays_in_week(opponent_id, week.id)
       return blocked("Already plays #{plays} in Week #{week.number}.") if plays
 
-      shared = blocked_by_coached_team(week, opponent_id)
-      return shared if shared
+      other = coached_by_college[opponent_id]
+      return blocked("#{other.coach.name}'s team — games between coaches are set in the game.") if other
 
       bookings = bookings_of(opponent_id)
       return { status: :ok, reasons: [] } if bookings.empty?
@@ -46,10 +48,9 @@ module Scheduling
 
     def set_pick!(week, opponent_id, is_away)
       existing = pick_for(week)
-      raise Error, "That game was set by #{mirror_owner(existing)} — only they can change it." if existing&.mirrored?
-
       if existing && existing.opponent_college_id == opponent_id
-        update_away!(existing, is_away)
+        existing.update!(is_away: is_away)
+        @cs.update!(schedule_confirmed_at: nil)
         return existing
       end
 
@@ -59,8 +60,6 @@ module Scheduling
       ActiveRecord::Base.transaction do
         remove_pick!(week) if existing
         pick = @cs.schedule_picks.create!(week: week, opponent_college_id: opponent_id, is_away: is_away)
-        create_mirror!(pick) if (other = coached_by_college[opponent_id])
-        other&.update!(schedule_confirmed_at: nil)
         @cs.update!(schedule_confirmed_at: nil)
         pick
       end
@@ -69,10 +68,8 @@ module Scheduling
     def remove_pick!(week)
       pick = pick_for(week)
       return unless pick
-      raise Error, "That game was set by #{mirror_owner(pick)} — only they can change it." if pick.mirrored?
 
       ActiveRecord::Base.transaction do
-        coached_by_college[pick.opponent_college_id]&.update!(schedule_confirmed_at: nil)
         pick.destroy!
         @cs.update!(schedule_confirmed_at: nil)
       end
@@ -166,20 +163,7 @@ module Scheduling
       @college_names[game.home_college_id == opponent_id ? game.away_college_id : game.home_college_id]
     end
 
-    # When the opponent is another coach's team, that team must have the week free for the shared game.
-    def blocked_by_coached_team(week, opponent_id)
-      other = coached_by_college[opponent_id]
-      return nil unless other
-
-      if other.schedule_locked_week_ids.include?(week.id)
-        return blocked("#{other.coach.name} has a fixed game in Week #{week.number}.")
-      end
-
-      taken = @picks.find { |pick| pick.college_season_id == other.id && pick.week_id == week.id }
-      blocked("#{other.coach.name} already has #{@college_names[taken.opponent_college_id]} in Week #{week.number}.") if taken
-    end
-
-    # Other coaches' games and picks against this team (not counting the shared game with this coach).
+    # Other coaches' games and picks against this team.
     def bookings_of(opponent_id)
       from_games = @games.filter_map do |game|
         next unless involves?(game, opponent_id)
@@ -195,21 +179,6 @@ module Scheduling
         { week_number: weeks_by_id[pick.week_id].number, coach: other.coach.name, college_season_id: other.id } if other
       end
       (from_games + from_picks).uniq { |booking| [ booking[:week_number], booking[:college_season_id] ] }
-    end
-
-    def create_mirror!(pick)
-      other = coached_by_college[pick.opponent_college_id]
-      other.schedule_picks.create!(week_id: pick.week_id, opponent_college_id: @cs.college_id, is_away: !pick.is_away, mirrored_from: pick)
-    end
-
-    def update_away!(pick, is_away)
-      pick.update!(is_away: is_away)
-      pick.mirror&.update!(is_away: !is_away)
-      @cs.update!(schedule_confirmed_at: nil)
-    end
-
-    def mirror_owner(pick)
-      @coached_by_id[SchedulePick.find(pick.mirrored_from_id).college_season_id]&.coach&.name || "the other coach"
     end
 
     def non_conference?(opponent_id)
