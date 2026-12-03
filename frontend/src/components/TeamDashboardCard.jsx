@@ -582,7 +582,7 @@ function TeamDashboardCard({ team, dynastyId, seasonId, postSeasonWeekIds }) {
             Signing Class &rarr;
           </Link>
           <Link
-            to={`/dynasty/${dynastyId}/player-stats?collegeId=${team.college.id}`}
+            to={`/dynasty/${dynastyId}/seasons/${seasonId}/college_seasons/${team.id}/roster?view=stats`}
             className="px-4 py-2.5 text-center text-xs font-semibold uppercase tracking-wide text-burnt hover:bg-burnt/5"
           >
             Player Stats &rarr;

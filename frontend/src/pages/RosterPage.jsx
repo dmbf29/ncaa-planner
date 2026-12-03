@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import PageHeader from "../components/PageHeader";
 import Card from "../components/Card";
 import { keysToSnake } from "../lib/case";
 import OverallBadge from "../components/OverallBadge";
 import ExportTeamBuilderForm from "../components/ExportTeamBuilderForm";
+import { CATEGORY_LABELS, StatCategoryTable } from "../components/PlayerStatTables";
 import {
   fetchRoster,
   createInjury,
@@ -15,6 +16,7 @@ import {
   analyzeRosterVideo,
   commitRosterImport,
   searchPreviousStudents,
+  fetchPlayerStats,
 } from "../lib/apiClient";
 
 const nameInputClass =
@@ -35,7 +37,7 @@ const STATUS_LABELS = {
   ambiguous: "Needs Review",
 };
 
-// Rating columns shown after OVR, matching the All Players search page.
+// Athletic rating columns every position group shows after OVR and Dev.
 const STAT_COLUMNS = [
   { field: "speed", label: "Spd" },
   { field: "acceleration", label: "Acc" },
@@ -44,6 +46,153 @@ const STAT_COLUMNS = [
   { field: "strength", label: "Str" },
   { field: "awareness", label: "Awr" },
 ];
+
+// Every Dynasty Rewired rating, by its in-game abbreviation. The six athletic
+// ones are also player columns (what STAT_COLUMNS reads); the rest come from
+// player.ratings and are missing for players added any other way.
+const RATINGS = {
+  speed: { abbr: "SPD", name: "Speed" },
+  acceleration: { abbr: "ACC", name: "Acceleration" },
+  agility: { abbr: "AGI", name: "Agility" },
+  changeOfDirection: { abbr: "COD", name: "Change of Direction" },
+  strength: { abbr: "STR", name: "Strength" },
+  awareness: { abbr: "AWR", name: "Awareness" },
+  jumping: { abbr: "JMP", name: "Jumping" },
+  stamina: { abbr: "STA", name: "Stamina" },
+  injury: { abbr: "INJ", name: "Injury" },
+  toughness: { abbr: "TGH", name: "Toughness" },
+  carrying: { abbr: "CAR", name: "Carrying" },
+  ballCarrierVision: { abbr: "BCV", name: "Ball Carrier Vision" },
+  breakTackle: { abbr: "BTK", name: "Break Tackle" },
+  trucking: { abbr: "TRK", name: "Trucking" },
+  stiffArm: { abbr: "SFA", name: "Stiff Arm" },
+  jukeMove: { abbr: "JKM", name: "Juke Move" },
+  spinMove: { abbr: "SPM", name: "Spin Move" },
+  catching: { abbr: "CTH", name: "Catching" },
+  catchInTraffic: { abbr: "CIT", name: "Catch in Traffic" },
+  spectacularCatch: { abbr: "SPC", name: "Spectacular Catch" },
+  release: { abbr: "RLS", name: "Release" },
+  shortRouteRunning: { abbr: "SRR", name: "Short Route Running" },
+  mediumRouteRunning: { abbr: "MRR", name: "Medium Route Running" },
+  deepRouteRunning: { abbr: "DRR", name: "Deep Route Running" },
+  kickReturn: { abbr: "RET", name: "Kick Return" },
+  throwPower: { abbr: "THP", name: "Throw Power" },
+  shortAccuracy: { abbr: "SAC", name: "Short Accuracy" },
+  mediumAccuracy: { abbr: "MAC", name: "Medium Accuracy" },
+  deepAccuracy: { abbr: "DAC", name: "Deep Accuracy" },
+  throwOnTheRun: { abbr: "TOR", name: "Throw on the Run" },
+  throwUnderPressure: { abbr: "TUP", name: "Throw Under Pressure" },
+  playAction: { abbr: "PAC", name: "Play Action" },
+  breakSack: { abbr: "BSK", name: "Break Sack" },
+  passBlock: { abbr: "PBK", name: "Pass Block" },
+  passBlockPower: { abbr: "PBP", name: "Pass Block Power" },
+  passBlockFinesse: { abbr: "PBF", name: "Pass Block Finesse" },
+  runBlock: { abbr: "RBK", name: "Run Block" },
+  runBlockPower: { abbr: "RBP", name: "Run Block Power" },
+  runBlockFinesse: { abbr: "RBF", name: "Run Block Finesse" },
+  leadBlock: { abbr: "LBK", name: "Lead Block" },
+  impactBlocking: { abbr: "IBL", name: "Impact Blocking" },
+  tackle: { abbr: "TAK", name: "Tackle" },
+  hitPower: { abbr: "POW", name: "Hit Power" },
+  pursuit: { abbr: "PUR", name: "Pursuit" },
+  playRecognition: { abbr: "PRC", name: "Play Recognition" },
+  blockShedding: { abbr: "BSH", name: "Block Shedding" },
+  powerMoves: { abbr: "PMV", name: "Power Moves" },
+  finesseMoves: { abbr: "FMV", name: "Finesse Moves" },
+  manCoverage: { abbr: "MCV", name: "Man Coverage" },
+  zoneCoverage: { abbr: "ZCV", name: "Zone Coverage" },
+  press: { abbr: "PRS", name: "Press" },
+  kickPower: { abbr: "KPW", name: "Kick Power" },
+  kickAccuracy: { abbr: "KAC", name: "Kick Accuracy" },
+};
+
+// The expanded player row lists every rating in these groups.
+const RATING_SECTIONS = [
+  ["Physical", ["speed", "acceleration", "agility", "changeOfDirection", "strength", "awareness", "jumping", "stamina", "injury", "toughness"]],
+  ["Ball Carrier", ["carrying", "ballCarrierVision", "breakTackle", "trucking", "stiffArm", "jukeMove", "spinMove", "kickReturn"]],
+  ["Receiving", ["catching", "catchInTraffic", "spectacularCatch", "release", "shortRouteRunning", "mediumRouteRunning", "deepRouteRunning"]],
+  ["Passing", ["throwPower", "shortAccuracy", "mediumAccuracy", "deepAccuracy", "throwOnTheRun", "throwUnderPressure", "playAction", "breakSack"]],
+  ["Blocking", ["passBlock", "passBlockPower", "passBlockFinesse", "runBlock", "runBlockPower", "runBlockFinesse", "leadBlock", "impactBlocking"]],
+  ["Defense", ["tackle", "hitPower", "pursuit", "playRecognition", "blockShedding", "powerMoves", "finesseMoves", "manCoverage", "zoneCoverage", "press"]],
+  ["Kicking", ["kickPower", "kickAccuracy"]],
+];
+
+// The position's key ratings, shown as columns after the athletic six.
+const POSITION_RATING_COLUMNS = {
+  Quarterbacks: ["throwPower", "shortAccuracy", "mediumAccuracy", "deepAccuracy", "throwOnTheRun", "throwUnderPressure", "playAction"],
+  "Running Backs": ["carrying", "ballCarrierVision", "breakTackle", "trucking", "jukeMove", "catching"],
+  "Wide Receivers": ["catching", "catchInTraffic", "spectacularCatch", "release", "shortRouteRunning", "mediumRouteRunning", "deepRouteRunning"],
+  "Tight Ends": ["catching", "catchInTraffic", "shortRouteRunning", "runBlock", "passBlock", "leadBlock"],
+  "Offensive Line": ["passBlock", "passBlockPower", "passBlockFinesse", "runBlock", "runBlockPower", "runBlockFinesse"],
+  "Defensive Line": ["tackle", "powerMoves", "finesseMoves", "blockShedding", "pursuit", "playRecognition"],
+  Linebackers: ["tackle", "hitPower", "pursuit", "playRecognition", "blockShedding", "zoneCoverage", "manCoverage"],
+  Secondary: ["manCoverage", "zoneCoverage", "press", "playRecognition", "pursuit", "tackle", "catching"],
+  "Kickers/Punters": ["kickPower", "kickAccuracy"],
+};
+
+const ATHLETIC_FIELDS = new Set(STAT_COLUMNS.map((col) => col.field));
+
+const ratingValue = (player, key) =>
+  ATHLETIC_FIELDS.has(key) ? player[key] ?? player.ratings?.[key] : player.ratings?.[key];
+
+const ratingTone = (value) => {
+  if (value == null) return "text-textSecondary/50";
+  if (value >= 90) return "font-semibold text-success";
+  if (value >= 80) return "text-textPrimary dark:text-white";
+  return "text-textSecondary";
+};
+
+const formatHeight = (inches) => (inches ? `${Math.floor(inches / 12)}'${inches % 12}"` : null);
+
+function PlayerRatingsDetail({ player }) {
+  const facts = [
+    player.archetype,
+    formatHeight(player.heightInches),
+    player.weightLbs && `${player.weightLbs} lbs`,
+  ].filter(Boolean);
+  const hasRatings = player.ratings && Object.keys(player.ratings).length > 0;
+
+  return (
+    <div className="space-y-3 bg-border/20 px-4 py-3 dark:bg-white/5">
+      {facts.length > 0 && (
+        <p className="text-xs font-semibold uppercase tracking-wide text-textSecondary">{facts.join(" · ")}</p>
+      )}
+      {!hasRatings && (
+        <p className="text-xs text-textSecondary">
+          No full ratings for this player yet (they come from the Dynasty Rewired roster import).
+        </p>
+      )}
+      {hasRatings && (
+        <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+          {RATING_SECTIONS.map(([label, keys]) => (
+            <div key={label}>
+              <div className="mb-1 font-varsity text-xs uppercase tracking-[0.08em] text-charcoal dark:text-white">
+                {label}
+              </div>
+              <dl className="grid grid-cols-2 gap-x-3 text-xs">
+                {keys.map((key) => (
+                  <div key={key} className="flex justify-between border-b border-border/50 py-0.5 dark:border-darkborder/50">
+                    <dt className="text-textSecondary">{RATINGS[key].name}</dt>
+                    <dd className={`tabular-nums ${ratingTone(ratingValue(player, key))}`}>
+                      {ratingValue(player, key) ?? "—"}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const viewTabClass = (active) =>
+  `flex-1 rounded-md px-3 py-2 text-sm font-semibold uppercase tracking-wide transition ${
+    active
+      ? "bg-burnt text-white"
+      : "border border-border text-charcoal hover:bg-border/30 dark:border-darkborder dark:text-white dark:hover:bg-white/10"
+  }`;
 
 function ClassBreakdownChart({ classBreakdown }) {
   if (!classBreakdown) return null;
@@ -171,7 +320,12 @@ function PlayerOverallCell({ player }) {
 }
 
 function PositionGroupTable({ group, authed, onReportInjury }) {
+  const [expandedId, setExpandedId] = useState(null);
+
   if (group.players.length === 0) return null;
+
+  const positionColumns = POSITION_RATING_COLUMNS[group.positionGroup] || [];
+  const columnCount = 4 + STAT_COLUMNS.length + positionColumns.length + (authed ? 1 : 0);
 
   return (
     <Card className="-mx-4 overflow-hidden rounded-none border-x-0 sm:mx-0 sm:rounded-xl sm:border-x">
@@ -186,58 +340,107 @@ function PositionGroupTable({ group, authed, onReportInjury }) {
         <table className="w-full text-xs md:text-sm">
           <thead>
             <tr className="border-b border-border text-xs uppercase tracking-wide text-textSecondary dark:border-darkborder">
+              <th className="w-6 py-2 pl-2"></th>
               <th className="px-3 py-2 text-left font-semibold">Player</th>
               <th className="px-3 py-2 text-center font-semibold">OVR</th>
+              <th className="px-3 py-2 text-left font-semibold">Dev</th>
               {STAT_COLUMNS.map((col) => (
-                <th key={col.field} className="px-3 py-2 text-right font-semibold">
-                  {col.label}
+                <th key={col.field} className="px-2 py-2 text-right font-semibold" title={RATINGS[col.field].name}>
+                  {RATINGS[col.field].abbr}
                 </th>
               ))}
-              <th className="px-3 py-2 text-left font-semibold">Dev</th>
+              {positionColumns.map((key, index) => (
+                <th
+                  key={key}
+                  title={RATINGS[key].name}
+                  className={`px-2 py-2 text-right font-semibold text-burnt ${
+                    index === 0 ? "border-l border-border dark:border-darkborder" : ""
+                  }`}
+                >
+                  {RATINGS[key].abbr}
+                </th>
+              ))}
               {authed && <th className="px-3 py-2 text-center font-semibold">Injury</th>}
             </tr>
           </thead>
           <tbody>
             {group.players.map((player) => {
               const currentInjury = latestInjury(player.injuries);
+              const expanded = expandedId === player.id;
               return (
-                <tr key={player.id} className="border-b border-border/60 last:border-0 dark:border-darkborder/60">
-                  <td className="px-3 py-2">
-                    {authed ? (
-                      <PlayerNameCell player={player} />
-                    ) : (
-                      <div className="font-semibold text-textPrimary dark:text-white">{player.name}</div>
-                    )}
-                    <div className="text-xs font-normal text-textSecondary">
-                      {player.position} &middot; {player.classYear}
-                    </div>
-                  </td>
-                  <td className="px-3 py-2 text-center">
-                    {authed ? <PlayerOverallCell player={player} /> : <OverallBadge value={player.overall} />}
-                  </td>
-                  {STAT_COLUMNS.map((col) => (
-                    <td key={col.field} className="px-3 py-2 text-right tabular-nums text-textSecondary">
-                      {player[col.field] ?? "—"}
-                    </td>
-                  ))}
-                  <td className="px-3 py-2 text-textSecondary">{player.devTrait ?? "—"}</td>
-                  {authed && (
-                    <td className="px-3 py-2 text-center">
+                <Fragment key={player.id}>
+                  <tr
+                    className={`border-b border-border/60 dark:border-darkborder/60 ${
+                      expanded ? "bg-border/20 dark:bg-white/5" : "last:border-0"
+                    }`}
+                  >
+                    <td className="py-2 pl-2">
                       <button
                         type="button"
-                        onClick={() => onReportInjury(player, currentInjury)}
-                        title={currentInjury ? injuryTooltip(currentInjury) : "Report Injury"}
-                        className={
-                          currentInjury
-                            ? "text-danger transition hover:text-danger/70"
-                            : "text-textSecondary/40 transition hover:text-textSecondary"
-                        }
+                        onClick={() => setExpandedId(expanded ? null : player.id)}
+                        title={expanded ? "Hide all ratings" : "Show all ratings"}
+                        className="text-textSecondary/60 transition hover:text-textPrimary dark:hover:text-white"
                       >
-                        <i className="fa-solid fa-user-injured"></i>
+                        <i className={`fa-solid ${expanded ? "fa-chevron-down" : "fa-chevron-right"} text-[10px]`}></i>
                       </button>
                     </td>
+                    <td className="px-3 py-2">
+                      {authed ? (
+                        <PlayerNameCell player={player} />
+                      ) : (
+                        <div className="font-semibold text-textPrimary dark:text-white">{player.name}</div>
+                      )}
+                      <div className="text-xs font-normal text-textSecondary">
+                        {player.position} &middot; {player.classYear}
+                      </div>
+                    </td>
+                    <td className="px-3 py-2 text-center">
+                      {authed ? <PlayerOverallCell player={player} /> : <OverallBadge value={player.overall} />}
+                    </td>
+                    <td className="px-3 py-2 text-textSecondary">{player.devTrait ?? "—"}</td>
+                    {STAT_COLUMNS.map((col) => (
+                      <td
+                        key={col.field}
+                        className={`px-2 py-2 text-right tabular-nums ${ratingTone(ratingValue(player, col.field))}`}
+                      >
+                        {ratingValue(player, col.field) ?? "—"}
+                      </td>
+                    ))}
+                    {positionColumns.map((key, index) => (
+                      <td
+                        key={key}
+                        className={`px-2 py-2 text-right tabular-nums ${ratingTone(ratingValue(player, key))} ${
+                          index === 0 ? "border-l border-border dark:border-darkborder" : ""
+                        }`}
+                      >
+                        {ratingValue(player, key) ?? "—"}
+                      </td>
+                    ))}
+                    {authed && (
+                      <td className="px-3 py-2 text-center">
+                        <button
+                          type="button"
+                          onClick={() => onReportInjury(player, currentInjury)}
+                          title={currentInjury ? injuryTooltip(currentInjury) : "Report Injury"}
+                          className={
+                            currentInjury
+                              ? "text-danger transition hover:text-danger/70"
+                              : "text-textSecondary/40 transition hover:text-textSecondary"
+                          }
+                        >
+                          <i className="fa-solid fa-user-injured"></i>
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                  {expanded && (
+                    <tr className="border-b border-border/60 last:border-0 dark:border-darkborder/60">
+                      <td colSpan={columnCount} className="p-0">
+                        <PlayerRatingsDetail player={player} />
+                      </td>
+                    </tr>
                   )}
-                </tr>
+                </Fragment>
               );
             })}
           </tbody>
@@ -856,6 +1059,77 @@ function ImportRosterForm({ dynastyId, seasonId, collegeSeasonId, onClose, onImp
   );
 }
 
+// The team's full box-score lines for this season (or across every season,
+// "Club History"), from the same endpoint as the Player Stats page.
+function RosterStatsView({ dynastyId, collegeId, year }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [mode, setMode] = useState("season");
+
+  useEffect(() => {
+    setData(null);
+    setError(null);
+    fetchPlayerStats(dynastyId, { type: "college", collegeId })
+      .then(setData)
+      .catch((err) => setError(err.message));
+  }, [dynastyId, collegeId]);
+
+  if (error) return <p className="text-sm text-danger">{error}</p>;
+  if (!data) return <p className="text-sm text-textSecondary">Loading player stats...</p>;
+
+  const categories =
+    mode === "season" ? data.seasons.find((s) => s.year === year)?.categories : data.clubHistory.categories;
+  const empty = !categories || Object.values(categories).every((rows) => rows.length === 0);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex gap-1 text-xs font-semibold uppercase tracking-wide">
+          {[
+            ["season", `${year} Season`],
+            ["history", "School History"],
+          ].map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setMode(value)}
+              className={`rounded-md px-3 py-1.5 transition ${
+                mode === value
+                  ? "bg-charcoal text-white dark:bg-white dark:text-charcoal"
+                  : "text-textSecondary hover:text-textPrimary dark:hover:text-white"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <Link
+          to={`/dynasty/${dynastyId}/player-stats?collegeId=${collegeId}`}
+          className="text-xs font-semibold uppercase tracking-wide text-burnt hover:underline"
+        >
+          League &amp; conference stats &rarr;
+        </Link>
+      </div>
+
+      {empty && (
+        <p className="text-sm text-textSecondary">
+          {mode === "season" ? "No player stats recorded for this season." : "No player stats recorded yet."}
+        </p>
+      )}
+
+      {!empty &&
+        Object.keys(CATEGORY_LABELS).map((category) => (
+          <StatCategoryTable
+            key={category}
+            category={category}
+            players={categories[category]}
+            showSeasons={mode === "history"}
+          />
+        ))}
+    </div>
+  );
+}
+
 function RosterPage() {
   const { dynastyId, seasonId, collegeSeasonId } = useParams();
   const [data, setData] = useState(null);
@@ -865,6 +1139,9 @@ function RosterPage() {
   const [showImport, setShowImport] = useState(false);
   const [showExport, setShowExport] = useState(false);
   const authed = Boolean(localStorage.getItem("jwt"));
+  const [searchParams, setSearchParams] = useSearchParams();
+  const view = searchParams.get("view") === "stats" ? "stats" : "ratings";
+  const setView = (next) => setSearchParams(next === "stats" ? { view: "stats" } : {}, { replace: true });
 
   const reload = useCallback(() => {
     setLoading(true);
@@ -880,7 +1157,7 @@ function RosterPage() {
   }, [reload]);
 
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="mx-auto max-w-5xl">
       <PageHeader
         eyebrow={data ? `${data.collegeSeason.season.year} Season` : undefined}
         title={data ? `${data.collegeSeason.college.name} Roster` : "Roster"}
@@ -960,6 +1237,25 @@ function RosterPage() {
       )}
 
       {data && (
+        <div className="mb-4 flex gap-2">
+          <button type="button" className={viewTabClass(view === "ratings")} onClick={() => setView("ratings")}>
+            Ratings
+          </button>
+          <button type="button" className={viewTabClass(view === "stats")} onClick={() => setView("stats")}>
+            Stats
+          </button>
+        </div>
+      )}
+
+      {data && view === "stats" && (
+        <RosterStatsView
+          dynastyId={dynastyId}
+          collegeId={data.collegeSeason.college.id}
+          year={data.collegeSeason.season.year}
+        />
+      )}
+
+      {data && view === "ratings" && (
         <div className="space-y-4">
           <ClassBreakdownChart classBreakdown={data.classBreakdown} />
           {data.positionGroups.map((group) => (
