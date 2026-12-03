@@ -160,18 +160,18 @@ function PlayerRow({
           )}
         </div>
         <div className="mt-0.5 flex min-w-0 items-center gap-2 text-[11px] leading-none text-textSecondary dark:text-white/60">
+          {traitMeta && (
+            <span className={clsx("inline-flex items-center gap-1", traitMeta.color)} title={`${traitMeta.label} dev`}>
+              <i className={clsx("fa-solid", traitMeta.icon, "text-[9px]")} aria-hidden="true" />
+              <span className="hidden sm:inline">{traitMeta.label}</span>
+            </span>
+          )}
           {(height || weight) && (
             <span className="hidden whitespace-nowrap sm:inline" title="Height / weight">
               {[height && formatHeight(height), weight && `${weight}`].filter(Boolean).join(" · ")}
             </span>
           )}
           {archetype && <span className="font-semibold">{archetype}</span>}
-          {traitMeta && trait !== "normal" && (
-            <span className={clsx("inline-flex items-center gap-1", traitMeta.color)} title={`${traitMeta.label} dev`}>
-              <i className={clsx("fa-solid", traitMeta.icon, "text-[9px]")} aria-hidden="true" />
-              <span className="hidden sm:inline">{traitMeta.label}</span>
-            </span>
-          )}
           <Stars count={star} status={recruitStatus} />
           {nil != null && Number(nil) > 0 && (
             <span className="inline-flex items-center gap-0.5" title="NIL">
