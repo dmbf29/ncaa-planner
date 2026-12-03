@@ -33,6 +33,10 @@ class TeamDynastySync
 
   FIELDS = %w[class_year overall dev_trait archetype nil_amount height_inches weight_lbs].freeze
 
+  # Dynasty Rewired's devTraitId, as EA numbers it.
+  DEV_TRAITS = %w[normal impact star elite].freeze
+  DEV_TRAIT_CACHE_TTL = 20.minutes
+
   # Adds a just-saved signed recruit to every team following that school with auto-import on. Safe to call
   # repeatedly: a recruit the team already has is skipped.
   def self.import_signed_recruit(recruit)
@@ -158,7 +162,7 @@ class TeamDynastySync
     {
       "class_year" => ss.class_year.presence,
       "overall" => ss.overall,
-      "dev_trait" => ss.dev_trait.presence,
+      "dev_trait" => dev_trait_for(ss) || ss.dev_trait.presence,
       "archetype" => ss.archetype.presence,
       "nil_amount" => ss.nil_amount,
       "height_inches" => ss.height_inches,
@@ -216,6 +220,46 @@ class TeamDynastySync
     parts << "##{recruit.national_rank} national" if recruit.national_rank
     parts << recruit.college_season.season.year.to_s
     parts.join(" · ")
+  end
+
+  # --- dev traits ---
+  #
+  # Dev traits come straight from Dynasty Rewired's roster for the linked school only, and are saved on planner
+  # players, never on StudentSeason: the dynasty pages read StudentSeason, and every school's dev traits there would
+  # make scouting other teams too easy. (In the game you only ever know your own players'.) The league has to have
+  # "Show dev traits" on in Dynasty Rewired's league settings, or the API leaves devTraitId out.
+
+  def dev_trait_for(ss)
+    traits = dev_traits
+    traits[:by_id][ss.dynasty_rewired_player_id.to_s] || traits[:by_name][DynastyRewired::Rosters.normalize(ss.student.name)]
+  end
+
+  def dev_traits
+    @dev_traits ||= fetch_dev_traits
+  end
+
+  def fetch_dev_traits
+    college_season = roster_college_season or return { by_id: {}, by_name: {} }
+    players = Rails.cache.fetch("team_dynasty_sync/dev_traits/#{college_season.id}", expires_in: DEV_TRAIT_CACHE_TTL) do
+      roster_players(college_season).filter_map do |player|
+        trait = DEV_TRAITS[player["devTraitId"]] if player["devTraitId"].is_a?(Integer)
+        [ player["playerId"].to_s, DynastyRewired::Rosters.normalize(player["name"]), trait ] if trait
+      end
+    end
+    by_name = players.group_by { |_, name, _| name }.select { |_, rows| rows.one? }.transform_values { |rows| rows.first.last }
+    { by_id: players.to_h { |id, _, trait| [ id, trait ] }, by_name: by_name }
+  rescue StandardError => e
+    # No token, API down, school not captured: dev traits just aren't updated this time.
+    Rails.logger.warn("TeamDynastySync: couldn't read dev traits for team #{@team.id}: #{e.class}: #{e.message}")
+    { by_id: {}, by_name: {} }
+  end
+
+  def roster_players(college_season)
+    season = college_season.season
+    school = DynastyRewired::Rosters.new(season).schools.find { |row| row[:college_season].id == college_season.id }
+    return [] unless school
+
+    DynastyRewired::Client.new.roster(season.year, school[:team_id])["players"]
   end
 
   # --- matching ---
