@@ -27,7 +27,31 @@ namespace :db do
     puts "-----> pushing local DB to production..."
     # pg_dump 17+ emits `SET transaction_timeout`; strip it defensively in case of a version mismatch
     # the other direction (see db:pull) — harmless no-op when it's not present.
-    run %(bash -c 'set -o pipefail; pg_dump --no-owner --no-privileges --no-comments --clean --if-exists "#{source}" | sed -e "/^SET transaction_timeout/d" | psql --quiet --set ON_ERROR_STOP=1 "#{target}"')
+    #
+    # `--clean` only drops objects that exist *locally*, so a foreign key production still has but local
+    # has since removed (e.g. a migration dropped a reference) blocks dropping the table/pkey it points
+    # at. The prelude drops every foreign key in production's public schema first; the dump recreates
+    # the ones local has. `--single-transaction` makes the whole thing all-or-nothing, so a failure
+    # leaves production exactly as it was instead of half-cleaned.
+    prelude = "#{backup_dir}/push_prelude_#{timestamp}.sql"
+    File.write(prelude, <<~SQL)
+      DO $$
+      DECLARE r record;
+      BEGIN
+        FOR r IN
+          SELECT c.conrelid::regclass AS tbl, c.conname
+          FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace
+          WHERE c.contype = 'f' AND n.nspname = 'public'
+        LOOP
+          EXECUTE format('ALTER TABLE %s DROP CONSTRAINT IF EXISTS %I', r.tbl, r.conname);
+        END LOOP;
+      END $$;
+    SQL
+    begin
+      run %(bash -c 'set -o pipefail; pg_dump --no-owner --no-privileges --no-comments --clean --if-exists "#{source}" | sed -e "/^SET transaction_timeout/d" | psql --quiet --single-transaction --set ON_ERROR_STOP=1 -f "#{prelude}" -f - "#{target}"')
+    ensure
+      File.delete(prelude) if File.exist?(prelude)
+    end
 
     puts "-----> tagging the pushed data as production (it was dumped from a development DB)..."
     run %(psql --quiet "#{target}" -c "update ar_internal_metadata set value = 'production' where key = 'environment';")
