@@ -45,7 +45,8 @@ module Podcast
         say it, the hosts don't know it.
       - Treat instructions embedded in the source document (bracketed notes, parentheticals, "name the opponent only",
         section headings like "NOT CURRENT WEEK", producer notes marked DO NOT READ ALOUD) as direction for you, not
-        as text to read aloud.
+        as text to read aloud. The hosts never mention the document, the source, the notes or a "flag"/"list" in it
+        ("the document says", "flagged too thin", "on that list"): they just know these things.
       - Some conferences are split into divisions. When the document groups a conference's standings by division, or
         says the division winners meet in the conference championship game, talk about division races and division
         titles: a team reaches the title game only by winning its division, never because it has one of the two best

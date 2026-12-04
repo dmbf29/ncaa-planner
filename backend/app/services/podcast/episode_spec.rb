@@ -66,7 +66,10 @@ module Podcast
         art_facts: "each team's name", art_reference: nil,
         rules: <<~TEXT
           Depth: never say "minimum", "target", "floor" or any target headcount on air; it isn't a number teams aim for.
-          Use the document's verdict on each position group as written. A group marked TOO THIN is left too thin /
+          That includes working it out: never say how many a group needs in total ("they needed seven", "against a need
+          for twelve"); say only how many bodies short it is. Use the document's verdict on each position group as
+          written. A position group not listed under a team's Position Needs has enough bodies and no starter leaving:
+          never call it thin. A group marked TOO THIN is left too thin /
           short-handed (say how many bodies short if useful) and is never called fine, clean, solid, a floor, an anchor
           or something to build from. A group marked "enough bodies to get by" has enough bodies; its departing starters
           are still a quality problem. Talk about every group marked TOO THIN in that team's segment, naming who left it.
@@ -82,7 +85,8 @@ module Podcast
           Hosts never correct themselves mid-line ("wait, no"); get it right the first time.
           In Who Got Hit Hardest, if a host says he disagrees with the data order, he moves at least one team and says
           where; the final order they land on reflects any move they agree on. Don't announce a disagreement and then
-          rank the teams exactly as the data did.
+          rank the teams exactly as the data did. If their final order matches the data, they never say "push back",
+          "disagree" or "want to move" anyone; they say it's closer than it looks instead.
         TEXT
       },
       # One episode per CFP release (slug "cfp-week-14": the rankings entering Week 14), not one a season.
