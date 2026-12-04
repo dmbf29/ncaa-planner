@@ -63,7 +63,27 @@ module Podcast
         title: ->(year) { "#{year} Portal Preview: Who's Leaving & Staying?" },
         headline: ->(year) { "#{year} PORTAL PREVIEW" },
         minutes: 22, serializer: "PortalPreviewSerializer", presenter: "PortalPreviewMarkdownPresenter",
-        art_facts: "each team's name", art_reference: nil, rules: ""
+        art_facts: "each team's name", art_reference: nil,
+        rules: <<~TEXT
+          Depth: never say "minimum", "target", "floor" or any target headcount on air; it isn't a number teams aim for.
+          Use the document's verdict on each position group as written. A group marked TOO THIN is left too thin /
+          short-handed (say how many bodies short if useful) and is never called fine, clean, solid, a floor, an anchor
+          or something to build from. A group marked "enough bodies to get by" has enough bodies; its departing starters
+          are still a quality problem. Talk about every group marked TOO THIN in that team's segment, naming who left it.
+          Overall comparisons: always say the player's overall and the conference average as two separate numbers ("an
+          eighty-three against a conference average of seventy-eight"), never in a way that could pin the average on him.
+          A player with 0 GP never got on the field: don't call his loss lost production or a starting unit walking out.
+          A starter who is both leaving and below the conference average is still a hole to fill; it is also a chance to
+          come out better at that spot.
+          Roster math: say which limit actually binds. Plenty of scholarships but few roster spots means the roster room is
+          the squeeze, not the scholarships (and vice versa).
+          Say nothing about any player beyond what the document states (no claims about who has or hasn't started, been
+          tested, or how good the backups are).
+          Hosts never correct themselves mid-line ("wait, no"); get it right the first time.
+          In Who Got Hit Hardest, if a host says he disagrees with the data order, he moves at least one team and says
+          where; the final order they land on reflects any move they agree on. Don't announce a disagreement and then
+          rank the teams exactly as the data did.
+        TEXT
       },
       # One episode per CFP release (slug "cfp-week-14": the rankings entering Week 14), not one a season.
       "cfp_rankings_reveal" => {

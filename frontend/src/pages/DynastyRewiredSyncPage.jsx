@@ -21,6 +21,7 @@ const SECTION_NOUNS = {
   awards: ["award winner", "award winners"],
   weekly: ["Player of the Week", "Players of the Week"],
   teamRatings: ["team rating", "team ratings"],
+  portal: ["portal entry", "portal entries"],
 };
 
 const WEEK_NAMES = { 15: "Conference championships", 16: "Bowl Week 1", 17: "Bowl Week 2", 18: "CFP Semifinals", 19: "National Championship" };
@@ -434,10 +435,44 @@ function TeamRatingsSection({ ratings, checked, onToggle }) {
   );
 }
 
+function PortalSection({ portal, checked, onToggle }) {
+  return (
+    <SectionCard
+      title="Transfer portal"
+      hint="Every player who entered the portal, matched to your rosters by Dynasty Rewired's player id, and flagged as in the portal. Ratings come from the roster import."
+      count={portal.new}
+      checked={checked}
+      onToggle={onToggle}
+    >
+      <p className="text-sm text-textPrimary dark:text-white">
+        <span className="font-semibold">{portal.entries} players entered</span>
+        <span className="text-textSecondary">
+          {portal.stage && ` · as of ${portal.stage}`}
+          {portal.new > 0 && ` · ${portal.new} not flagged yet`}
+          {portal.flagged > 0 && ` · ${portal.flagged} already flagged`}
+        </span>
+      </p>
+      {portal.coached.length > 0 && (
+        <ul className="space-y-0.5 text-sm text-textPrimary dark:text-white">
+          {portal.coached.map((player) => (
+            <li key={`${player.team}-${player.name}`}>
+              <span className="font-semibold">{player.team}</span>
+              <span className="text-textSecondary">
+                {" "}· {player.name} ({player.position}, {player.classYear}, {player.overall} OVR) · {player.stars}★, #{player.nationalRank} in the portal
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {portal.unmatched > 0 && <Warning>{portal.unmatched} entries don&rsquo;t match a player on your rosters; run the roster import first.</Warning>}
+    </SectionCard>
+  );
+}
+
 function DynastyRewiredSyncPage() {
   const { dynastyId, seasonId, year, error: seasonError } = useLatestSeason();
   const [preview, setPreview] = useState(null);
-  const [checked, setChecked] = useState({ results: false, boxScores: false, rankings: false, recruiting: false, signings: false, awards: false, weekly: false, teamRatings: false });
+  const [checked, setChecked] = useState({ results: false, boxScores: false, rankings: false, recruiting: false, signings: false, awards: false, weekly: false, teamRatings: false, portal: false });
   const [narratives, setNarratives] = useState(true);
   const [narrativeErrors, setNarrativeErrors] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -456,6 +491,7 @@ function DynastyRewiredSyncPage() {
       awards: next.awards.new.length > 0,
       weekly: next.weekly.new.length > 0,
       teamRatings: next.teamRatings.new + next.teamRatings.changed.length > 0,
+      portal: next.portal.new > 0,
     });
   };
 
@@ -476,7 +512,7 @@ function DynastyRewiredSyncPage() {
   }, [dynastyId, check]);
 
   const importSelected = async () => {
-    const sections = Object.entries({ results: "results", boxScores: "box_scores", rankings: "rankings", recruiting: "recruiting", signings: "signings", awards: "awards", weekly: "weekly", teamRatings: "team_ratings" })
+    const sections = Object.entries({ results: "results", boxScores: "box_scores", rankings: "rankings", recruiting: "recruiting", signings: "signings", awards: "awards", weekly: "weekly", teamRatings: "team_ratings", portal: "portal" })
       .filter(([key]) => checked[key])
       .map(([, name]) => name);
     setImporting(true);
@@ -495,6 +531,7 @@ function DynastyRewiredSyncPage() {
           saved.awards != null && plural(saved.awards, SECTION_NOUNS.awards),
           saved.weekly != null && plural(saved.weekly, SECTION_NOUNS.weekly),
           saved.teamRatings != null && plural(saved.teamRatings, SECTION_NOUNS.teamRatings),
+          saved.portal != null && plural(saved.portal, SECTION_NOUNS.portal),
         ]
           .filter(Boolean)
           .join(", "),
@@ -566,6 +603,7 @@ function DynastyRewiredSyncPage() {
           />
           <RecruitingSection recruiting={preview.recruiting} checked={checked.recruiting} onToggle={() => setChecked((c) => ({ ...c, recruiting: !c.recruiting }))} />
           <SigningsSection signings={preview.signings} checked={checked.signings} onToggle={() => setChecked((c) => ({ ...c, signings: !c.signings }))} />
+          <PortalSection portal={preview.portal} checked={checked.portal} onToggle={() => setChecked((c) => ({ ...c, portal: !c.portal }))} />
           <TeamRatingsSection ratings={preview.teamRatings} checked={checked.teamRatings} onToggle={() => setChecked((c) => ({ ...c, teamRatings: !c.teamRatings }))} />
           <WeeklySection weekly={preview.weekly} checked={checked.weekly} onToggle={() => setChecked((c) => ({ ...c, weekly: !c.weekly }))} />
           <AwardsSection awards={preview.awards} checked={checked.awards} onToggle={() => setChecked((c) => ({ ...c, awards: !c.awards }))} />

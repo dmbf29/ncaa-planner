@@ -13,8 +13,9 @@ module DynastyRewired
   #   awards     - the season's award winners, matched to roster players (never overwrites a saved winner)
   #   weekly     - Players of the Week: national plus the user coaches' conferences, week by week
   #   team_ratings - every school's overall/offense/defense and prestige (EA's numbers; replaces what's saved)
+  #   portal     - flags every player who entered the transfer portal (matched by Dynasty Rewired player id)
   class Sync
-    SECTIONS = %w[results box_scores rankings recruiting signings awards weekly team_ratings].freeze
+    SECTIONS = %w[results box_scores rankings recruiting signings awards weekly team_ratings portal].freeze
     CFP_FIRST_WEEK = 10
 
     def initialize(season, client: Client.new)
@@ -33,7 +34,8 @@ module DynastyRewired
         signings: signings_json,
         awards: awards_json,
         weekly: weekly_json,
-        team_ratings: team_ratings_json
+        team_ratings: team_ratings_json,
+        portal: portal_json
       }
     end
 
@@ -57,6 +59,7 @@ module DynastyRewired
       saved[:awards] = apply_awards if sections.include?("awards")
       saved[:weekly] = apply_weekly if sections.include?("weekly")
       saved[:team_ratings] = TeamRatings.commit(plan[:team_ratings].rows) if sections.include?("team_ratings")
+      saved[:portal] = TransferPortal.commit(plan[:portal]) if sections.include?("portal")
       @plan = nil
       saved
     end
@@ -78,7 +81,8 @@ module DynastyRewired
           signings: RecruitSignings.new(recruiting, season: @season, colleges: colleges).call,
           awards: AwardWinners.new(awards, season: @season, colleges: colleges).call,
           weekly: WeeklyAwards.new(awards, season: @season, colleges: colleges).call,
-          team_ratings: TeamRatings.new(schedule, season: @season, colleges: colleges).call
+          team_ratings: TeamRatings.new(schedule, season: @season, colleges: colleges).call,
+          portal: TransferPortal.new(recruiting, season: @season).call
         }
       end
     end
@@ -233,6 +237,23 @@ module DynastyRewired
         same: Array(by_status[:same]).size,
         differs: Array(by_status[:differs]).map { |row| award_json(row).merge(saved: row.saved) },
         held: (by_status.slice(:unknown_award, :unmatched_school, :no_player, :several_players).values.flatten).map { |row| award_json(row).merge(reason: AWARD_HOLD_REASONS[row.status]) }
+      }
+    end
+
+    def portal_json
+      result = plan[:portal]
+      coached = result.new.select { |row| row[:student_season].college_season.coach_id }
+      {
+        stage: result.stage,
+        entries: result.entries,
+        new: result.new.size,
+        flagged: result.flagged,
+        unmatched: result.unmatched.size,
+        coached: coached.sort_by { |row| [ row[:student_season].college_season.college.name, row[:entry]["nationalRank"].to_i ] }.map do |row|
+          player = row[:student_season]
+          { team: player.college_season.college.name, name: player.student.name, position: player.position, class_year: player.class_year,
+            overall: player.overall, stars: row[:entry]["stars"], national_rank: row[:entry]["nationalRank"] }
+        end
       }
     end
 

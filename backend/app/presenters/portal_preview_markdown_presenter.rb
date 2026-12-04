@@ -90,7 +90,7 @@ class PortalPreviewMarkdownPresenter
       "draft-round mention), Declaring for the NFL Draft Early (an underclassman Pro Draft entry — a real loss of " \
       "eligibility), and Transferring Out (in the portal, with the reason he gave). Decided to Stay lists close " \
       "calls — players who considered leaving but are staying — and is not counted as a loss. Position Needs covers two " \
-      "separate questions: depth (current roster count minus everyone leaving, against a target headcount) " \
+      "separate questions: depth (current roster count minus everyone leaving, and whether that leaves the group too thin) " \
       "and starter quality (our starter at each individual position — not a blended group — against the " \
       "conference-wide average starter at that same position, regardless of whether that player is leaving)."
   end
@@ -200,8 +200,17 @@ class PortalPreviewMarkdownPresenter
 
   def position_group_header_line(need)
     flag = need[:needs_depth] ? " [NEEDS DEPTH]" : ""
-    "- **#{need[:position_group]}**#{flag} — #{need[:current_depth]} on hand now (bare minimum target " \
-      "#{need[:min_healthy_depth]}), #{need[:remaining_depth]} left once everyone leaving is gone"
+    "- **#{need[:position_group]}**#{flag} — #{need[:current_depth]} on hand now, #{need[:remaining_depth]} left " \
+      "once everyone leaving is gone — #{depth_verdict(need)}"
+  end
+
+  # The verdict is spelled out here (rather than handing over a target number) so the hosts can't misread the
+  # arithmetic, and so the target never gets said on air as if it were something teams aim for.
+  def depth_verdict(need)
+    short = need[:min_healthy_depth] - need[:remaining_depth]
+    return "enough bodies to get by" unless short.positive?
+
+    "TOO THIN: short-handed by #{short} #{short == 1 ? 'body' : 'bodies'}"
   end
 
   def starter_flag_line(starter)
