@@ -121,6 +121,16 @@ module Scheduling
       end
     end
 
+    # Back to a freshly uploaded schedule: no picks, no games from a confirm, not confirmed, no byes in the open weeks.
+    def reset!
+      ActiveRecord::Base.transaction do
+        @cs.schedule_picks.destroy_all
+        @picks.reject! { |pick| pick.college_season_id == @cs.id }
+        remove_stale_games
+        @cs.update!(schedule_confirmed_at: nil, bye_week_ids: @cs.bye_week_ids - open_weeks.map(&:id))
+      end
+    end
+
     def pick_for(week) = picks.find { |pick| pick.week_id == week.id }
 
     def picks
