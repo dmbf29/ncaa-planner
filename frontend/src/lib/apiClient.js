@@ -730,6 +730,10 @@ export const signRecruit = (dynastyId, seasonId, rank, collegeId, weekNumber) =>
 export const fetchScheduling = (dynastyId, seasonId) =>
   api.get(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/scheduling`).then((r) => r.data);
 
+// Without a collegeSeasonId, resets every coached team's picks.
+export const resetSchedulePicks = (dynastyId, seasonId, collegeSeasonId = null) =>
+  api.post(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/scheduling/reset_picks`, { collegeSeasonId }).then((r) => r.data);
+
 
 // Local-only: the backend reads the screenshots with Apple Vision, so this only works against a dev server.
 export const analyzeSchedulingTeam = (dynastyId, seasonId, files) => {

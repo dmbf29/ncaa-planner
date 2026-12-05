@@ -93,6 +93,14 @@ module Api
         render json: { error: e.message, code: "unprocessable_entity" }, status: :unprocessable_entity
       end
 
+      # Clears coaches' picks (and any games/byes a confirm made) for one team, or every coached team without an id.
+      def reset_picks
+        scope = @season.college_seasons.where.not(coach_id: nil)
+        scope = scope.where(id: params[:college_season_id]) if params[:college_season_id].present?
+        scope.each { |college_season| Scheduling::PickRules.new(college_season).reset! }
+        render json: Scheduling::Overview.new(@season).as_json
+      end
+
       private
 
       def set_season

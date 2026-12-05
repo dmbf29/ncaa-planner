@@ -56,6 +56,7 @@ Rails.application.routes.draw do
             get :week_capture_status
             post :stop_week_capture
             post :commit_week
+            post :reset_picks
           end
           member do
             get :team_attributes
