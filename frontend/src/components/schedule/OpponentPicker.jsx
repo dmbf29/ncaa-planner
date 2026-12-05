@@ -58,7 +58,7 @@ function TeamCard({ option, pick, busy, onPick }) {
   const blocked = option.status === "blocked";
   const isPicked = pick?.opponent.id === option.college.id;
   return (
-    <ColorPanel college={option.college} className="relative overflow-hidden rounded-xl">
+    <ColorPanel text college={option.college} className="relative overflow-hidden rounded-xl">
       <div className="flex items-center gap-3 p-3 sm:gap-5 sm:p-4">
         <TeamLogo college={option.college} className="h-16 w-16 drop-shadow-[0_3px_6px_rgba(0,0,0,0.5)] sm:h-24 sm:w-24" />
         <div className="min-w-0 flex-1">

@@ -1,48 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import PageHeader from "../components/PageHeader";
 import Card from "../components/Card";
 import { TeamLogo } from "../components/schedule/TeamVisuals";
 import useLatestSeason from "../lib/useLatestSeason";
-import { fetchScheduling, updateSchedulingByes } from "../lib/apiClient";
-
-const MAX_BYES = 2;
-
-function ByePicker({ weeks, byes, onChange, saving }) {
-  const toggle = (number) => {
-    if (byes.includes(number)) return onChange(byes.filter((n) => n !== number));
-    if (byes.length < MAX_BYES) onChange([...byes, number].sort((a, b) => a - b));
-  };
-
-  return (
-    <Card>
-      <div className="space-y-3 p-5">
-        <h3 className="font-varsity text-lg uppercase tracking-[0.06em] text-charcoal dark:text-white">Bye Weeks</h3>
-        <p className="text-sm text-textSecondary">
-          Pick up to {MAX_BYES} weeks every coach has off. Set these before uploading any team&rsquo;s schedule.
-        </p>
-        <div className="flex flex-wrap gap-2">
-          {weeks.map((week) => {
-            const active = byes.includes(week.number);
-            return (
-              <button
-                key={week.id}
-                type="button"
-                disabled={saving || (!active && byes.length >= MAX_BYES)}
-                onClick={() => toggle(week.number)}
-                className={`h-10 w-10 rounded-md border text-sm font-semibold transition disabled:opacity-40 ${
-                  active ? "border-burnt bg-burnt text-white" : "border-border text-charcoal hover:bg-border/30 dark:border-darkborder dark:text-white"
-                }`}
-              >
-                {week.number}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    </Card>
-  );
-}
+import { fetchScheduling } from "../lib/apiClient";
 
 function slotSummary(slots) {
   const open = slots.filter((slot) => slot.state === "open");
@@ -62,7 +24,7 @@ function TeamRow({ team }) {
           <p className="text-xs text-textSecondary">
             {team.coach}
             {team.uploaded
-              ? ` · ${summary.locked} locked · ${summary.open} open weeks · ${summary.options} possible opponents (${summary.ranked} ranked)`
+              ? ` · ${team.gamesCount}/${team.gamesRequired} games · ${summary.open} open weeks · ${summary.options} possible opponents (${summary.ranked} ranked)`
               : " · schedule not uploaded yet"}
           </p>
         </div>
@@ -84,31 +46,11 @@ function SchedulingPage() {
   const { dynastyId, seasonId, error: seasonError } = useLatestSeason();
   const [overview, setOverview] = useState(null);
   const [error, setError] = useState(null);
-  const [saving, setSaving] = useState(false);
-
-  const load = useCallback(async () => {
-    try {
-      setOverview(await fetchScheduling(dynastyId, seasonId));
-    } catch (err) {
-      setError(err.message);
-    }
-  }, [dynastyId, seasonId]);
 
   useEffect(() => {
-    if (dynastyId) load();
-  }, [dynastyId, load]);
-
-  const saveByes = async (byes) => {
-    setSaving(true);
-    setError(null);
-    try {
-      setOverview(await updateSchedulingByes(dynastyId, seasonId, byes));
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
-  };
+    if (!dynastyId) return;
+    fetchScheduling(dynastyId, seasonId).then(setOverview).catch((err) => setError(err.message));
+  }, [dynastyId, seasonId]);
 
   if (seasonError || error) {
     return (
@@ -147,7 +89,9 @@ function SchedulingPage() {
           </div>
         }
       />
-      <ByePicker weeks={overview.weeks} byes={overview.byeWeekNumbers} onChange={saveByes} saving={saving} />
+      <p className="text-sm text-textSecondary">
+        Every coach plays {overview.gamesRequired} games. Byes aren&rsquo;t fixed: whichever open weeks a coach leaves empty are their byes.
+      </p>
       <Card className="overflow-hidden">
         <div className="border-b border-border bg-charcoal px-4 py-3 text-white dark:border-darkborder">
           <h3 className="font-varsity text-lg uppercase tracking-[0.06em]">Coached Teams</h3>

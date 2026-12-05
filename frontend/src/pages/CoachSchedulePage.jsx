@@ -5,8 +5,9 @@ import { ColorPanel, TeamLogo } from "../components/schedule/TeamVisuals";
 import { fetchCoachSchedule, pickCoachOpponent, removeCoachOpponent, confirmCoachSchedule } from "../lib/apiClient";
 import useLogoColor from "../lib/useLogoColor";
 
-// A coach's share-link page (no login): their 14 weeks with logos, a logo-grid picker for each open week, a road-game
-// meter, a confirm bar, and everyone else's schedules. Built phone-first, since most coaches open the link on a phone.
+// A coach's share-link page (no login): their 14 weeks with logos, a logo-grid picker for each open week, game and
+// road-game counts, a confirm bar, and everyone else's schedules. Built phone-first, since most coaches open the link on
+// a phone. Byes aren't fixed: a team plays 12 games, and once it has them the open weeks left empty are its byes.
 
 function LockIcon({ className = "h-3.5 w-3.5" }) {
   return (
@@ -57,7 +58,7 @@ function OpponentLine({ opponent, isAway, conferenceGame }) {
   );
 }
 
-function WeekRow({ slot, onOpen }) {
+function WeekRow({ slot, full, onOpen }) {
   const week = (
     <div className="w-11 shrink-0 text-center">
       <p className="text-[9px] font-bold uppercase tracking-[0.15em] text-textSecondary">Week</p>
@@ -65,11 +66,14 @@ function WeekRow({ slot, onOpen }) {
     </div>
   );
 
-  if (slot.state === "bye") {
+  if (slot.state === "bye" || (full && slot.state === "open" && !slot.pick)) {
     return (
       <div className="flex items-center gap-3 rounded-xl border border-dashed border-border px-3 py-3 dark:border-darkborder">
         {week}
-        <p className="text-sm font-semibold uppercase tracking-[0.15em] text-textSecondary">Bye week</p>
+        <div>
+          <p className="text-sm font-semibold uppercase tracking-[0.15em] text-textSecondary">Bye week</p>
+          {slot.state === "open" && <p className="text-[11px] text-textSecondary">You have 12 games &mdash; remove one to play this week.</p>}
+        </div>
       </div>
     );
   }
@@ -137,11 +141,24 @@ function RoadMeter({ count, required }) {
   );
 }
 
+function GamesMeter({ count, required }) {
+  return (
+    <div className="flex items-center gap-2">
+      <div className="flex gap-0.5" aria-label={`${count} of ${required} games`}>
+        {Array.from({ length: Math.max(required, count) }, (_, index) => (
+          <span key={index} className={`h-4 w-1.5 rounded-sm ${index >= required ? "bg-danger" : index < count ? "bg-white" : "bg-white/25"}`} />
+        ))}
+      </div>
+      {count === required && <span className="rounded-full bg-success px-2 py-0.5 text-xs font-bold">✓</span>}
+    </div>
+  );
+}
+
 function Hero({ data }) {
   const { team } = data;
   const roadOk = data.roadGames >= data.roadGamesRequired;
   return (
-    <ColorPanel college={team.college} className="relative overflow-hidden rounded-2xl text-white shadow-card">
+    <ColorPanel text college={team.college} className="relative overflow-hidden rounded-2xl text-white shadow-card">
       <TeamLogo college={team.college} className="pointer-events-none absolute -right-8 -top-6 h-48 w-48 opacity-15 sm:h-64 sm:w-64" />
       <div className="relative flex items-center gap-4 p-5 sm:p-6">
         <TeamLogo college={team.college} className="h-16 w-16 drop-shadow-[0_3px_8px_rgba(0,0,0,0.5)] sm:h-24 sm:w-24" />
@@ -150,6 +167,16 @@ function Hero({ data }) {
           <h1 className="font-varsity text-2xl uppercase leading-tight tracking-[0.04em] sm:text-4xl">{team.college.name}</h1>
           <p className="text-sm text-white/75">Coach {team.coach}</p>
         </div>
+      </div>
+      <div className="relative flex items-center justify-between gap-3 border-t border-white/15 bg-black/10 px-5 py-3 sm:px-6">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.15em] text-white/70">Games</p>
+          <p className="text-sm">
+            <strong>{data.gamesCount}</strong> of {data.gamesRequired}
+            {data.gamesNeeded > 0 && <span className="text-white/70"> · pick {data.gamesNeeded} more</span>}
+          </p>
+        </div>
+        <GamesMeter count={data.gamesCount} required={data.gamesRequired} />
       </div>
       <div className="relative flex flex-wrap items-center justify-between gap-3 border-t border-white/15 bg-black/20 px-5 py-3 sm:px-6">
         <div>
@@ -169,8 +196,6 @@ function Hero({ data }) {
 }
 
 function ConfirmBar({ data, busy, onConfirm }) {
-  const open = data.team.slots.filter((slot) => slot.state === "open");
-  const picked = open.filter((slot) => slot.pick).length;
   const ready = data.problems.length === 0;
   return (
     <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-surface/95 px-4 py-3 backdrop-blur dark:border-darkborder dark:bg-darksurface/95">
@@ -181,7 +206,7 @@ function ConfirmBar({ data, busy, onConfirm }) {
           ) : (
             <>
               <p className="font-semibold text-textPrimary dark:text-white">
-                {picked} of {open.length} open weeks picked
+                {data.gamesCount} of {data.gamesRequired} games
               </p>
               <p className="truncate text-xs text-textSecondary">{ready ? "Ready to confirm" : data.problems[data.problems.length - 1]}</p>
             </>
@@ -200,13 +225,13 @@ function ConfirmBar({ data, busy, onConfirm }) {
   );
 }
 
-function MiniSlot({ slot }) {
+function MiniSlot({ slot, full }) {
   const opponent = slot.state === "locked" ? slot.opponent : slot.pick?.opponent;
   const isAway = slot.state === "locked" ? slot.isAway : slot.pick?.isAway;
   return (
     <div className="flex w-14 shrink-0 flex-col items-center gap-1 rounded-lg border border-border bg-surface py-1.5 dark:border-darkborder dark:bg-darksurface">
       <span className="text-[9px] font-bold uppercase tracking-wider text-textSecondary">Wk {slot.weekNumber}</span>
-      {slot.state === "bye" ? (
+      {slot.state === "bye" || (full && !opponent) ? (
         <span className="flex h-7 items-center text-[10px] font-bold uppercase text-textSecondary">Bye</span>
       ) : opponent ? (
         <TeamLogo college={opponent} className="h-7 w-7" />
@@ -228,7 +253,7 @@ function OtherTeam({ team }) {
         <div className="min-w-0 flex-1">
           <p className="truncate font-semibold text-textPrimary dark:text-white">{team.college.name}</p>
           <p className="truncate text-xs text-textSecondary">
-            Coach {team.coach} · {opponents.length} games set
+            Coach {team.coach} · {opponents.length} of {team.gamesRequired} games set
           </p>
         </div>
         {team.confirmed ? (
@@ -241,7 +266,7 @@ function OtherTeam({ team }) {
       {open && (
         <div className="flex gap-1.5 overflow-x-auto border-t border-border px-3 py-3 dark:border-darkborder">
           {team.slots.map((slot) => (
-            <MiniSlot key={slot.weekId} slot={slot} />
+            <MiniSlot key={slot.weekId} slot={slot} full={team.gamesCount >= team.gamesRequired} />
           ))}
         </div>
       )}
@@ -300,7 +325,7 @@ function CoachSchedulePage() {
         </div>
         <div className="grid gap-2 md:grid-cols-2">
           {team.slots.map((slot) => (
-            <WeekRow key={slot.weekId} slot={slot} onOpen={(open) => setSelectedWeekId(open.weekId)} />
+            <WeekRow key={slot.weekId} slot={slot} full={data.gamesNeeded <= 0} onOpen={(open) => setSelectedWeekId(open.weekId)} />
           ))}
         </div>
       </section>

@@ -730,8 +730,6 @@ export const signRecruit = (dynastyId, seasonId, rank, collegeId, weekNumber) =>
 export const fetchScheduling = (dynastyId, seasonId) =>
   api.get(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/scheduling`).then((r) => r.data);
 
-export const updateSchedulingByes = (dynastyId, seasonId, byeWeekNumbers) =>
-  api.patch(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/scheduling`, { byeWeekNumbers }).then((r) => r.data);
 
 // Local-only: the backend reads the screenshots with Apple Vision, so this only works against a dev server.
 export const analyzeSchedulingTeam = (dynastyId, seasonId, files) => {

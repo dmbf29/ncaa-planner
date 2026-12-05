@@ -10,9 +10,7 @@ import { fetchScheduling } from "../lib/apiClient";
 function statusOf(team) {
   if (!team.uploaded) return { label: "Not set up", className: "text-textSecondary" };
   if (team.confirmed) return { label: "Confirmed", className: "text-success" };
-  const filled = team.slots.filter((slot) => slot.state === "open" && slot.pick).length;
-  const open = team.slots.filter((slot) => slot.state === "open").length;
-  return { label: `Choosing (${filled}/${open} picked)`, className: "text-warning" };
+  return { label: `Choosing (${team.gamesCount}/${team.gamesRequired} games)`, className: "text-warning" };
 }
 
 function TeamLinkCard({ team }) {
@@ -56,7 +54,7 @@ function TeamLinkCard({ team }) {
           </div>
         </div>
         {url && <p className="break-all text-xs text-textSecondary">{url}</p>}
-        {open && <ScheduleGrid slots={team.slots} />}
+        {open && <ScheduleGrid slots={team.slots} full={team.gamesCount >= team.gamesRequired} />}
       </div>
     </Card>
   );

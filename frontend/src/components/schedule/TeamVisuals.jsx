@@ -60,10 +60,10 @@ export function RankBubble({ option, className = "" }) {
 }
 
 // A team on its own color, like the game's picker grid.
-export function ColorPanel({ college, className = "", children, style = {} }) {
+export function ColorPanel({ college, className = "", children, style = {}, text = false }) {
   const color = useLogoColor(college?.logoUrl);
   return (
-    <div className={className} style={{ background: tileBackground(color), ...style }}>
+    <div className={className} style={{ background: tileBackground(color, { text }), ...style }}>
       {children}
     </div>
   );

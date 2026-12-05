@@ -104,8 +104,10 @@ export default function useLogoColor(url) {
 }
 
 // A tile background in the team color: two dark shades, or for a one-color logo two pale tints, so the logo stands out.
-export function tileBackground(color) {
+// Panels with white text on them (`text`) never go pale: a one-color logo gets charcoal washed with its color instead.
+export function tileBackground(color, { text = false } = {}) {
   if (!color) return "linear-gradient(160deg, #3a3a3a, #1c1c1c)";
+  if (color.light && text) return `linear-gradient(160deg, rgba(${color.join(",")},0.55), #1c1c1c 75%)`;
   if (color.light) {
     // One-color logo: a pale tint of the team color, so the logo itself stays visible.
     const tint = (amount) => `rgb(${color.map((c) => Math.round(c + (255 - c) * amount)).join(",")})`;

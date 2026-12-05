@@ -3,7 +3,8 @@ import useLogoColor from "../lib/useLogoColor";
 
 // Week-by-week view of a coached team's schedule (weeks 0-13) as logo tiles, used on the commissioner's pages.
 // `onSelect` makes open weeks clickable; `selectedWeekId` highlights one; `showOptionCounts` adds how many possible
-// opponents (and ranked ones) are registered for each open week.
+// opponents (and ranked ones) are registered for each open week. `full` (the team already has its 12 games) shows the
+// empty open weeks as byes.
 
 export function ConferenceBadge() {
   return (
@@ -42,8 +43,8 @@ function GameBody({ opponent, isAway, conferenceGame, picked }) {
   );
 }
 
-function SlotBody({ slot, showOptionCounts }) {
-  if (slot.state === "bye") return <p className="py-2 text-sm font-semibold uppercase tracking-[0.15em] text-textSecondary">Bye</p>;
+function SlotBody({ slot, showOptionCounts, full }) {
+  if (slot.state === "bye" || (full && slot.state === "open" && !slot.pick)) return <p className="py-2 text-sm font-semibold uppercase tracking-[0.15em] text-textSecondary">Bye</p>;
   if (slot.state === "locked") return <GameBody opponent={slot.opponent} isAway={slot.isAway} conferenceGame={slot.conferenceGame} />;
   if (slot.pick) return <GameBody opponent={slot.pick.opponent} isAway={slot.pick.isAway} conferenceGame={slot.pick.conferenceGame} picked />;
   return (
@@ -59,18 +60,19 @@ function SlotBody({ slot, showOptionCounts }) {
   );
 }
 
-function ScheduleGrid({ slots, onSelect, selectedWeekId, showOptionCounts = false }) {
+function ScheduleGrid({ slots, onSelect, selectedWeekId, showOptionCounts = false, full = false }) {
   return (
     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
       {slots.map((slot) => {
         const selectable = onSelect && slot.state === "open";
-        const open = slot.state === "open" && !slot.pick;
+        const open = slot.state === "open" && !slot.pick && !full;
+        const bye = slot.state === "bye" || (slot.state === "open" && !slot.pick && full);
         const classes = `flex min-h-[4.25rem] items-center gap-3 rounded-lg border px-2.5 py-2 text-left ${
           slot.weekId === selectedWeekId
             ? "border-burnt ring-1 ring-burnt"
             : open
               ? "border-dashed border-burnt/60 bg-burnt/5"
-              : slot.state === "bye"
+              : bye
                 ? "border-dashed border-border dark:border-darkborder"
                 : "border-border bg-surface dark:border-darkborder dark:bg-darksurface"
         } ${selectable ? "transition hover:border-burnt hover:bg-burnt/10" : ""}`;
@@ -81,7 +83,7 @@ function ScheduleGrid({ slots, onSelect, selectedWeekId, showOptionCounts = fals
               <p className="font-varsity text-xl leading-none text-charcoal dark:text-white">{slot.weekNumber}</p>
             </div>
             <div className="min-w-0 flex-1">
-              <SlotBody slot={slot} showOptionCounts={showOptionCounts} />
+              <SlotBody slot={slot} showOptionCounts={showOptionCounts} full={full} />
             </div>
           </>
         );

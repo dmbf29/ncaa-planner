@@ -6,9 +6,8 @@ module Scheduling
   #
   # Each week comes back as one of:
   #   locked  - padlock + opponent: a fixed game
-  #   bye     - padlock + OPEN
   #   option  - opponent but no padlock: the game's suggestion for the week, which stays open for the coach
-  #   open    - OPEN, no padlock
+  #   open    - OPEN, padlock or not: byes aren't fixed, the coach fills open weeks up to 12 games
   # A game against another coached team is always locked, padlock or not: those are set in the game, not chosen here.
   # Home/away is the AT/VS cell when Vision could read it, otherwise "not the team's own stadium" (the stadium most
   # weeks share). Anything unmatched is left for the review screen rather than guessed.
@@ -39,11 +38,6 @@ module Scheduling
 
       rows = Rules::WEEK_NUMBERS.map { |number| build_row(number, week_ids[number], by_week[number], home_stadium) }
       warnings = rows.filter_map { |row| row.delete(:issue) }
-      byes = rows.select { |row| row[:state] == "bye" }.map { |row| row[:week_number] }
-      if byes.sort != season.schedule_bye_week_numbers.sort
-        warnings << "This team's byes (weeks #{byes.join(', ').presence || 'none'}) don't match the byes set for the season " \
-                    "(#{season.schedule_bye_week_numbers.sort.join(', ').presence || 'none'})."
-      end
 
       college = resolve_college(team_name)
       { college_id: college&.id, college_raw_name: team_name, rows: rows, colleges: colleges_json, warnings: warnings,
@@ -76,7 +70,7 @@ module Scheduling
     def build_row(number, week_id, reading, home_stadium)
       base = { week_number: number, week_id: week_id, state: "open", opponent_college_id: nil, opponent_raw_name: nil, is_away: false }
       return base.merge(issue: "Week #{number} wasn't read from the screenshots — fill it in or upload again.") if reading.nil?
-      return base.merge(state: reading["locked"] ? "bye" : "open") if reading["open"]
+      return base.merge(state: "open") if reading["open"]
 
       opponent = resolve_opponent(reading["opponent"])
       row = base.merge(

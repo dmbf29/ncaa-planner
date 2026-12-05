@@ -47,7 +47,7 @@ Rails.application.routes.draw do
           resource :recruit_pool, only: :show do
             post :sign
           end
-          resource :scheduling, only: %i[show update] do
+          resource :scheduling, only: %i[show] do
             post :analyze_team
             post :commit_team
             post :start_week_video

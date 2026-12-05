@@ -1,6 +1,6 @@
 module Scheduling
-  # Saves a (possibly hand-corrected) team-schedule reading: locked games become real Games (and locked OPENs real
-  # byes) through TeamSchedule::CommitService, the weeks a coach may still choose are remembered, and any opponent the
+  # Saves a (possibly hand-corrected) team-schedule reading: locked games become real Games through
+  # TeamSchedule::CommitService, the weeks a coach may still choose are remembered, and any opponent the
   # screenshot showed on an unlocked week is registered as that week's first possible opponent.
   class TeamCommit
     def initialize(college_season)

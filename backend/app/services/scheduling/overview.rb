@@ -1,6 +1,7 @@
 module Scheduling
-  # Everything the commissioner's scheduling screens show for a season: the bye weeks and, for each coached team, one
-  # slot per week 0-13 (fixed game, bye, or open with how many possible opponents are registered and how many ranked).
+  # Everything the commissioner's scheduling screens show for a season: for each coached team, one slot per week 0-13
+  # (fixed game, or open with how many possible opponents are registered and how many ranked) and how many of its 12
+  # games are set. Byes aren't fixed: a team's byes are whichever open weeks are still empty once it has 12 games.
   class Overview
     def initialize(season)
       @season = season
@@ -10,7 +11,7 @@ module Scheduling
       weeks = @season.weeks.where(number: Rules::WEEK_NUMBERS).order(:number).to_a
       {
         season_id: @season.id,
-        bye_week_numbers: @season.schedule_bye_week_numbers,
+        games_required: Rules::GAMES_PER_SEASON,
         weeks: weeks.map { |week| { id: week.id, number: week.number } },
         teams: coached_college_seasons.map { |college_season| team_json(college_season, weeks) }
       }
@@ -41,6 +42,7 @@ module Scheduling
       games = Game.where(week_id: weeks.map(&:id)).where("home_college_id = :id OR away_college_id = :id", id: college.id)
                   .includes(home_college: { logo_attachment: :blob }, away_college: { logo_attachment: :blob }).index_by(&:week_id)
       locked = college_season.schedule_locked_week_ids
+      slots = weeks.map { |week| slot_json(week, college, college_season, games[week.id], locked.include?(week.id)) }
 
       {
         id: college_season.id,
@@ -50,13 +52,13 @@ module Scheduling
         confirmed: college_season.schedule_confirmed_at.present?,
         schedule_token: college_season.schedule_token,
         road_games_required: Rules.road_games_required(college_season),
-        slots: weeks.map { |week| slot_json(week, college, college_season, games[week.id], locked.include?(week.id)) }
+        games_required: Rules::GAMES_PER_SEASON,
+        games_count: slots.count { |slot| slot[:state] == "locked" || slot[:pick] },
+        slots: slots
       }
     end
 
     def slot_json(week, college, college_season, game, locked)
-      return { week_id: week.id, week_number: week.number, state: "bye" } if @season.schedule_bye_week_numbers.include?(week.number)
-
       if locked && game
         away = game.away_college_id == college.id
         opponent = away ? game.home_college : game.away_college

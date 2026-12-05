@@ -1,6 +1,6 @@
 module Api
   module V1
-    # Commissioner side of non-conference scheduling: set the season's byes, then upload each coached team's schedule
+    # Commissioner side of non-conference scheduling: upload each coached team's schedule
     # screenshots (read locally) to lock in its fixed games and the weeks its coach will choose.
     class SchedulingsController < BaseController
       skip_after_action :verify_policy_scoped
@@ -8,16 +8,6 @@ module Api
       before_action :set_season
 
       def show
-        render json: Scheduling::Overview.new(@season).as_json
-      end
-
-      def update
-        byes = Array(params[:bye_week_numbers]).map(&:to_i).uniq.sort
-        unless byes.all? { |n| Scheduling::Rules::WEEK_NUMBERS.cover?(n) } && byes.size <= Scheduling::Rules::MAX_BYES
-          return render json: { error: "Pick at most #{Scheduling::Rules::MAX_BYES} bye weeks between 0 and 13.", code: "unprocessable_entity" }, status: :unprocessable_entity
-        end
-
-        @season.update!(schedule_bye_week_numbers: byes)
         render json: Scheduling::Overview.new(@season).as_json
       end
 

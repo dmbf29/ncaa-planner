@@ -1,14 +1,16 @@
 module Scheduling
   # A coached team's non-conference scheduling rules, evaluated against everything already booked this season:
   #
-  # * a pick must be an open week (not a bye or a fixed game) and one of that week's registered possible opponents;
+  # * a pick must be an open week (not a fixed game) and one of that week's registered possible opponents;
   # * a team can't be on one schedule twice, or play two games in a week;
   # * a team another coach already has can only be added in a LATER week than that coach's earliest one, with a
   #   warning naming them (so the coach who chose first gets the team first);
   # * another coach's team can't be picked: games between coached teams are set in the game itself and come in as
   #   locked games with the schedule screenshots (Scheduling::TeamReader);
-  # * to confirm: every open week filled, and at least 1 non-conference road game (2 for the reigning champion),
-  #   counting locked non-conference road games (those against other coaches included) as well as picks.
+  # * at most 12 games (Rules::GAMES_PER_SEASON): picks stop once the fixed games plus picks reach it;
+  # * to confirm: exactly 12 games, and at least 1 non-conference road game (2 for the reigning champion), counting
+  #   locked non-conference road games (those against other coaches included) as well as picks. Open weeks left
+  #   empty become the team's byes.
   class PickRules
     Error = Class.new(StandardError)
 
@@ -56,6 +58,7 @@ module Scheduling
 
       result = evaluate(week, opponent_id)
       raise Error, result[:reasons].first if result[:status] == :blocked
+      raise Error, "You already have #{Rules::GAMES_PER_SEASON} games — remove one first." if !existing && games_needed <= 0
 
       ActiveRecord::Base.transaction do
         remove_pick!(week) if existing
@@ -87,28 +90,35 @@ module Scheduling
       @open_weeks ||= @weeks.select { |week| open_week?(week) }
     end
 
-    def missing_weeks
-      open_weeks.reject { |week| pick_for(week) }
-    end
+    def games_count = locked_games.size + picks.size
+
+    # Picks still to make before the schedule has 12 games.
+    def games_needed = Rules::GAMES_PER_SEASON - games_count
 
     def confirmable_problems
       problems = []
-      problems << "Pick an opponent for week#{'s' if missing_weeks.size > 1} #{missing_weeks.map(&:number).join(', ')}." if missing_weeks.any?
+      problems << "Pick #{games_needed} more game#{'s' if games_needed > 1} to reach #{Rules::GAMES_PER_SEASON}." if games_needed.positive?
+      problems << "That's #{games_count} games — remove #{-games_needed} to get to #{Rules::GAMES_PER_SEASON}." if games_needed.negative?
       problems << "You need at least #{road_required} non-conference road game#{'s' if road_required > 1} (you have #{road_count})." if road_count < road_required
       problems
     end
 
-    # Makes the picks real: a Game per pick (and the commissioner's byes), then marks the schedule confirmed.
+    # Makes the picks real: a Game per pick, and the open weeks left empty recorded as the team's byes. A schedule can be
+    # confirmed again after changes, so games from an earlier confirm that no longer match a pick are removed first.
     def confirm!
       problems = confirmable_problems
       raise Error, problems.join(" ") if problems.any?
 
-      rows = picks.map { |pick| { week_id: pick.week_id, opponent_college_id: pick.opponent_college_id, is_away: pick.is_away, week_label: weeks_by_id[pick.week_id].number.to_s } }
-      rows += @weeks.select { |week| @season.schedule_bye_week_numbers.include?(week.number) }.map { |week| { week_id: week.id, is_bye: true, week_label: week.number.to_s } }
-      warnings = TeamSchedule::CommitService.new(@cs).call({}, rows)
-      raise Error, warnings.map { |w| "Week #{w[:week_label]}: #{w[:error]}" }.join(" ") if warnings.any?
+      ActiveRecord::Base.transaction do
+        remove_stale_games
+        rows = picks.map { |pick| { week_id: pick.week_id, opponent_college_id: pick.opponent_college_id, is_away: pick.is_away, week_label: weeks_by_id[pick.week_id].number.to_s } }
+        warnings = TeamSchedule::CommitService.new(@cs).call({}, rows)
+        raise Error, warnings.map { |w| "Week #{w[:week_label]}: #{w[:error]}" }.join(" ") if warnings.any?
 
-      @cs.update!(schedule_confirmed_at: Time.current)
+        open_ids = open_weeks.map(&:id)
+        byes = open_ids - picks.map(&:week_id)
+        @cs.update!(schedule_confirmed_at: Time.current, bye_week_ids: (@cs.bye_week_ids - open_ids) + byes)
+      end
     end
 
     def pick_for(week) = picks.find { |pick| pick.week_id == week.id }
@@ -135,7 +145,19 @@ module Scheduling
     attr_reader :weeks_by_id, :coached_by_college
 
     def open_week?(week)
-      Rules::WEEK_NUMBERS.cover?(week.number) && !@season.schedule_bye_week_numbers.include?(week.number) && !@cs.schedule_locked_week_ids.include?(week.id)
+      Rules::WEEK_NUMBERS.cover?(week.number) && !@cs.schedule_locked_week_ids.include?(week.id)
+    end
+
+    # This team's games in its open weeks that aren't its current pick for that week (left by an earlier confirm).
+    def remove_stale_games
+      open_ids = open_weeks.map(&:id)
+      Game.where(week_id: open_ids).where("home_college_id = :id OR away_college_id = :id", id: @cs.college_id).find_each do |game|
+        pick = picks.find { |p| p.week_id == game.week_id }
+        next if pick && involves?(game, pick.opponent_college_id) && (game.away_college_id == @cs.college_id) == pick.is_away
+
+        GamePick.where(game_id: game.id).delete_all
+        game.destroy!
+      end
     end
 
     def option?(week, opponent_id)

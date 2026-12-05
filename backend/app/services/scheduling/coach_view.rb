@@ -15,7 +15,9 @@ module Scheduling
       {
         season: { id: @season.id, year: @season.year },
         team: team,
-        bye_week_numbers: @season.schedule_bye_week_numbers,
+        games_required: Rules::GAMES_PER_SEASON,
+        games_count: @rules.games_count,
+        games_needed: @rules.games_needed,
         road_games_required: @rules.road_required,
         road_games: @rules.road_count,
         problems: @rules.confirmable_problems,

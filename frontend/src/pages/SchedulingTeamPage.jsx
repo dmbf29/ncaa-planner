@@ -21,10 +21,10 @@ import {
 const inputClass =
   "w-full rounded-md border border-border bg-white px-2 py-1.5 text-sm text-textPrimary focus:border-burnt focus:outline-none dark:border-darkborder dark:bg-darksurface dark:text-white";
 
-const STATE_LABELS = { locked: "Locked", bye: "Bye", option: "Open (suggested)", open: "Open" };
+const STATE_LABELS = { locked: "Locked", option: "Open (suggested)", open: "Open" };
 
 function ReviewRow({ row, colleges, conferenceCollegeIds, onChange }) {
-  const fixed = row.state === "bye" || row.state === "open";
+  const fixed = row.state === "open";
   return (
     <tr className="border-b border-border align-top dark:border-darkborder">
       <td className="p-2 text-sm font-semibold text-textPrimary dark:text-white">{row.weekNumber}</td>

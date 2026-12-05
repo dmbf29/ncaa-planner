@@ -3,12 +3,9 @@ module Scheduling
   # coach's week) join this when coaches start choosing their own opponents.
   module Rules
     WEEK_NUMBERS = (0..13).freeze
-    MAX_BYES = 2
-
-    # Weeks 0-13 are the ones a coach fills; the commissioner's byes come off the top.
-    def self.schedulable_week_numbers(season)
-      WEEK_NUMBERS.to_a - season.schedule_bye_week_numbers
-    end
+    # Every team plays 12 regular-season games in weeks 0-13; whichever open weeks a coach leaves empty are their byes
+    # (teams' schedules differ too much for a league-wide bye week).
+    GAMES_PER_SEASON = 12
 
     # At least one non-conference road game; the reigning national champion needs two.
     def self.road_games_required(college_season)
