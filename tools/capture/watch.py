@@ -307,6 +307,8 @@ def main():
     p.add_argument("--every", type=float, default=0, help="also save a frame this many seconds apart while the screen keeps moving (for a list you scroll by holding the stick, which never holds still); 0 = only when it settles")
     p.add_argument("--signature-box", default="", help="x0,y0,x1,y1 as fractions of the window: the part of the screen watched for motion and repeats (the Scores/Schedules screen has an animated background and a side panel that never hold still)")
     p.add_argument("--debug", action="store_true", help="print change values every tick (for tuning)")
+    p.add_argument("--no-ocr", action="store_true", help="save each new screen as-is, without the OCR label or text-based repeat check "
+                   "(for screens read later anyway, like the opponent picker's cards; repeats are still caught by picture)")
     args = p.parse_args()
     if args.signature_box:
         global SIGNATURE_BOX
@@ -412,6 +414,11 @@ def main():
             if only_cursor:
                 img = img[1]
             try:
+                if args.no_ocr:
+                    if not only_cursor:
+                        entry = save(img, "card", "", {"kind": "other", "team": None, "category": None}, "")
+                        print("  saved  %s" % entry["file"])
+                    continue
                 text = ocr(img)
                 slug, header, meta = header_slug(img, text, teams)
                 try:

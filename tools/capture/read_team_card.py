@@ -67,15 +67,16 @@ REFERENCE_OVR, REFERENCE_DEF = (2226.6, 551.6), (2599.1, 551.6)
 
 
 def normalize(img, items=None):
-    """Return img cropped/scaled to the reference framing, or img unchanged if the OVR/DEF labels can't be found."""
+    """Return img cropped/scaled to the reference framing; None if the OVR/DEF labels can't be found (not a team card:
+    e.g. the first screen of a capture, taken before Remote Play was brought to the front)."""
     items = vision_items(img) if items is None else items
     labels = {it[0].strip().upper(): it for it in items if it[0].strip().upper() in ("OVR", "DEF")}
     if "OVR" not in labels or "DEF" not in labels:
-        return img
+        return None
     ovr, dfn = labels["OVR"], labels["DEF"]
     scale = (dfn[1] - ovr[1]) / (REFERENCE_DEF[0] - REFERENCE_OVR[0])
     if scale <= 0:
-        return img
+        return None
     x0 = ovr[1] - REFERENCE_OVR[0] * scale
     y0 = ovr[2] - REFERENCE_OVR[1] * scale
     box = (round(x0), round(y0), round(x0 + REFERENCE_SIZE[0] * scale), round(y0 + REFERENCE_SIZE[1] * scale))
@@ -88,6 +89,8 @@ def read_team_card(img, framed=False):
     """framed=True when img is already in the reference framing (frames of the picker recording)."""
     if not framed:
         img = normalize(img)
+        if img is None:
+            return {"name": None, "rank": None, "overall": None, "offense": None, "defense": None, "prestige": None, "rank_unread": False}
     w, h = img.size
     items = vision_items(img)
 

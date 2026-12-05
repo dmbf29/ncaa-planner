@@ -13,6 +13,8 @@ module OpponentCapture
     def every_seconds = "0"
     # A screenshot takes ~0.8s, and on a real capture the teams were paged through at about one per screenshot, so a card
     # is saved on the first look that matches the one before (no extra settle time) and looks are taken back to back.
-    def extra_args = [ "--debug", "--settle", "0", "--interval", "0.05" ]
+    # --no-ocr: each card is saved as soon as it's queued. With the usual OCR pass a capture fell ~16 cards behind and
+    # lost them at Stop; repeats are still caught by picture, and the cards are read properly afterwards anyway.
+    def extra_args = [ "--debug", "--settle", "0", "--interval", "0.05", "--no-ocr" ]
   end
 end
