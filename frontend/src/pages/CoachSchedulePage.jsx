@@ -286,17 +286,26 @@ function CoachSchedulePage() {
     load();
   }, [load]);
 
-  const run = async (action) => {
+  // `optimistic` shows the change straight away (the server takes a moment); a failed save puts the old data back.
+  const run = async (action, optimistic = null) => {
+    const before = data;
     setBusy(true);
     setError(null);
+    if (optimistic) setData(optimistic(data));
     try {
       setData(await action());
     } catch (err) {
+      if (optimistic) setData(before);
       setError(err.message);
     } finally {
       setBusy(false);
     }
   };
+
+  const withPick = (weekId, pick) => (current) => ({
+    ...current,
+    team: { ...current.team, slots: current.team.slots.map((slot) => (slot.weekId === weekId ? { ...slot, pick } : slot)) },
+  });
 
   const closePicker = useCallback(() => setSelectedWeekId(null), []);
 
@@ -346,8 +355,13 @@ function CoachSchedulePage() {
             slot={selected}
             options={data.options[selected.weekNumber] || []}
             busy={busy}
-            onPick={(option, isAway) => run(() => pickCoachOpponent(token, selected.weekId, option.college.id, isAway))}
-            onRemove={() => run(() => removeCoachOpponent(token, selected.weekId))}
+            onPick={(option, isAway) =>
+              run(
+                () => pickCoachOpponent(token, selected.weekId, option.college.id, isAway),
+                withPick(selected.weekId, { opponent: option.college, isAway, conferenceGame: selected.pick?.opponent.id === option.college.id && selected.pick.conferenceGame }),
+              )
+            }
+            onRemove={() => run(() => removeCoachOpponent(token, selected.weekId), withPick(selected.weekId, null))}
             onClose={closePicker}
           />
           {error && (

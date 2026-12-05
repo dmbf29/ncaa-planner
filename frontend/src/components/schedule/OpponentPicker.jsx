@@ -104,12 +104,12 @@ function TeamCard({ option, pick, busy, onPick }) {
                 type="button"
                 disabled={busy || current}
                 onClick={() => onPick(option, away)}
-                className={`rounded-lg px-3 py-2.5 text-sm font-bold uppercase tracking-wide transition disabled:cursor-default ${
+                className={`rounded-lg px-3 py-2.5 text-sm font-bold uppercase tracking-wide transition active:scale-95 disabled:cursor-default ${
                   current ? "bg-white text-charcoal" : away ? "bg-burnt text-white hover:brightness-110" : "bg-white/15 text-white hover:bg-white/25"
                 }`}
               >
                 {current ? `✓ ${title}` : title}
-                <span className="block text-[10px] font-medium normal-case tracking-normal opacity-75">{current ? "Your pick" : label}</span>
+                <span className="block text-[10px] font-medium normal-case tracking-normal opacity-75">{current ? (busy ? "Saving…" : "Your pick") : label}</span>
               </button>
             );
           })}

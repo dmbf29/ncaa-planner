@@ -29,6 +29,17 @@ module Scheduling
       @season.college_seasons.where.not(coach_id: nil).includes({ college: { logo_attachment: :blob } }, :coach, :schedule_options, schedule_picks: { opponent_college: { logo_attachment: :blob } }).sort_by { |cs| cs.college.name }
     end
 
+    def games_in(weeks)
+      @games ||= Game.where(week_id: weeks.map(&:id))
+                     .includes(home_college: { logo_attachment: :blob }, away_college: { logo_attachment: :blob }).to_a
+    end
+
+    def champion_id
+      return @champion_id if defined?(@champion_id)
+
+      @champion_id = Rules.last_champion_id(@season)
+    end
+
     def conference_by_college
       @conference_by_college ||= @season.college_seasons.pluck(:college_id, :conference).to_h
     end
@@ -39,8 +50,7 @@ module Scheduling
 
     def team_json(college_season, weeks)
       college = college_season.college
-      games = Game.where(week_id: weeks.map(&:id)).where("home_college_id = :id OR away_college_id = :id", id: college.id)
-                  .includes(home_college: { logo_attachment: :blob }, away_college: { logo_attachment: :blob }).index_by(&:week_id)
+      games = games_in(weeks).select { |game| game.home_college_id == college.id || game.away_college_id == college.id }.index_by(&:week_id)
       locked = college_season.schedule_locked_week_ids
       slots = weeks.map { |week| slot_json(week, college, college_season, games[week.id], locked.include?(week.id)) }
 
@@ -51,7 +61,7 @@ module Scheduling
         uploaded: college_season.schedule_uploaded_at.present?,
         confirmed: college_season.schedule_confirmed_at.present?,
         schedule_token: college_season.schedule_token,
-        road_games_required: Rules.road_games_required(college_season),
+        road_games_required: Rules.road_games_required(college_season, champion_id: champion_id),
         games_required: Rules::GAMES_PER_SEASON,
         games_count: slots.count { |slot| slot[:state] == "locked" || slot[:pick] },
         slots: slots

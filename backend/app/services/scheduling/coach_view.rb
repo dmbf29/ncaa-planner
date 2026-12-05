@@ -10,8 +10,8 @@ module Scheduling
     end
 
     def as_json(*)
-      overview = Overview.new(@season)
-      team = overview.public_teams.find { |t| t[:id] == @cs.id }
+      teams = Overview.new(@season).public_teams
+      team = teams.find { |t| t[:id] == @cs.id }
       {
         season: { id: @season.id, year: @season.year },
         team: team,
@@ -23,7 +23,7 @@ module Scheduling
         problems: @rules.confirmable_problems,
         confirmed: @cs.schedule_confirmed_at.present?,
         options: options_by_week,
-        other_teams: overview.public_teams.reject { |t| t[:id] == @cs.id }
+        other_teams: teams.reject { |t| t[:id] == @cs.id }
       }
     end
 

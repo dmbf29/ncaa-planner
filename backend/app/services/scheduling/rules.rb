@@ -7,20 +7,21 @@ module Scheduling
     # (teams' schedules differ too much for a league-wide bye week).
     GAMES_PER_SEASON = 12
 
-    # At least one non-conference road game; the reigning national champion needs two.
-    def self.road_games_required(college_season)
-      champion_last_season?(college_season) ? 2 : 1
+    # At least one non-conference road game; the reigning national champion needs two. Pass `champion_id` (from
+    # last_champion_id) when checking several teams, so the title game is only looked up once.
+    def self.road_games_required(college_season, champion_id: last_champion_id(college_season.season))
+      champion_id == college_season.college_id ? 2 : 1
     end
 
-    def self.champion_last_season?(college_season)
-      previous = college_season.season.previous_season
-      return false unless previous
+    # The college that won the previous season's national championship game, if it's been played.
+    def self.last_champion_id(season)
+      previous = season.previous_season
+      return unless previous
 
       final = Game.joins(:week).where(weeks: { season_id: previous.id }, cfp_round: :championship).includes(:college_game_stats).first
-      return false unless final&.played?
+      return unless final&.played?
 
-      winner = final.college_game_stats.max_by(&:final_score)
-      winner&.college_id == college_season.college_id
+      final.college_game_stats.max_by(&:final_score)&.college_id
     end
   end
 end
