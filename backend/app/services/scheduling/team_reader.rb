@@ -101,7 +101,7 @@ module Scheduling
       words = raw.to_s.split
       3.times do
         break if words.empty?
-        college = resolve_college(words.join(" "))
+        college = resolve_college(words.join(" ")) || resolve_college_misread(words.join(" "))
         return college if college
         words = words.drop(1)
       end

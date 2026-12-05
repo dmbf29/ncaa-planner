@@ -62,6 +62,7 @@ module Scheduling
         college = resolve_college(name[1..])
         rank_unread ||= college.present?
       end
+      college ||= resolve_college_misread(name)
       college ||= without_city(name)
       college ||= near_match(name, raw)
 

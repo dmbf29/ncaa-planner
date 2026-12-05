@@ -18,6 +18,24 @@ module CollegeMatching
       (matched_name.present? && matched_name != UNMATCHED ? colleges_by_matchable_name[matched_name] : nil)
   end
 
+  # Vision draws no difference between I and l (or O and 0) in the game's font ("lowa" for Iowa), so a name that matches
+  # nothing exactly is compared with those letters folded together.
+  def resolve_college_misread(raw_name)
+    colleges_by_folded_name[fold_misreads(raw_name.to_s.strip.downcase)]
+  end
+
+  def fold_misreads(text)
+    text.tr("l0", "io")
+  end
+
+  # Names that fold to the same text for different colleges (LSU / ISU) are left out rather than guessed.
+  def colleges_by_folded_name
+    @colleges_by_folded_name ||= colleges_by_downcased_name.group_by { |key, _college| fold_misreads(key) }
+                                                           .transform_values { |pairs| pairs.map(&:last).uniq }
+                                                           .select { |_folded, matches| matches.one? }
+                                                           .transform_values(&:first)
+  end
+
   def colleges
     @colleges ||= College.order(:name).to_a
   end
