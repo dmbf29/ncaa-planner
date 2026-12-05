@@ -22,6 +22,15 @@ module Scheduling
 
     private
 
+    # With logos, for the commissioner's review grid.
+    def colleges
+      @colleges ||= College.with_attached_logo.order(:name).to_a
+    end
+
+    def colleges_json
+      colleges.map { |college| CollegeJson.call(college) }
+    end
+
     def near_match(name, raw)
       name = name.strip.downcase
       return nil if name.length < 3

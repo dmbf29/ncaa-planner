@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import PageHeader from "../components/PageHeader";
 import Card from "../components/Card";
+import { TeamLogo } from "../components/schedule/TeamVisuals";
 import useLatestSeason from "../lib/useLatestSeason";
 import { fetchScheduling, updateSchedulingByes } from "../lib/apiClient";
 
@@ -54,14 +55,17 @@ function TeamRow({ team }) {
   const summary = slotSummary(team.slots);
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-      <div>
-        <p className="font-semibold text-textPrimary dark:text-white">{team.college.name}</p>
-        <p className="text-xs text-textSecondary">
-          {team.coach}
-          {team.uploaded
-            ? ` · ${summary.locked} locked · ${summary.open} open weeks · ${summary.options} possible opponents (${summary.ranked} ranked)`
-            : " · schedule not uploaded yet"}
-        </p>
+      <div className="flex items-center gap-3">
+        <TeamLogo college={team.college} className="h-10 w-10" />
+        <div>
+          <p className="font-semibold text-textPrimary dark:text-white">{team.college.name}</p>
+          <p className="text-xs text-textSecondary">
+            {team.coach}
+            {team.uploaded
+              ? ` · ${summary.locked} locked · ${summary.open} open weeks · ${summary.options} possible opponents (${summary.ranked} ranked)`
+              : " · schedule not uploaded yet"}
+          </p>
+        </div>
       </div>
       <div className="flex items-center gap-3">
         {team.confirmed && <span className="text-xs font-semibold text-success">Confirmed</span>}

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import PageHeader from "../components/PageHeader";
 import Card from "../components/Card";
 import ScheduleGrid from "../components/ScheduleGrid";
+import { TeamLogo } from "../components/schedule/TeamVisuals";
 import useLatestSeason from "../lib/useLatestSeason";
 import { fetchScheduling } from "../lib/apiClient";
 
@@ -30,11 +31,14 @@ function TeamLinkCard({ team }) {
     <Card>
       <div className="space-y-3 p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="font-semibold text-textPrimary dark:text-white">{team.college.name}</p>
-            <p className="text-xs text-textSecondary">
-              {team.coach} &middot; <span className={`font-semibold ${status.className}`}>{status.label}</span>
-            </p>
+          <div className="flex items-center gap-3">
+            <TeamLogo college={team.college} className="h-10 w-10" />
+            <div>
+              <p className="font-semibold text-textPrimary dark:text-white">{team.college.name}</p>
+              <p className="text-xs text-textSecondary">
+                {team.coach} &middot; <span className={`font-semibold ${status.className}`}>{status.label}</span>
+              </p>
+            </div>
           </div>
           <div className="flex gap-2">
             <button type="button" onClick={() => setOpen(!open)} className="rounded-md border border-border px-3 py-2 text-sm dark:border-darkborder dark:text-white">

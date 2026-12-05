@@ -16,6 +16,7 @@ function extract(img) {
   const { data } = ctx.getImageData(0, 0, size, size);
   const bins = new Map();
   let opaque = 0;
+  let light = 0;
   for (let i = 0; i < data.length; i += 4) {
     const [r, g, b, a] = [data[i], data[i + 1], data[i + 2], data[i + 3]];
     if (a < 160) continue;
@@ -24,6 +25,7 @@ function extract(img) {
     const min = Math.min(r, g, b);
     const value = max / 255;
     const saturation = max === 0 ? 0 : (max - min) / max;
+    if (value > 0.75 && saturation < 0.3) light += 1;
     if (saturation < 0.28 || value < 0.2 || (value > 0.92 && saturation < 0.4)) continue;
     let hue = 0;
     if (max !== min) {
@@ -40,11 +42,23 @@ function extract(img) {
     bins.set(bin, entry);
   }
   let best = null;
-  bins.forEach((entry) => {
-    if (!best || entry.count > best.count) best = entry;
+  let bestBin = null;
+  bins.forEach((entry, bin) => {
+    if (!best || entry.count > best.count) {
+      best = entry;
+      bestBin = bin;
+    }
   });
   if (!best || best.count < opaque * 0.06) return null; // black / white / grey logo
-  return [best.r / best.count, best.g / best.count, best.b / best.count].map(Math.round);
+  // How much of the logo would stand out on its own color: white parts plus clearly different hues.
+  let contrast = light;
+  bins.forEach((entry, bin) => {
+    const apart = Math.min(Math.abs(bin - bestBin), 24 - Math.abs(bin - bestBin));
+    if (apart > 2) contrast += entry.count;
+  });
+  const color = [best.r / best.count, best.g / best.count, best.b / best.count].map(Math.round);
+  color.light = contrast < opaque * 0.15; // a one-color logo would vanish on a dark tile of that color
+  return color;
 }
 
 function load(url) {
@@ -89,9 +103,14 @@ export default function useLogoColor(url) {
   return color;
 }
 
-// Two shades of the team color for a tile background: dark enough that a logo in the same color still stands out.
+// A tile background in the team color: two dark shades, or for a one-color logo two pale tints, so the logo stands out.
 export function tileBackground(color) {
   if (!color) return "linear-gradient(160deg, #3a3a3a, #1c1c1c)";
+  if (color.light) {
+    // One-color logo: a pale tint of the team color, so the logo itself stays visible.
+    const tint = (amount) => `rgb(${color.map((c) => Math.round(c + (255 - c) * amount)).join(",")})`;
+    return `linear-gradient(160deg, ${tint(0.86)}, ${tint(0.66)})`;
+  }
   const shade = (factor) => `rgb(${color.map((c) => Math.round(c * factor)).join(",")})`;
-  return `linear-gradient(160deg, ${shade(0.62)}, ${shade(0.3)})`;
+  return `linear-gradient(160deg, ${shade(0.5)}, ${shade(0.2)})`;
 }

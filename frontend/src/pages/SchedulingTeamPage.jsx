@@ -3,7 +3,8 @@ import { Link, useParams } from "react-router-dom";
 import PageHeader from "../components/PageHeader";
 import Card from "../components/Card";
 import FileDropZone from "../components/FileDropZone";
-import { ConferenceBadge } from "../components/ScheduleGrid";
+import ScheduleGrid, { ConferenceBadge } from "../components/ScheduleGrid";
+import { ColorPanel, RankBubble, Stars, TeamLogo } from "../components/schedule/TeamVisuals";
 import useLatestSeason from "../lib/useLatestSeason";
 import {
   fetchScheduling,
@@ -79,6 +80,74 @@ function progressLabel(progress) {
   if (progress.stage === "queued") return "Waiting for a free slot...";
   if (progress.stage === "reading") return `Reading cards ${progress.done} of ${progress.total}...`;
   return "Starting...";
+}
+
+// One team read from the opponent picker, as a logo tile like the game's grid. An unmatched card shows the name read
+// and a dropdown to pick the team.
+function ReviewTile({ card, college, colleges, onChange, onRemove }) {
+  const [editing, setEditing] = useState(false);
+  return (
+    <div className="space-y-1">
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => setEditing(!editing)}
+        onKeyDown={(e) => e.key === "Enter" && setEditing(!editing)}
+        title={college ? `${college.name} — click to change` : card.rawName}
+        className="relative aspect-square cursor-pointer overflow-hidden rounded-lg ring-1 ring-white/10 hover:ring-white/40"
+      >
+        {college ? (
+          <ColorPanel college={college} className="absolute inset-0">
+            <div className="flex bg-[radial-gradient(circle_at_50%_42%,rgba(255,255,255,0.38),transparent_62%)] h-full w-full items-center justify-center p-[18%] pb-[26%]">
+              <TeamLogo college={college} className="h-full w-full drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]" />
+            </div>
+          </ColorPanel>
+        ) : (
+          <div className="absolute inset-0 flex items-center justify-center border-2 border-dashed border-warning/70 bg-warning/10 p-2 text-center">
+            <p className="text-[11px] font-semibold uppercase text-warning">{card.rawName || "Unreadable"}</p>
+          </div>
+        )}
+        <RankBubble option={{ ranked: card.rank != null || card.rankUnread, rank: card.rank }} className="absolute left-1.5 top-1.5" />
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onRemove();
+          }}
+          title="Remove"
+          className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-sm text-white/85 hover:bg-danger hover:text-white"
+        >
+          ×
+        </button>
+        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-1.5 pb-1 pt-3">
+          <div className="flex items-end justify-between gap-1">
+            <span className="truncate text-[10px] font-semibold uppercase tracking-wide text-white/85">{college ? college.abbrev || college.name : "No match"}</span>
+            <span className="font-varsity text-sm leading-none text-white">{card.overall ?? "–"}</span>
+          </div>
+          <div className="text-amber-300">
+            <Stars value={card.prestige} className="h-2.5 w-2.5" />
+          </div>
+        </div>
+      </div>
+      {(!college || editing) && (
+        <select
+          value={college?.id ?? ""}
+          onChange={(e) => {
+            onChange({ collegeId: e.target.value ? Number(e.target.value) : null });
+            setEditing(false);
+          }}
+          className="w-full rounded-md border border-warning/60 bg-white px-1 py-1 text-xs text-textPrimary dark:bg-darksurface dark:text-white"
+        >
+          <option value="">Pick team…</option>
+          {colleges.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.name}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  );
 }
 
 // Records one open week's possible opponents from the in-game opponent picker, either captured live from Remote Play
@@ -176,6 +245,7 @@ function WeekRecorder({ dynastyId, seasonId, team, slot, onSaved, onClose }) {
   };
 
   const updateCard = (index, patch) => setCards(cards.map((card, i) => (i === index ? { ...card, ...patch } : card)));
+  const collegesById = Object.fromEntries((analysis?.colleges || []).map((college) => [college.id, college]));
 
   return (
     <Card>
@@ -233,48 +303,19 @@ function WeekRecorder({ dynastyId, seasonId, team, slot, onSaved, onClose }) {
             <p className="text-sm text-textSecondary">
               {cards.length} teams read{analysis.unmatched > 0 && `, ${analysis.unmatched} need a match`}. Remove any that aren&rsquo;t options for this week.
             </p>
-            <div className="max-h-96 overflow-y-auto">
-              <table className="w-full border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b border-border text-xs uppercase tracking-wide text-textSecondary dark:border-darkborder">
-                    <th className="p-2">Team</th>
-                    <th className="p-2">Rank</th>
-                    <th className="p-2">OVR/OFF/DEF</th>
-                    <th className="p-2">Stars</th>
-                    <th className="p-2" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {cards.map((card, index) => (
-                    <tr key={`${card.rawName}-${index}`} className="border-b border-border dark:border-darkborder">
-                      <td className="p-2">
-                        <select
-                          value={card.collegeId ?? ""}
-                          onChange={(e) => updateCard(index, { collegeId: e.target.value ? Number(e.target.value) : null })}
-                          className={inputClass}
-                        >
-                          <option value="">— unmatched: {card.rawName} —</option>
-                          {analysis.colleges.map((college) => (
-                            <option key={college.id} value={college.id}>
-                              {college.name}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="p-2 text-textPrimary dark:text-white">{card.rank ? `#${card.rank}` : card.rankUnread ? "Ranked" : "—"}</td>
-                      <td className="p-2 text-textPrimary dark:text-white">
-                        {card.overall ?? "?"}/{card.offense ?? "?"}/{card.defense ?? "?"}
-                      </td>
-                      <td className="p-2 text-textPrimary dark:text-white">{card.prestige ?? "?"}</td>
-                      <td className="p-2">
-                        <button type="button" onClick={() => setCards(cards.filter((_, i) => i !== index))} className="text-xs text-danger hover:underline">
-                          Remove
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="max-h-[32rem] overflow-y-auto rounded-xl bg-[#141414] p-3">
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-6">
+                {cards.map((card, index) => (
+                  <ReviewTile
+                    key={`${card.rawName}-${index}`}
+                    card={card}
+                    college={collegesById[card.collegeId]}
+                    colleges={analysis.colleges}
+                    onChange={(patch) => updateCard(index, patch)}
+                    onRemove={() => setCards(cards.filter((_, i) => i !== index))}
+                  />
+                ))}
+              </div>
             </div>
             {error && <p className="text-sm text-danger">{error}</p>}
             <button
@@ -292,31 +333,15 @@ function WeekRecorder({ dynastyId, seasonId, team, slot, onSaved, onClose }) {
   );
 }
 
-function SlotGrid({ team, onRecord }) {
+function SlotGrid({ team, onRecord, selectedWeekId }) {
   return (
     <Card>
       <div className="space-y-3 p-5">
-        <h3 className="font-varsity text-lg uppercase tracking-[0.06em] text-charcoal dark:text-white">Schedule</h3>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {team.slots.map((slot) => (
-            <div key={slot.weekId} className="rounded-md border border-border p-2 text-sm dark:border-darkborder">
-              <p className="text-xs uppercase tracking-wide text-textSecondary">Week {slot.weekNumber}</p>
-              {slot.state === "bye" && <p className="text-textSecondary">Bye</p>}
-              {slot.state === "locked" && (
-                <p className="font-semibold text-textPrimary dark:text-white">
-                  {slot.isAway ? "@" : "vs"} {slot.opponent.name}
-                  {slot.conferenceGame && <ConferenceBadge />}
-                </p>
-              )}
-              {slot.state === "open" && (
-                <button type="button" onClick={() => onRecord(slot)} className="text-left text-burnt hover:underline">
-                  Open &middot; {slot.optionCount} option{slot.optionCount === 1 ? "" : "s"}
-                  {slot.rankedCount > 0 && ` (${slot.rankedCount} ranked)`}
-                </button>
-              )}
-            </div>
-          ))}
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <h3 className="font-varsity text-lg uppercase tracking-[0.06em] text-charcoal dark:text-white">Schedule</h3>
+          <p className="text-xs text-textSecondary">Click an open week to record its possible opponents.</p>
         </div>
+        <ScheduleGrid slots={team.slots} onSelect={onRecord} selectedWeekId={selectedWeekId} showOptionCounts />
       </div>
     </Card>
   );
@@ -399,7 +424,7 @@ function SchedulingTeamPage() {
         }
       />
 
-      {team.uploaded && !rows && <SlotGrid team={team} onRecord={setRecordingSlot} />}
+      {team.uploaded && !rows && <SlotGrid team={team} onRecord={setRecordingSlot} selectedWeekId={recordingSlot?.weekId} />}
 
       {recordingSlot && !rows && (
         <WeekRecorder

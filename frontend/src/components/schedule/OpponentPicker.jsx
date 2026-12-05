@@ -30,7 +30,7 @@ function Tile({ option, focused, picked, onFocus }) {
       aria-label={option.college.name}
     >
       <ColorPanel college={option.college} className={`absolute inset-0 ${blocked ? "opacity-35 grayscale" : ""}`}>
-        <div className="flex h-full w-full items-center justify-center p-[18%] pb-[24%]">
+        <div className="flex bg-[radial-gradient(circle_at_50%_42%,rgba(255,255,255,0.38),transparent_62%)] h-full w-full items-center justify-center p-[18%] pb-[24%]">
           <TeamLogo college={option.college} className="h-full w-full drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]" />
         </div>
       </ColorPanel>
