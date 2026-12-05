@@ -46,7 +46,8 @@ module Scheduling
       end
 
       college = resolve_college(team_name)
-      { college_id: college&.id, college_raw_name: team_name, rows: rows, colleges: colleges_json, warnings: warnings }
+      { college_id: college&.id, college_raw_name: team_name, rows: rows, colleges: colleges_json, warnings: warnings,
+        conference_college_ids: conference_college_ids(season, college) }
     end
 
     private
@@ -84,6 +85,14 @@ module Scheduling
       )
       row[:issue] = "Week #{number}: couldn't match “#{reading['opponent']}” to a team." if opponent.nil?
       row
+    end
+
+    # Colleges in the team's conference this season, so the review can mark conference games (even after an edit).
+    def conference_college_ids(season, college)
+      conference = college && season.college_seasons.find_by(college_id: college.id)&.conference
+      return [] if conference.blank?
+
+      season.college_seasons.where(conference: conference).where.not(college_id: college.id).pluck(:college_id)
     end
 
     # The name can carry a Top 25 rank ("20 Miami (OH)") and, for another coach's team, an icon Vision reads as a stray

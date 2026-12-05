@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import PageHeader from "../components/PageHeader";
 import Card from "../components/Card";
 import FileDropZone from "../components/FileDropZone";
+import { ConferenceBadge } from "../components/ScheduleGrid";
 import useLatestSeason from "../lib/useLatestSeason";
 import {
   fetchScheduling,
@@ -18,7 +19,7 @@ const inputClass =
 
 const STATE_LABELS = { locked: "Locked", bye: "Bye", option: "Open (suggested)", open: "Open" };
 
-function ReviewRow({ row, colleges, onChange }) {
+function ReviewRow({ row, colleges, conferenceCollegeIds, onChange }) {
   const fixed = row.state === "bye" || row.state === "open";
   return (
     <tr className="border-b border-border align-top dark:border-darkborder">
@@ -49,6 +50,11 @@ function ReviewRow({ row, colleges, onChange }) {
                 </option>
               ))}
             </select>
+            {conferenceCollegeIds.includes(row.opponentCollegeId) && (
+              <p className="mt-1 text-xs text-olive">
+                <ConferenceBadge /> Conference game
+              </p>
+            )}
             {row.opponentRawName && !row.opponentCollegeId && <p className="mt-1 text-xs text-danger">Unmatched: &ldquo;{row.opponentRawName}&rdquo;</p>}
           </>
         )}
@@ -223,6 +229,7 @@ function SlotGrid({ team, onRecord }) {
               {slot.state === "locked" && (
                 <p className="font-semibold text-textPrimary dark:text-white">
                   {slot.isAway ? "@" : "vs"} {slot.opponent.name}
+                  {slot.conferenceGame && <ConferenceBadge />}
                 </p>
               )}
               {slot.state === "open" && (
@@ -395,7 +402,7 @@ function SchedulingTeamPage() {
                 </thead>
                 <tbody>
                   {rows.map((row, index) => (
-                    <ReviewRow key={row.weekNumber} row={row} colleges={analysis.colleges} onChange={(next) => setRows(rows.map((r, i) => (i === index ? next : r)))} />
+                    <ReviewRow key={row.weekNumber} row={row} colleges={analysis.colleges} conferenceCollegeIds={analysis.conferenceCollegeIds || []} onChange={(next) => setRows(rows.map((r, i) => (i === index ? next : r)))} />
                   ))}
                 </tbody>
               </table>

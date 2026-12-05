@@ -1,11 +1,23 @@
 // Read-only week-by-week view of a coached team's schedule (weeks 0-13), shared by the commissioner's links page and
 // the coach's own page. `onSelect` makes open weeks clickable; `selectedWeekId` highlights one.
+export function ConferenceBadge() {
+  return (
+    <span
+      title="Conference game"
+      className="ml-1 inline-block rounded bg-olive/15 px-1 align-middle text-[10px] font-semibold uppercase tracking-wide text-olive"
+    >
+      Conf
+    </span>
+  );
+}
+
 function SlotBody({ slot }) {
   if (slot.state === "bye") return <p className="text-textSecondary">Bye</p>;
   if (slot.state === "locked") {
     return (
       <p className="font-semibold text-textPrimary dark:text-white">
         {slot.isAway ? "@" : "vs"} {slot.opponent.name}
+        {slot.conferenceGame && <ConferenceBadge />}
       </p>
     );
   }
@@ -13,6 +25,7 @@ function SlotBody({ slot }) {
     return (
       <p className="font-semibold text-textPrimary dark:text-white">
         {slot.pick.isAway ? "@" : "vs"} {slot.pick.opponent.name}
+        {slot.pick.conferenceGame && <ConferenceBadge />}
       </p>
     );
   }

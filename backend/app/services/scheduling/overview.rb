@@ -28,6 +28,14 @@ module Scheduling
       @season.college_seasons.where.not(coach_id: nil).includes(:college, :coach, :schedule_options, schedule_picks: :opponent_college).sort_by { |cs| cs.college.name }
     end
 
+    def conference_by_college
+      @conference_by_college ||= @season.college_seasons.pluck(:college_id, :conference).to_h
+    end
+
+    def conference_game?(college_season, opponent_id)
+      college_season.conference.present? && conference_by_college[opponent_id] == college_season.conference
+    end
+
     def team_json(college_season, weeks)
       college = college_season.college
       games = Game.where(week_id: weeks.map(&:id)).where("home_college_id = :id OR away_college_id = :id", id: college.id)
@@ -52,13 +60,17 @@ module Scheduling
       if locked && game
         away = game.away_college_id == college.id
         opponent = away ? game.home_college : game.away_college
-        return { week_id: week.id, week_number: week.number, state: "locked", is_away: away, opponent: { id: opponent.id, name: opponent.name } }
+        return { week_id: week.id, week_number: week.number, state: "locked", is_away: away, opponent: { id: opponent.id, name: opponent.name },
+                 conference_game: conference_game?(college_season, opponent.id) }
       end
 
       options = college_season.schedule_options.select { |option| option.week_id == week.id }
       pick = college_season.schedule_picks.find { |candidate| candidate.week_id == week.id }
       slot = { week_id: week.id, week_number: week.number, state: "open", option_count: options.size, ranked_count: options.count(&:ranked) }
-      slot[:pick] = { opponent: { id: pick.opponent_college.id, name: pick.opponent_college.name }, is_away: pick.is_away } if pick
+      if pick
+        slot[:pick] = { opponent: { id: pick.opponent_college.id, name: pick.opponent_college.name }, is_away: pick.is_away,
+                        conference_game: conference_game?(college_season, pick.opponent_college_id) }
+      end
       slot
     end
   end
