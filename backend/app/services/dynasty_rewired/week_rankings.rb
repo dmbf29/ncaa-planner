@@ -18,7 +18,7 @@ module DynastyRewired
     end
 
     def call
-      number = WeekResults.game_week_number(@rankings_week.dig("stage", "label")) or raise ArgumentError, "#{@rankings_week.dig('stage', 'label')} isn't a game week"
+      number = self.class.week_number(@rankings_week["stage"]) or raise ArgumentError, "#{@rankings_week.dig('stage', 'label')} isn't a game week"
       week = @season.weeks.find_by!(number: number)
       poll = @rankings_week["polls"].find { |p| p["poll"] == @poll_name }
       raise ArgumentError, "no #{@poll_name} poll for Week #{number} yet" unless poll && poll["state"] == "available"
@@ -33,6 +33,12 @@ module DynastyRewired
       result.continuity_mismatches = continuity_mismatches(week, result.rows)
       result.polls = all_polls
       result
+    end
+
+    # The preseason poll comes as a "preseason" stage whose label may still be a placeholder ("Preseason · week label
+    # pending"); it is the poll entering week 0.
+    def self.week_number(stage)
+      WeekResults.game_week_number(stage&.dig("label")) || (0 if stage&.dig("phase") == "preseason")
     end
 
     def self.commit(week, rows)

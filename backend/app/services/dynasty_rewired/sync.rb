@@ -141,7 +141,7 @@ module DynastyRewired
 
     def ranking_plans(rankings, colleges)
       rankings["weeks"].filter_map do |week|
-        number = WeekResults.game_week_number(week.dig("stage", "label")) or next
+        number = WeekRankings.week_number(week["stage"]) or next
         poll = number >= CFP_FIRST_WEEK ? "playoff" : "media"
         begin
           result = WeekRankings.new(week, poll: poll, season: @season, colleges: colleges).call
