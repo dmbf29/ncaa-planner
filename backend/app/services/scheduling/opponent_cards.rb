@@ -4,6 +4,9 @@ module Scheduling
   # case-insensitively. A ranked team's rank digit is sometimes glued to the front of the name as a stray letter
   # ("SINDIANA"), so a name that matches nothing is retried without its first character and flagged rank-unread. The
   # team is still ranked then; only the number is unknown.
+  # A name that still matches nothing is likely a one- or two-letter misread ("VAB" for UAB): it goes to the one college
+  # whose name is that close and whose imported ratings equal the card's OVR/OFF/DEF. Without a ratings match only a
+  # long name (6+ letters) with a single close candidate is accepted, since short names and abbrevs sit close together.
   class OpponentCards
     include CollegeMatching
 
@@ -18,6 +21,25 @@ module Scheduling
 
     private
 
+    def near_match(name, raw)
+      name = name.strip.downcase
+      return nil if name.length < 3
+
+      limit = name.length <= 5 ? 1 : 2
+      candidates = colleges_by_downcased_name.select { |key, _college| DidYouMean::Levenshtein.distance(name, key) <= limit }.values.uniq
+      return nil if candidates.empty?
+
+      ratings = [ raw["overall"], raw["offense"], raw["defense"] ]
+      rated = ratings.all?(&:present?) ? candidates.select { |college| season_ratings[college.id] == ratings } : []
+      return rated.first if rated.one?
+
+      candidates.first if rated.empty? && candidates.one? && name.length >= 6
+    end
+
+    def season_ratings
+      @season_ratings ||= @season.college_seasons.pluck(:college_id, :overall, :offense, :defense).to_h { |id, *values| [ id, values ] }
+    end
+
     def match(raw)
       name = raw["name"].to_s
       college = resolve_college(name)
@@ -26,6 +48,7 @@ module Scheduling
         college = resolve_college(name[1..])
         rank_unread ||= college.present?
       end
+      college ||= near_match(name, raw)
 
       {
         college_id: college&.id, raw_name: name, rank: raw["rank"], rank_unread: rank_unread && raw["rank"].nil?,
