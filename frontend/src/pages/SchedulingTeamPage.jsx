@@ -190,7 +190,7 @@ function WeekRecorder({ dynastyId, seasonId, team, slot, onSaved, onClose }) {
           <>
             <p className="text-sm text-textSecondary">
               Open the opponent picker for week {slot.weekNumber} in Remote Play, start the capture, then move through every team, pausing about
-              a second on each card (the counter goes up when it&rsquo;s saved). Stop when you&rsquo;ve seen them all. Ratings and prestige for each team are updated from the cards.
+              a second on each card (the counter goes up when it&rsquo;s saved). Stop when you&rsquo;ve seen them all. Teams with no imported ratings (like FCS teams) get them from their cards.
             </p>
             {capture?.running ? (
               <div className="flex flex-wrap items-center gap-3">

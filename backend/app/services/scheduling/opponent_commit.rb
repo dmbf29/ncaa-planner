@@ -1,7 +1,8 @@
 module Scheduling
   # Saves the reviewed cards for one open week of one coached team: they become that week's possible opponents
-  # (replacing any earlier recording for the week; the screenshot's suggested opponent is kept), and each card's
-  # ratings and prestige are written onto that college's season so they don't have to be entered by hand later.
+  # (replacing any earlier recording for the week; the screenshot's suggested opponent is kept). Team ratings and prestige
+  # come from the Dynasty Rewired import, so a card only fills in ones still blank (FCS teams have none) and never
+  # overwrites an imported value with a possible misread.
   class OpponentCommit
     RATING_FIELDS = %i[overall offense defense prestige].freeze
 
@@ -32,7 +33,7 @@ module Scheduling
     def update_ratings(cards)
       @college_season.season.college_seasons.where(college_id: cards.pluck(:college_id)).index_by(&:college_id).each do |college_id, college_season|
         card = cards.find { |c| c[:college_id] == college_id }
-        updates = card.slice(*RATING_FIELDS).compact
+        updates = card.slice(*RATING_FIELDS).compact.select { |field, _value| college_season[field].nil? }
         college_season.update!(updates) if updates.present?
       end
     end
