@@ -13,7 +13,9 @@ module DynastyRewired
   #   awards     - the season's award winners, matched to roster players (never overwrites a saved winner)
   #   weekly     - Players of the Week: national plus the user coaches' conferences, week by week
   #   team_ratings - every school's overall/offense/defense and prestige (EA's numbers; replaces what's saved)
-  #   portal     - flags every player who entered the transfer portal (matched by Dynasty Rewired player id)
+  #   portal     - flags every player who entered the transfer portal (matched by Dynasty Rewired player id); uploaded
+  #                "transfer" statuses of coached players who never entered become "staying", and
+  #                moves uploaded "transfer" statuses of players who never entered to "staying"
   class Sync
     SECTIONS = %w[results box_scores rankings recruiting signings awards weekly team_ratings portal].freeze
     CFP_FIRST_WEEK = 10
@@ -253,6 +255,10 @@ module DynastyRewired
           player = row[:student_season]
           { team: player.college_season.college.name, name: player.student.name, position: player.position, class_year: player.class_year,
             overall: player.overall, stars: row[:entry]["stars"], national_rank: row[:entry]["nationalRank"] }
+        end,
+        stayed: result.stayed.sort_by { |status| [ status.college_season.college.name, -status.student_season.overall.to_i ] }.map do |status|
+          player = status.student_season
+          { team: status.college_season.college.name, name: player.student.name, position: player.position, class_year: player.class_year, overall: player.overall }
         end
       }
     end

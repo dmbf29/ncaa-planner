@@ -13,6 +13,14 @@ module Podcast
       "TY" => { name: "Ty", voice: "Orus", style: "sharp, upbeat and analytical, with quick energy" }
     }.freeze
     ATTEMPTS = 3
+    # Keys tried in order. A key that answers 429 (quota/rate limit) is skipped for the rest of this process, so a
+    # long episode render moves to the fallback once and stays there.
+    KEY_VARS = %w[GEMINI_API_KEY GEMINI_API_KEY_FALLBACK].freeze
+
+    @exhausted_keys = []
+    class << self
+      attr_reader :exhausted_keys
+    end
 
     def self.call(turns)
       new(turns).call
@@ -67,13 +75,28 @@ module Podcast
     end
 
     def post(body)
-      uri = URI(URL)
-      request = Net::HTTP::Post.new(uri, "Content-Type" => "application/json", "x-goog-api-key" => ENV.fetch("GEMINI_API_KEY"))
-      request.body = JSON.generate(body)
-      response = Net::HTTP.start(uri.host, uri.port, use_ssl: true, read_timeout: 300) { |http| http.request(request) }
-      raise "Gemini #{response.code}: #{response.body.to_s[0, 600]}" unless response.is_a?(Net::HTTPSuccess)
+      keys = KEY_VARS.filter_map { |var| ENV[var].presence }
+      raise KeyError, "GEMINI_API_KEY is not set" if keys.empty?
 
-      response
+      available = keys - self.class.exhausted_keys
+      available = keys if available.empty? # all hit a limit earlier: try them again (per-minute limits reset)
+      response = nil
+      available.each_with_index do |key, index|
+        response = post_with_key(body, key)
+        return response if response.is_a?(Net::HTTPSuccess)
+        break unless response.code == "429"
+
+        self.class.exhausted_keys << key unless self.class.exhausted_keys.include?(key)
+        $stderr.puts "[gemini] key #{index + 1} hit its limit, switching to fallback" if available[index + 1]
+      end
+      raise "Gemini #{response.code}: #{response.body.to_s[0, 600]}"
+    end
+
+    def post_with_key(body, key)
+      uri = URI(URL)
+      request = Net::HTTP::Post.new(uri, "Content-Type" => "application/json", "x-goog-api-key" => key)
+      request.body = JSON.generate(body)
+      Net::HTTP.start(uri.host, uri.port, use_ssl: true, read_timeout: 300) { |http| http.request(request) }
     end
 
     def find_base64_audio(node)

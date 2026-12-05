@@ -21,7 +21,7 @@ const SECTION_NOUNS = {
   awards: ["award winner", "award winners"],
   weekly: ["Player of the Week", "Players of the Week"],
   teamRatings: ["team rating", "team ratings"],
-  portal: ["portal entry", "portal entries"],
+  portal: ["portal update", "portal updates"],
 };
 
 const WEEK_NAMES = { 15: "Conference championships", 16: "Bowl Week 1", 17: "Bowl Week 2", 18: "CFP Semifinals", 19: "National Championship" };
@@ -439,8 +439,8 @@ function PortalSection({ portal, checked, onToggle }) {
   return (
     <SectionCard
       title="Transfer portal"
-      hint="Every player who entered the portal, matched to your rosters by Dynasty Rewired's player id, and flagged as in the portal. Ratings come from the roster import."
-      count={portal.new}
+      hint="Every player who entered the portal, matched to your rosters by Dynasty Rewired's player id, and flagged as in the portal. Your players uploaded as transfers who never entered were talked into staying, and move to staying. Ratings come from the roster import."
+      count={portal.new + portal.stayed.length}
       checked={checked}
       onToggle={onToggle}
     >
@@ -463,6 +463,21 @@ function PortalSection({ portal, checked, onToggle }) {
             </li>
           ))}
         </ul>
+      )}
+      {portal.stayed.length > 0 && (
+        <div className="space-y-0.5">
+          <p className="text-sm font-semibold text-textPrimary dark:text-white">Persuaded to stay (uploaded as transfers, never entered)</p>
+          <ul className="space-y-0.5 text-sm text-textPrimary dark:text-white">
+            {portal.stayed.map((player) => (
+              <li key={`${player.team}-${player.name}`}>
+                <span className="font-semibold">{player.team}</span>
+                <span className="text-textSecondary">
+                  {" "}· {player.name} ({player.position}, {player.classYear}, {player.overall} OVR)
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {portal.unmatched > 0 && <Warning>{portal.unmatched} entries don&rsquo;t match a player on your rosters; run the roster import first.</Warning>}
     </SectionCard>
@@ -491,7 +506,7 @@ function DynastyRewiredSyncPage() {
       awards: next.awards.new.length > 0,
       weekly: next.weekly.new.length > 0,
       teamRatings: next.teamRatings.new + next.teamRatings.changed.length > 0,
-      portal: next.portal.new > 0,
+      portal: next.portal.new + next.portal.stayed.length > 0,
     });
   };
 
