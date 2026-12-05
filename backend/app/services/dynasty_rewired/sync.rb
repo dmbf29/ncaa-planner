@@ -16,8 +16,10 @@ module DynastyRewired
   #   portal     - flags every player who entered the transfer portal (matched by Dynasty Rewired player id); uploaded
   #                "transfer" statuses of coached players who never entered become "staying", and
   #                moves uploaded "transfer" statuses of players who never entered to "staying"
+  #   signing_day - from next season's rosters, for the coached programs: transfers in (saved as transfer signings)
+  #                and high school signees' overalls (filled where blank), for the Signing Day Breakdown
   class Sync
-    SECTIONS = %w[results box_scores rankings recruiting signings awards weekly team_ratings portal].freeze
+    SECTIONS = %w[results box_scores rankings recruiting signings awards weekly team_ratings portal signing_day].freeze
     CFP_FIRST_WEEK = 10
 
     def initialize(season, client: Client.new)
@@ -37,7 +39,8 @@ module DynastyRewired
         awards: awards_json,
         weekly: weekly_json,
         team_ratings: team_ratings_json,
-        portal: portal_json
+        portal: portal_json,
+        signing_day: signing_day_json
       }
     end
 
@@ -62,6 +65,12 @@ module DynastyRewired
       saved[:weekly] = apply_weekly if sections.include?("weekly")
       saved[:team_ratings] = TeamRatings.commit(plan[:team_ratings].rows) if sections.include?("team_ratings")
       saved[:portal] = TransferPortal.commit(plan[:portal]) if sections.include?("portal")
+      if sections.include?("signing_day")
+        # Signings saved just above aren't in the plan yet, and their overalls should land in the same import.
+        details = sections.include?("signings") ? signing_day_details(@client.recruiting(@season.year)) : plan[:signing_day]
+        saved[:signing_day] = SigningDayDetails.commit(details, @season)
+        @season.touch # the dashboard payload is cached on season.updated_at
+      end
       @plan = nil
       saved
     end
@@ -84,9 +93,14 @@ module DynastyRewired
           awards: AwardWinners.new(awards, season: @season, colleges: colleges).call,
           weekly: WeeklyAwards.new(awards, season: @season, colleges: colleges).call,
           team_ratings: TeamRatings.new(schedule, season: @season, colleges: colleges).call,
-          portal: TransferPortal.new(recruiting, season: @season).call
+          portal: TransferPortal.new(recruiting, season: @season).call,
+          signing_day: signing_day_details(recruiting, colleges)
         }
       end
+    end
+
+    def signing_day_details(recruiting, colleges = CollegeLookup.new)
+      SigningDayDetails.new(recruiting, season: @season, client: @client, colleges: colleges).call
     end
 
     def week_results(schedule, colleges, rounds)
@@ -260,6 +274,38 @@ module DynastyRewired
           player = status.student_season
           { team: status.college_season.college.name, name: player.student.name, position: player.position, class_year: player.class_year, overall: player.overall }
         end
+      }
+    end
+
+    def signing_day_json
+      result = plan[:signing_day]
+      by_status = result.transfers.group_by(&:status)
+      {
+        available: result.available?,
+        message: result.message,
+        year: result.year,
+        stage: result.stage,
+        transfers: {
+          new: Array(by_status[:new]).size,
+          same: Array(by_status[:same]).size,
+          teams: Array(by_status[:new]).group_by(&:college_season).sort_by { |college_season, _| college_season.college.name }.map do |college_season, rows|
+            { team: college_season.college.name,
+              players: rows.sort_by { |row| -row.previous.overall.to_i }.map do |row|
+                { name: row.previous.student.name, position: Rosters::POSITIONS[row.player["positionCode"].to_i] || row.previous.position,
+                  from: row.previous.college_season.college.name, overall: row.previous.overall,
+                  stars: row.portal_entry&.dig("stars").presence_in(1..5), national_rank: row.portal_entry&.dig("nationalRank") }
+              end }
+          end
+        },
+        overalls: {
+          new: result.overalls.size,
+          already: result.already_rated,
+          teams: result.overalls.group_by(&:college_season).sort_by { |college_season, _| college_season.college.name }.map do |college_season, rows|
+            { team: college_season.college.name,
+              players: rows.sort_by { |row| -row.player["overall"].to_i }.map { |row| { name: row.signed_recruit.name, position: row.signed_recruit.position, overall: row.player["overall"] } } }
+          end,
+          unmatched: result.unmatched_signees.map { |college_season, recruit| { team: college_season.college.name, name: recruit.name, position: recruit.position } }
+        }
       }
     end
 
