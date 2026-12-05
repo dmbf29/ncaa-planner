@@ -21,6 +21,7 @@ const SECTION_NOUNS = {
   awards: ["award winner", "award winners"],
   weekly: ["Player of the Week", "Players of the Week"],
   teamRatings: ["team rating", "team ratings"],
+  conferences: ["school's conference", "schools' conferences"],
   portal: ["portal update", "portal updates"],
   signingDay: ["signing day detail", "signing day details"],
 };
@@ -410,6 +411,41 @@ function WeeklySection({ weekly, checked, onToggle }) {
 
 const RATING_LABELS = { overall: "OVR", offense: "OFF", defense: "DEF", prestige: "Prestige" };
 
+function ConferencesSection({ conferences, checked, onToggle }) {
+  const moves = conferences.changed.filter((team) => !team.divisionOnly);
+  const divisionOnly = conferences.changed.filter((team) => team.divisionOnly);
+  const line = (team) => (
+    <li key={team.team}>
+      <span className={team.coached ? "font-semibold text-burnt" : "font-semibold"}>{team.team}</span>
+      <span className="text-textSecondary"> · {team.from} → {team.to}</span>
+    </li>
+  );
+  return (
+    <SectionCard
+      title="Conferences"
+      hint="Each school's conference and division, as the game has them now (updated when the league advances). These replace what you've saved; schools the API doesn't list, like FCS teams, aren't touched."
+      count={conferences.changed.length}
+      checked={checked}
+      onToggle={onToggle}
+    >
+      {moves.length > 0 && (
+        <>
+          <p className="text-xs font-semibold uppercase tracking-wide text-textSecondary">New conference</p>
+          <ul className="space-y-0.5 text-sm text-textPrimary dark:text-white">{moves.map(line)}</ul>
+        </>
+      )}
+      {divisionOnly.length > 0 && (
+        <>
+          <p className="text-xs font-semibold uppercase tracking-wide text-textSecondary">Division only</p>
+          <ul className="space-y-0.5 text-sm text-textPrimary dark:text-white">{divisionOnly.map(line)}</ul>
+        </>
+      )}
+      {conferences.same > 0 && <p className="text-xs text-textSecondary">{conferences.same} schools already up to date.</p>}
+      {conferences.unmatched?.length > 0 && <Warning>Schools not in your list, skipped: {conferences.unmatched.join(", ")}.</Warning>}
+    </SectionCard>
+  );
+}
+
 function TeamRatingsSection({ ratings, checked, onToggle }) {
   const count = ratings.new + ratings.changed.length;
   return (
@@ -547,7 +583,7 @@ function SigningDaySection({ signingDay, checked, onToggle }) {
 function DynastyRewiredSyncPage() {
   const { dynastyId, seasonId, year, error: seasonError } = useLatestSeason();
   const [preview, setPreview] = useState(null);
-  const [checked, setChecked] = useState({ results: false, boxScores: false, rankings: false, recruiting: false, signings: false, awards: false, weekly: false, teamRatings: false, portal: false, signingDay: false });
+  const [checked, setChecked] = useState({ results: false, boxScores: false, rankings: false, recruiting: false, signings: false, awards: false, weekly: false, teamRatings: false, conferences: false, portal: false, signingDay: false });
   const [narratives, setNarratives] = useState(true);
   const [narrativeErrors, setNarrativeErrors] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -566,6 +602,7 @@ function DynastyRewiredSyncPage() {
       awards: next.awards.new.length > 0,
       weekly: next.weekly.new.length > 0,
       teamRatings: next.teamRatings.new + next.teamRatings.changed.length > 0,
+      conferences: next.conferences.changed.length > 0,
       portal: next.portal.new + next.portal.stayed.length > 0,
       signingDay: next.signingDay.available && next.signingDay.transfers.new + next.signingDay.overalls.new > 0,
     });
@@ -588,7 +625,7 @@ function DynastyRewiredSyncPage() {
   }, [dynastyId, check]);
 
   const importSelected = async () => {
-    const sections = Object.entries({ results: "results", boxScores: "box_scores", rankings: "rankings", recruiting: "recruiting", signings: "signings", awards: "awards", weekly: "weekly", teamRatings: "team_ratings", portal: "portal", signingDay: "signing_day" })
+    const sections = Object.entries({ results: "results", boxScores: "box_scores", rankings: "rankings", recruiting: "recruiting", signings: "signings", awards: "awards", weekly: "weekly", teamRatings: "team_ratings", conferences: "conferences", portal: "portal", signingDay: "signing_day" })
       .filter(([key]) => checked[key])
       .map(([, name]) => name);
     setImporting(true);
@@ -607,6 +644,7 @@ function DynastyRewiredSyncPage() {
           saved.awards != null && plural(saved.awards, SECTION_NOUNS.awards),
           saved.weekly != null && plural(saved.weekly, SECTION_NOUNS.weekly),
           saved.teamRatings != null && plural(saved.teamRatings, SECTION_NOUNS.teamRatings),
+          saved.conferences != null && plural(saved.conferences, SECTION_NOUNS.conferences),
           saved.portal != null && plural(saved.portal, SECTION_NOUNS.portal),
           saved.signingDay != null && plural(saved.signingDay, SECTION_NOUNS.signingDay),
         ]
@@ -683,6 +721,7 @@ function DynastyRewiredSyncPage() {
           <PortalSection portal={preview.portal} checked={checked.portal} onToggle={() => setChecked((c) => ({ ...c, portal: !c.portal }))} />
           <SigningDaySection signingDay={preview.signingDay} checked={checked.signingDay} onToggle={() => setChecked((c) => ({ ...c, signingDay: !c.signingDay }))} />
           <TeamRatingsSection ratings={preview.teamRatings} checked={checked.teamRatings} onToggle={() => setChecked((c) => ({ ...c, teamRatings: !c.teamRatings }))} />
+          <ConferencesSection conferences={preview.conferences} checked={checked.conferences} onToggle={() => setChecked((c) => ({ ...c, conferences: !c.conferences }))} />
           <WeeklySection weekly={preview.weekly} checked={checked.weekly} onToggle={() => setChecked((c) => ({ ...c, weekly: !c.weekly }))} />
           <AwardsSection awards={preview.awards} checked={checked.awards} onToggle={() => setChecked((c) => ({ ...c, awards: !c.awards }))} />
 

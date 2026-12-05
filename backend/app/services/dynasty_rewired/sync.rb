@@ -13,13 +13,14 @@ module DynastyRewired
   #   awards     - the season's award winners, matched to roster players (never overwrites a saved winner)
   #   weekly     - Players of the Week: national plus the user coaches' conferences, week by week
   #   team_ratings - every school's overall/offense/defense and prestige (EA's numbers; replaces what's saved)
+  #   conferences  - every school's conference and division, as the game has them now (replaces what's saved)
   #   portal     - flags every player who entered the transfer portal (matched by Dynasty Rewired player id); uploaded
   #                "transfer" statuses of coached players who never entered become "staying", and
   #                moves uploaded "transfer" statuses of players who never entered to "staying"
   #   signing_day - from next season's rosters, for the coached programs: transfers in (saved as transfer signings)
   #                and high school signees' overalls (filled where blank), for the Signing Day Breakdown
   class Sync
-    SECTIONS = %w[results box_scores rankings recruiting signings awards weekly team_ratings portal signing_day].freeze
+    SECTIONS = %w[results box_scores rankings recruiting signings awards weekly team_ratings conferences portal signing_day].freeze
     CFP_FIRST_WEEK = 10
 
     def initialize(season, client: Client.new)
@@ -39,6 +40,7 @@ module DynastyRewired
         awards: awards_json,
         weekly: weekly_json,
         team_ratings: team_ratings_json,
+        conferences: conferences_json,
         portal: portal_json,
         signing_day: signing_day_json
       }
@@ -64,6 +66,7 @@ module DynastyRewired
       saved[:awards] = apply_awards if sections.include?("awards")
       saved[:weekly] = apply_weekly if sections.include?("weekly")
       saved[:team_ratings] = TeamRatings.commit(plan[:team_ratings].rows) if sections.include?("team_ratings")
+      saved[:conferences] = Conferences.commit(plan[:conferences].rows) if sections.include?("conferences")
       saved[:portal] = TransferPortal.commit(plan[:portal]) if sections.include?("portal")
       if sections.include?("signing_day")
         # Signings saved just above aren't in the plan yet, and their overalls should land in the same import.
@@ -93,6 +96,7 @@ module DynastyRewired
           awards: AwardWinners.new(awards, season: @season, colleges: colleges).call,
           weekly: WeeklyAwards.new(awards, season: @season, colleges: colleges).call,
           team_ratings: TeamRatings.new(schedule, season: @season, colleges: colleges).call,
+          conferences: Conferences.new(schedule, season: @season, colleges: colleges).call,
           portal: TransferPortal.new(recruiting, season: @season).call,
           signing_day: signing_day_details(recruiting, colleges)
         }
@@ -307,6 +311,26 @@ module DynastyRewired
           unmatched: result.unmatched_signees.map { |college_season, recruit| { team: college_season.college.name, name: recruit.name, position: recruit.position } }
         }
       }
+    end
+
+    def conferences_json
+      result = plan[:conferences]
+      changed = result.rows.select { |row| row.status == :changed }.sort_by { |row| row.college_season.college.name }
+      {
+        captured_at: result.captured_at,
+        same: result.rows.count { |row| row.status == :same },
+        changed: changed.map do |row|
+          saved = row.college_season.slice(:conference, :division).symbolize_keys
+          incoming = saved.merge(row.changes.transform_values(&:last))
+          { team: row.college_season.college.name, coached: row.college_season.coach_id.present?,
+            from: conference_label(saved), to: conference_label(incoming), division_only: !row.changes.key?(:conference) }
+        end,
+        unmatched: result.unmatched
+      }
+    end
+
+    def conference_label(values)
+      [ values[:conference].presence || "None", values[:division].presence&.then { |division| "(#{division})" } ].compact.join(" ")
     end
 
     def team_ratings_json
