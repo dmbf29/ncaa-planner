@@ -25,7 +25,7 @@ module Scheduling
     private
 
     def coached_college_seasons
-      @season.college_seasons.where.not(coach_id: nil).includes(:college, :coach, :schedule_options, schedule_picks: :opponent_college).sort_by { |cs| cs.college.name }
+      @season.college_seasons.where.not(coach_id: nil).includes({ college: { logo_attachment: :blob } }, :coach, :schedule_options, schedule_picks: { opponent_college: { logo_attachment: :blob } }).sort_by { |cs| cs.college.name }
     end
 
     def conference_by_college
@@ -39,12 +39,12 @@ module Scheduling
     def team_json(college_season, weeks)
       college = college_season.college
       games = Game.where(week_id: weeks.map(&:id)).where("home_college_id = :id OR away_college_id = :id", id: college.id)
-                  .includes(:home_college, :away_college).index_by(&:week_id)
+                  .includes(home_college: { logo_attachment: :blob }, away_college: { logo_attachment: :blob }).index_by(&:week_id)
       locked = college_season.schedule_locked_week_ids
 
       {
         id: college_season.id,
-        college: { id: college.id, name: college.name },
+        college: CollegeJson.call(college),
         coach: college_season.coach&.name,
         uploaded: college_season.schedule_uploaded_at.present?,
         confirmed: college_season.schedule_confirmed_at.present?,
@@ -60,7 +60,7 @@ module Scheduling
       if locked && game
         away = game.away_college_id == college.id
         opponent = away ? game.home_college : game.away_college
-        return { week_id: week.id, week_number: week.number, state: "locked", is_away: away, opponent: { id: opponent.id, name: opponent.name },
+        return { week_id: week.id, week_number: week.number, state: "locked", is_away: away, opponent: CollegeJson.call(opponent),
                  conference_game: conference_game?(college_season, opponent.id) }
       end
 
@@ -68,7 +68,7 @@ module Scheduling
       pick = college_season.schedule_picks.find { |candidate| candidate.week_id == week.id }
       slot = { week_id: week.id, week_number: week.number, state: "open", option_count: options.size, ranked_count: options.count(&:ranked) }
       if pick
-        slot[:pick] = { opponent: { id: pick.opponent_college.id, name: pick.opponent_college.name }, is_away: pick.is_away,
+        slot[:pick] = { opponent: CollegeJson.call(pick.opponent_college), is_away: pick.is_away,
                         conference_game: conference_game?(college_season, pick.opponent_college_id) }
       end
       slot

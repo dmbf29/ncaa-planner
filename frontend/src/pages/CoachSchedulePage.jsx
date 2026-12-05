@@ -1,88 +1,251 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import Card from "../components/Card";
-import ScheduleGrid from "../components/ScheduleGrid";
+import OpponentPicker from "../components/schedule/OpponentPicker";
+import { ColorPanel, TeamLogo } from "../components/schedule/TeamVisuals";
 import { fetchCoachSchedule, pickCoachOpponent, removeCoachOpponent, confirmCoachSchedule } from "../lib/apiClient";
+import useLogoColor from "../lib/useLogoColor";
 
-const STATUS_STYLES = {
-  ok: "border-border dark:border-darkborder",
-  warning: "border-warning/60 bg-warning/10",
-  blocked: "border-border opacity-60 dark:border-darkborder",
-};
+// A coach's share-link page (no login): their 14 weeks with logos, a logo-grid picker for each open week, a road-game
+// meter, a confirm bar, and everyone else's schedules. Built phone-first, since most coaches open the link on a phone.
 
-function OptionRow({ option, onPick, busy }) {
-  const blocked = option.status === "blocked";
+function LockIcon({ className = "h-3.5 w-3.5" }) {
   return (
-    <div className={`rounded-md border p-3 ${STATUS_STYLES[option.status]}`}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <p className="font-semibold text-textPrimary dark:text-white">
-            {option.ranked && (
-              <span className="mr-2 rounded bg-burnt px-1.5 py-0.5 text-xs font-bold text-white">{option.rank ? `#${option.rank}` : "Ranked"}</span>
-            )}
-            {option.college.name}
+    <svg viewBox="0 0 20 20" className={`${className} fill-current`} aria-hidden="true">
+      <path d="M6 8V6a4 4 0 118 0v2h1a1 1 0 011 1v8a1 1 0 01-1 1H5a1 1 0 01-1-1V9a1 1 0 011-1h1zm2 0h4V6a2 2 0 10-4 0v2z" />
+    </svg>
+  );
+}
+
+function HomeAway({ isAway }) {
+  return (
+    <span
+      className={`inline-flex h-5 min-w-[1.75rem] items-center justify-center rounded px-1 text-[11px] font-bold uppercase ${
+        isAway ? "bg-charcoal text-white dark:bg-white dark:text-charcoal" : "bg-warmgray text-charcoal dark:bg-white/15 dark:text-white"
+      }`}
+    >
+      {isAway ? "@" : "vs"}
+    </span>
+  );
+}
+
+function ConfChip() {
+  return <span className="rounded bg-olive/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-olive">Conf</span>;
+}
+
+function OpponentLine({ opponent, isAway, conferenceGame }) {
+  const color = useLogoColor(opponent.logoUrl);
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-3">
+      <span
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg p-1.5"
+        style={{ background: color ? `rgba(${color.join(",")},0.14)` : "rgba(42,42,42,0.06)" }}
+      >
+        <TeamLogo college={opponent} className="h-full w-full" />
+      </span>
+      <div className="min-w-0">
+        <p className="flex items-center gap-1.5 truncate font-semibold text-textPrimary dark:text-white">
+          <HomeAway isAway={isAway} />
+          <span className="truncate">{opponent.name}</span>
+        </p>
+        {conferenceGame && (
+          <p className="mt-0.5">
+            <ConfChip />
           </p>
-          <p className="text-xs text-textSecondary">
-            {option.overall ?? "?"} OVR &middot; {option.offense ?? "?"} OFF &middot; {option.defense ?? "?"} DEF
-            {option.prestige != null && ` · ${option.prestige}★`}
-          </p>
-        </div>
-        {!blocked && (
-          <div className="flex gap-2">
-            <button type="button" disabled={busy} onClick={() => onPick(option, false)} className="rounded-md border border-border px-3 py-1.5 text-sm dark:border-darkborder dark:text-white">
-              Home
-            </button>
-            <button type="button" disabled={busy} onClick={() => onPick(option, true)} className="rounded-md bg-burnt px-3 py-1.5 text-sm font-semibold text-white">
-              Away
-            </button>
-          </div>
         )}
       </div>
-      {option.reasons.map((reason) => (
-        <p key={reason} className={`mt-1 text-xs ${blocked ? "text-textSecondary" : "font-semibold text-warning"}`}>
-          {blocked ? "" : "⚠ "}
-          {reason}
+    </div>
+  );
+}
+
+function WeekRow({ slot, onOpen }) {
+  const week = (
+    <div className="w-11 shrink-0 text-center">
+      <p className="text-[9px] font-bold uppercase tracking-[0.15em] text-textSecondary">Week</p>
+      <p className="font-varsity text-2xl leading-none text-charcoal dark:text-white">{slot.weekNumber}</p>
+    </div>
+  );
+
+  if (slot.state === "bye") {
+    return (
+      <div className="flex items-center gap-3 rounded-xl border border-dashed border-border px-3 py-3 dark:border-darkborder">
+        {week}
+        <p className="text-sm font-semibold uppercase tracking-[0.15em] text-textSecondary">Bye week</p>
+      </div>
+    );
+  }
+
+  if (slot.state === "locked") {
+    return (
+      <div className="flex items-center gap-3 rounded-xl border border-border bg-surface px-3 py-2.5 dark:border-darkborder dark:bg-darksurface">
+        {week}
+        <OpponentLine opponent={slot.opponent} isAway={slot.isAway} conferenceGame={slot.conferenceGame} />
+        <span className="text-textSecondary" title="Set in the game">
+          <LockIcon />
+        </span>
+      </div>
+    );
+  }
+
+  if (slot.pick) {
+    return (
+      <button
+        type="button"
+        onClick={() => onOpen(slot)}
+        className="flex w-full items-center gap-3 rounded-xl border-2 border-burnt/70 bg-surface px-3 py-2 text-left shadow-sm transition hover:border-burnt dark:bg-darksurface"
+      >
+        {week}
+        <OpponentLine opponent={slot.pick.opponent} isAway={slot.pick.isAway} conferenceGame={slot.pick.conferenceGame} />
+        <span className="shrink-0 rounded-full bg-burnt/10 px-3 py-1 text-xs font-bold text-burnt">Change</span>
+      </button>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(slot)}
+      className="flex w-full items-center gap-3 rounded-xl border-2 border-dashed border-burnt/60 bg-burnt/5 px-3 py-2.5 text-left transition hover:bg-burnt/10"
+    >
+      {week}
+      <div className="min-w-0 flex-1">
+        <p className="font-bold text-burnt">Pick an opponent</p>
+        <p className="text-xs text-textSecondary">
+          {slot.optionCount} option{slot.optionCount === 1 ? "" : "s"}
+          {slot.rankedCount > 0 && ` · ${slot.rankedCount} ranked`}
         </p>
+      </div>
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-burnt text-lg font-bold text-white">+</span>
+    </button>
+  );
+}
+
+function RoadMeter({ count, required }) {
+  const total = Math.max(required, count);
+  return (
+    <div className="flex items-center gap-1.5" aria-label={`${count} of ${required} road games`}>
+      {Array.from({ length: total }, (_, index) => (
+        <span
+          key={index}
+          className={`flex h-7 w-7 items-center justify-center rounded-full border-2 text-xs font-bold ${
+            index < count ? "border-white bg-white text-charcoal" : "border-white/50 text-white/50"
+          }`}
+        >
+          @
+        </span>
       ))}
     </div>
   );
 }
 
-function WeekPanel({ slot, options, onPick, onRemove, busy }) {
-  const pick = slot.pick;
+function Hero({ data }) {
+  const { team } = data;
+  const roadOk = data.roadGames >= data.roadGamesRequired;
   return (
-    <Card>
-      <div className="space-y-3 p-4">
-        <h3 className="font-varsity text-lg uppercase tracking-[0.06em] text-charcoal dark:text-white">Week {slot.weekNumber}</h3>
-        {pick && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-border/30 p-3 text-sm dark:bg-white/10">
-            <p className="font-semibold text-textPrimary dark:text-white">
-              {pick.isAway ? "@" : "vs"} {pick.opponent.name}
-            </p>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => onPick({ college: pick.opponent }, !pick.isAway)}
-                className="rounded-md border border-border px-3 py-1.5 dark:border-darkborder dark:text-white"
-              >
-                Switch to {pick.isAway ? "home" : "away"}
-              </button>
-              <button type="button" disabled={busy} onClick={onRemove} className="rounded-md border border-danger px-3 py-1.5 text-danger">
-                Remove
-              </button>
-            </div>
-          </div>
-        )}
-        <p className="text-xs text-textSecondary">Choose an opponent. Teams already on another coach&rsquo;s schedule are flagged, and can only go after that coach&rsquo;s week.</p>
-        <div className="max-h-[28rem] space-y-2 overflow-y-auto">
-          {options.length === 0 && <p className="text-sm text-textSecondary">No opponents have been loaded for this week yet.</p>}
-          {options.map((option) => (
-            <OptionRow key={option.college.id} option={option} onPick={onPick} busy={busy} />
-          ))}
+    <ColorPanel college={team.college} className="relative overflow-hidden rounded-2xl text-white shadow-card">
+      <TeamLogo college={team.college} className="pointer-events-none absolute -right-8 -top-6 h-48 w-48 opacity-15 sm:h-64 sm:w-64" />
+      <div className="relative flex items-center gap-4 p-5 sm:p-6">
+        <TeamLogo college={team.college} className="h-16 w-16 drop-shadow-[0_3px_8px_rgba(0,0,0,0.5)] sm:h-24 sm:w-24" />
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/70">{data.season.year} non-conference schedule</p>
+          <h1 className="font-varsity text-2xl uppercase leading-tight tracking-[0.04em] sm:text-4xl">{team.college.name}</h1>
+          <p className="text-sm text-white/75">Coach {team.coach}</p>
         </div>
       </div>
-    </Card>
+      <div className="relative flex flex-wrap items-center justify-between gap-3 border-t border-white/15 bg-black/20 px-5 py-3 sm:px-6">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.15em] text-white/70">Non-conference road games</p>
+          <p className="text-sm">
+            <strong>{data.roadGames}</strong> of {data.roadGamesRequired} needed
+            {data.roadGamesRequired > 1 && <span className="text-white/70"> · reigning champs need 2</span>}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <RoadMeter count={data.roadGames} required={data.roadGamesRequired} />
+          {roadOk && <span className="rounded-full bg-success px-2 py-0.5 text-xs font-bold">✓</span>}
+        </div>
+      </div>
+    </ColorPanel>
+  );
+}
+
+function ConfirmBar({ data, busy, onConfirm }) {
+  const open = data.team.slots.filter((slot) => slot.state === "open");
+  const picked = open.filter((slot) => slot.pick).length;
+  const ready = data.problems.length === 0;
+  return (
+    <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-surface/95 px-4 py-3 backdrop-blur dark:border-darkborder dark:bg-darksurface/95">
+      <div className="mx-auto flex max-w-3xl items-center gap-3">
+        <div className="min-w-0 flex-1 text-sm">
+          {data.confirmed ? (
+            <p className="font-semibold text-success">✓ Schedule confirmed</p>
+          ) : (
+            <>
+              <p className="font-semibold text-textPrimary dark:text-white">
+                {picked} of {open.length} open weeks picked
+              </p>
+              <p className="truncate text-xs text-textSecondary">{ready ? "Ready to confirm" : data.problems[data.problems.length - 1]}</p>
+            </>
+          )}
+        </div>
+        <button
+          type="button"
+          disabled={busy || data.confirmed || !ready}
+          onClick={onConfirm}
+          className="shrink-0 rounded-full bg-burnt px-5 py-2.5 text-sm font-bold text-white shadow-card transition disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {data.confirmed ? "Confirmed" : "Confirm"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function MiniSlot({ slot }) {
+  const opponent = slot.state === "locked" ? slot.opponent : slot.pick?.opponent;
+  const isAway = slot.state === "locked" ? slot.isAway : slot.pick?.isAway;
+  return (
+    <div className="flex w-14 shrink-0 flex-col items-center gap-1 rounded-lg border border-border bg-surface py-1.5 dark:border-darkborder dark:bg-darksurface">
+      <span className="text-[9px] font-bold uppercase tracking-wider text-textSecondary">Wk {slot.weekNumber}</span>
+      {slot.state === "bye" ? (
+        <span className="flex h-7 items-center text-[10px] font-bold uppercase text-textSecondary">Bye</span>
+      ) : opponent ? (
+        <TeamLogo college={opponent} className="h-7 w-7" />
+      ) : (
+        <span className="flex h-7 items-center text-[10px] font-bold uppercase text-burnt">Open</span>
+      )}
+      <span className="h-3 text-[10px] font-bold text-textSecondary">{opponent ? (isAway ? "@" : "vs") : ""}</span>
+    </div>
+  );
+}
+
+function OtherTeam({ team }) {
+  const [open, setOpen] = useState(false);
+  const opponents = team.slots.filter((slot) => slot.state === "locked" || slot.pick);
+  return (
+    <div className="overflow-hidden rounded-xl border border-border bg-surface dark:border-darkborder dark:bg-darksurface">
+      <button type="button" onClick={() => setOpen(!open)} className="flex w-full items-center gap-3 px-3 py-3 text-left">
+        <TeamLogo college={team.college} className="h-10 w-10" />
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-semibold text-textPrimary dark:text-white">{team.college.name}</p>
+          <p className="truncate text-xs text-textSecondary">
+            Coach {team.coach} · {opponents.length} games set
+          </p>
+        </div>
+        {team.confirmed ? (
+          <span className="rounded-full bg-success/15 px-2 py-0.5 text-[11px] font-bold text-success">Confirmed</span>
+        ) : (
+          <span className="rounded-full bg-warmgray px-2 py-0.5 text-[11px] font-bold text-textSecondary dark:bg-white/10">Choosing</span>
+        )}
+        <span className={`text-textSecondary transition ${open ? "rotate-180" : ""}`}>▾</span>
+      </button>
+      {open && (
+        <div className="flex gap-1.5 overflow-x-auto border-t border-border px-3 py-3 dark:border-darkborder">
+          {team.slots.map((slot) => (
+            <MiniSlot key={slot.weekId} slot={slot} />
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -110,84 +273,63 @@ function CoachSchedulePage() {
     }
   };
 
-  if (!data) return <p className="mx-auto max-w-4xl px-4 text-sm text-textSecondary">{error || "Loading..."}</p>;
+  const closePicker = useCallback(() => setSelectedWeekId(null), []);
+
+  if (!data) return <p className="mx-auto max-w-3xl px-1 text-sm text-textSecondary">{error || "Loading..."}</p>;
 
   const { team } = data;
   const selected = team.slots.find((slot) => slot.weekId === selectedWeekId);
-  const roadOk = data.roadGames >= data.roadGamesRequired;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 px-4">
-      <div>
-        <p className="text-xs uppercase tracking-wide text-textSecondary">{data.season.year} non-conference schedule</p>
-        <h1 className="font-varsity text-3xl uppercase tracking-[0.06em] text-charcoal dark:text-white">{team.college.name}</h1>
-        <p className="text-sm text-textSecondary">Coach {team.coach}</p>
-      </div>
+    <div className="mx-auto max-w-3xl space-y-5 pb-24">
+      <Hero data={data} />
 
-      <Card>
-        <div className="space-y-2 p-4 text-sm">
-          <p className={roadOk ? "text-success" : "text-textPrimary dark:text-white"}>
-            Non-conference road games: <strong>{data.roadGames}</strong> of at least <strong>{data.roadGamesRequired}</strong>
-            {data.roadGamesRequired > 1 && " (reigning national champions need 2)"}. Locked road games against non-conference teams, other
-            coaches included, count.
+      {data.confirmed && (
+        <p className="rounded-xl bg-success/10 px-4 py-3 text-sm text-success">
+          Your schedule is confirmed. You can still change it &mdash; just confirm again afterwards.
+        </p>
+      )}
+      {error && !selected && <p className="rounded-xl border border-danger/40 bg-danger/10 p-3 text-sm text-danger">{error}</p>}
+
+      <section className="space-y-2">
+        <div className="flex items-end justify-between px-1">
+          <h2 className="font-varsity text-lg uppercase tracking-[0.06em] text-charcoal dark:text-white">Your schedule</h2>
+          <p className="flex items-center gap-1 text-[11px] text-textSecondary">
+            <LockIcon className="h-3 w-3" /> set in the game
           </p>
-          {data.byeWeekNumbers.length > 0 && <p className="text-textSecondary">Bye weeks: {data.byeWeekNumbers.join(", ")}</p>}
-          {data.confirmed ? (
-            <p className="font-semibold text-success">Your schedule is confirmed. You can still change it &mdash; just confirm again afterwards.</p>
-          ) : (
-            data.problems.length > 0 && (
-              <ul className="list-disc pl-5 text-textSecondary">
-                {data.problems.map((problem) => (
-                  <li key={problem}>{problem}</li>
-                ))}
-              </ul>
-            )
-          )}
         </div>
-      </Card>
-
-      {error && <p className="rounded-md border border-danger/40 bg-danger/10 p-3 text-sm text-danger">{error}</p>}
-
-      <Card>
-        <div className="space-y-3 p-4">
-          <h3 className="font-varsity text-lg uppercase tracking-[0.06em] text-charcoal dark:text-white">Your schedule</h3>
-          <ScheduleGrid slots={team.slots} onSelect={(slot) => setSelectedWeekId(slot.weekId)} selectedWeekId={selectedWeekId} />
-          <button
-            type="button"
-            disabled={busy || data.confirmed || data.problems.length > 0}
-            onClick={() => run(() => confirmCoachSchedule(token))}
-            className="rounded-md bg-burnt px-4 py-2 text-sm font-semibold text-white shadow-card disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {data.confirmed ? "Confirmed" : "Confirm schedule"}
-          </button>
+        <div className="grid gap-2 md:grid-cols-2">
+          {team.slots.map((slot) => (
+            <WeekRow key={slot.weekId} slot={slot} onOpen={(open) => setSelectedWeekId(open.weekId)} />
+          ))}
         </div>
-      </Card>
+      </section>
+
+      <section className="space-y-2">
+        <h2 className="px-1 font-varsity text-lg uppercase tracking-[0.06em] text-charcoal dark:text-white">Everyone else</h2>
+        {data.otherTeams.map((other) => (
+          <OtherTeam key={other.id} team={other} />
+        ))}
+      </section>
+
+      <ConfirmBar data={data} busy={busy} onConfirm={() => run(() => confirmCoachSchedule(token))} />
 
       {selected && (
-        <WeekPanel
-          key={selected.weekId}
-          slot={selected}
-          options={data.options[selected.weekNumber] || []}
-          busy={busy}
-          onPick={(option, isAway) => run(() => pickCoachOpponent(token, selected.weekId, option.college.id, isAway))}
-          onRemove={() => run(() => removeCoachOpponent(token, selected.weekId))}
-        />
+        <>
+          <OpponentPicker
+            key={selected.weekId}
+            slot={selected}
+            options={data.options[selected.weekNumber] || []}
+            busy={busy}
+            onPick={(option, isAway) => run(() => pickCoachOpponent(token, selected.weekId, option.college.id, isAway))}
+            onRemove={() => run(() => removeCoachOpponent(token, selected.weekId))}
+            onClose={closePicker}
+          />
+          {error && (
+            <p className="fixed inset-x-4 top-4 z-[60] mx-auto max-w-md rounded-xl bg-danger px-4 py-3 text-sm font-semibold text-white shadow-2xl">{error}</p>
+          )}
+        </>
       )}
-
-      <div className="space-y-3">
-        <h3 className="font-varsity text-lg uppercase tracking-[0.06em] text-charcoal dark:text-white">Everyone else</h3>
-        {data.otherTeams.map((other) => (
-          <Card key={other.id}>
-            <div className="space-y-2 p-4">
-              <p className="font-semibold text-textPrimary dark:text-white">
-                {other.college.name} <span className="text-xs font-normal text-textSecondary">Coach {other.coach}</span>
-                {other.confirmed && <span className="ml-2 text-xs font-semibold text-success">Confirmed</span>}
-              </p>
-              <ScheduleGrid slots={other.slots} />
-            </div>
-          </Card>
-        ))}
-      </div>
     </div>
   );
 }

@@ -31,7 +31,7 @@ module Scheduling
       ratings = @season.college_seasons.index_by(&:college_id)
       weeks = @season.weeks.index_by(&:id)
       coached = @season.college_seasons.where.not(coach_id: nil).pluck(:college_id)
-      @cs.schedule_options.includes(:opponent_college).reject { |option| coached.include?(option.opponent_college_id) }
+      @cs.schedule_options.includes(opponent_college: { logo_attachment: :blob }).reject { |option| coached.include?(option.opponent_college_id) }
          .group_by(&:week_id).to_h do |week_id, options|
         week = weeks[week_id]
         [ week.number, options.map { |option| option_json(option, week, ratings[option.opponent_college_id]) }.sort_by { |o| order_key(o) } ]
@@ -41,7 +41,7 @@ module Scheduling
     def option_json(option, week, rating)
       verdict = @rules.evaluate(week, option.opponent_college_id)
       {
-        college: { id: option.opponent_college.id, name: option.opponent_college.name },
+        college: CollegeJson.call(option.opponent_college),
         rank: option.rank, ranked: option.ranked, suggested: option.suggested,
         overall: rating&.overall, offense: rating&.offense, defense: rating&.defense, prestige: rating&.prestige,
         status: verdict[:status], reasons: verdict[:reasons]
