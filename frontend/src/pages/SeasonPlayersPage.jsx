@@ -146,6 +146,9 @@ const ratingLabel = (key) =>
 // someone else's team, so they land as recruits tagged with this flag.
 const WATCH_FLAG_NAME = "watch";
 
+// Dynasty archetype names that the planner's archetype list spells differently.
+const PLANNER_ARCHETYPE = { Boundary: "Boundary Corner" };
+
 function squadPayload(player, seasonYear, watchFlagId) {
   const attributes = {};
   STAT_COLUMNS.forEach(({ field }) => {
@@ -155,6 +158,9 @@ function squadPayload(player, seasonYear, watchFlagId) {
     name: player.name,
     classYear: player.classYear || null,
     devTrait: player.devTrait || null,
+    archetype: player.archetype ? PLANNER_ARCHETYPE[player.archetype] ?? player.archetype : null,
+    heightInches: player.heightInches ?? null,
+    weightLbs: player.weightLbs ?? null,
     overall: player.overall ?? null,
     nilAmount: player.nilAmount ?? null,
     status: "recruit",
