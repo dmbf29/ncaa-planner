@@ -11,6 +11,8 @@ module OpponentCapture
     def paths_kind = nil
     def dup_threshold = "0.97"
     def every_seconds = "0"
-    def extra_args = [ "--debug" ]
+    # A screenshot takes ~0.8s, and on a real capture the teams were paged through at about one per screenshot, so a card
+    # is saved on the first look that matches the one before (no extra settle time) and looks are taken back to back.
+    def extra_args = [ "--debug", "--settle", "0", "--interval", "0.05" ]
   end
 end
