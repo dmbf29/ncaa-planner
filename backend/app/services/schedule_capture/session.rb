@@ -22,6 +22,7 @@ module ScheduleCapture
     def paths_kind = "schedule"
     def dup_threshold = "0.995"
     def every_seconds = "0.5"
+    def extra_args = []
 
     def start!
       return status if running?
@@ -36,6 +37,7 @@ module ScheduleCapture
         # row at a time leaves the page 90% identical, so only a near-exact text match counts as a repeat. Holding the
         # stick scrolls without ever stopping, so a frame is also taken every half second.
         "--signature-box", signature_box, "--dup", dup_threshold, "--every", every_seconds,
+        *extra_args,
         out: dir.join("watcher.log").to_s, err: %i[child out], pgroup: true
       )
       Process.detach(pid)
