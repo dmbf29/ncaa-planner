@@ -83,6 +83,7 @@ def read_team_schedule(img):
         location = " ".join(it[0] for it in in_row if w * WEEK_END <= it[1] < w * LOCATION_END).strip()
         opponent = " ".join(it[0] for it in sorted(in_row, key=lambda it: it[1]) if w * OPPONENT_START <= it[4] < w * OPPONENT_END).strip()
         opponent = re.sub(r"^[^A-Za-z0-9]+", "", opponent)  # the little person icon marking another user's team
+        opponent = re.sub(r"^\d{1,2}\s+(?=[A-Za-z])", "", opponent)  # Top 25 rank shown before the name
         is_open = opponent.upper() == "OPEN"
         stadium = " ".join(it[0] for it in sorted(in_row, key=lambda it: it[1]) if it[4] >= w * OPPONENT_END).strip()
         rows.append({"week": week, "location": location, "stadium": stadium, "opponent": "" if is_open else opponent, "open": is_open,

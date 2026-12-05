@@ -77,7 +77,7 @@ module Scheduling
       return base.merge(issue: "Week #{number} wasn't read from the screenshots — fill it in or upload again.") if reading.nil?
       return base.merge(state: reading["locked"] ? "bye" : "open") if reading["open"]
 
-      opponent = resolve_college(reading["opponent"])
+      opponent = resolve_college(reading["opponent"].to_s.sub(/\A\d{1,2}\s+(?=[A-Za-z])/, ""))
       row = base.merge(
         state: reading["locked"] || @coached_college_ids.include?(opponent&.id) ? "locked" : "option", opponent_college_id: opponent&.id, opponent_raw_name: reading["opponent"],
         is_away: away?(reading, home_stadium)
