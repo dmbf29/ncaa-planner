@@ -105,10 +105,12 @@ function DynastyShowPage() {
   }, [dynastyId, seasonId, navigate]);
 
   const coachedConferences = dashboard ? [...new Set(dashboard.teams.map((team) => team.college.conference))] : [];
-  // Postseason weeks any coached team plays in, so every card shows the same schedule slots.
+  // Week 0 and postseason weeks any coached team plays in, so every card shows the same schedule slots.
   const postSeasonWeekIds = new Set(
     (dashboard?.teams || []).flatMap((team) =>
-      (team.weeks || []).filter((week) => week.postSeason && week.opponent).map((week) => week.id),
+      (team.weeks || [])
+        .filter((week) => (week.postSeason || week.number === 0) && week.opponent)
+        .map((week) => week.id),
     ),
   );
 

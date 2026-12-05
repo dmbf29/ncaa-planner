@@ -328,9 +328,11 @@ function currentStreak(weeks) {
 }
 
 function ScheduleGrid({ weeks, nextWeekNumber, postSeasonWeekIds }) {
-  // Postseason slots with no opponent are noise until some coached team plays
-  // that week; then every card keeps an empty slot so the grids line up.
-  const visible = weeks.filter((w) => !(w.postSeason && !w.opponent) || postSeasonWeekIds?.has(w.id));
+  // Week 0 and postseason slots with no opponent are noise until some coached
+  // team plays that week; then every card keeps an empty slot so the grids line up.
+  const visible = weeks.filter(
+    (w) => !((w.postSeason || w.number === 0) && !w.opponent) || postSeasonWeekIds?.has(w.id),
+  );
   const streak = currentStreak(weeks);
   const lastPlayedWeekNumber = Math.max(-1, ...weeks.filter((w) => w.result).map((w) => w.number));
 
@@ -510,7 +512,7 @@ function HeaderWrapper({ to, children }) {
 
 function TeamDashboardCard({ team, dynastyId, seasonId, postSeasonWeekIds }) {
   const record = team.wins != null || team.losses != null ? `${team.wins ?? 0}-${team.losses ?? 0}` : "—";
-  const weeks = (team.weeks || []).filter((w) => w.number !== 0);
+  const weeks = team.weeks || [];
 
   return (
     <Card className="flex flex-col overflow-hidden">
