@@ -158,30 +158,47 @@ function WatchStar({ watched, onToggle }) {
   );
 }
 
+// Mobile row: rank and watch star in a left rail, then three tight lines (name + position, build, where they're
+// from + status). The owner's team picker stays folded behind a "Sign" link so it doesn't double every row.
 function RecruitCard({ recruit, teams, onSign, watched, onToggleWatch }) {
-  const showSigning = teams != null;
+  const [signingOpen, setSigningOpen] = useState(false);
+  const canSign = teams != null && !recruit.signedWith;
+  const build = [recruit.archetype, formatHeight(recruit.heightInches), recruit.weightLbs ? `${recruit.weightLbs} lbs` : null].filter(Boolean).join(" · ");
   return (
-    <div className="space-y-1 px-4 py-2.5">
-      <div className="flex items-baseline justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <WatchStar watched={watched} onToggle={onToggleWatch} />
-          <p className="min-w-0 truncate font-semibold text-textPrimary dark:text-white">
-            <span className="mr-1.5 text-textSecondary">#{recruit.rank}</span>
-            {recruit.name}
-          </p>
-        </div>
-        <span className="whitespace-nowrap text-sm font-semibold text-warning" title={`${recruit.stars} stars`}>{recruit.stars}★</span>
+    <div className="flex gap-3 px-3 py-2">
+      <div className="flex w-8 shrink-0 flex-col items-center gap-1 pt-0.5">
+        <span className="text-sm font-bold tabular-nums text-textSecondary">{recruit.rank}</span>
+        <WatchStar watched={watched} onToggle={onToggleWatch} />
       </div>
-      <p className="text-sm text-textSecondary">
-        {recruit.position}
-        {recruit.archetype ? ` · ${recruit.archetype}` : ""}
-      </p>
-      <p className="text-xs text-textSecondary">
-        {formatHeight(recruit.heightInches)} · {recruit.weightLbs ?? "—"} · {recruit.pipeline} · St {recruit.stateRank} · Pos {recruit.positionRank}
-      </p>
-      <div className="flex flex-wrap items-center gap-2 pt-1">
-        <StatusBadge recruit={recruit} />
-        {showSigning && <Signing recruit={recruit} teams={teams} onSign={onSign} />}
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <div className="flex items-center justify-between gap-2">
+          <p className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate font-semibold text-textPrimary dark:text-white">{recruit.name}</span>
+            <span className="shrink-0 rounded bg-charcoal/10 px-1.5 py-px text-[11px] font-bold text-charcoal dark:bg-white/10 dark:text-white">{recruit.position}</span>
+          </p>
+          <span className="shrink-0 text-sm font-semibold text-warning" title={`${recruit.stars} stars`}>{recruit.stars}★</span>
+        </div>
+        <div className="flex items-center justify-between gap-2 text-xs text-textSecondary">
+          <span className="truncate">{build}</span>
+          {canSign && (
+            <button type="button" onClick={() => setSigningOpen((open) => !open)} className="shrink-0 font-semibold text-burnt">
+              {signingOpen ? "Cancel" : "Sign"}
+            </button>
+          )}
+        </div>
+        <div className="flex items-center justify-between gap-2 text-xs text-textSecondary">
+          <span className="truncate">
+            {recruit.pipeline} · St {recruit.stateRank} · Pos {recruit.positionRank}
+          </span>
+          <span className="min-w-0 shrink-0 max-w-[55%] text-right [&>span]:max-w-full [&>span]:truncate [&>span]:align-bottom">
+            <StatusBadge recruit={recruit} />
+          </span>
+        </div>
+        {canSign && signingOpen && (
+          <div className="pt-1.5">
+            <Signing recruit={recruit} teams={teams} onSign={onSign} />
+          </div>
+        )}
       </div>
     </div>
   );
