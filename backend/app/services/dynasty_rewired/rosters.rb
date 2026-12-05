@@ -3,7 +3,8 @@ module DynastyRewired
   # ratings, height, weight and NIL refreshed (and Dynasty Rewired's player id saved, which its transfer portal data uses), and players the roster doesn't have yet are created. That is the
   # whole start-of-season import (every roster starts empty) as well as the in-season refresh. The school's team
   # NIL (total and per position group) is then recomputed from its players, which replaces uploading the NIL table. Players are
-  # matched to roster spots by name; anyone who matches more than one player is listed instead of guessed.
+  # matched to roster spots by Dynasty Rewired's player id, then (for a spot saved without one) by name; anyone who matches
+  # more than one player is listed instead of guessed.
   #
   # What the API gives and what it doesn't:
   # - Position: the API says OL/DL/LB/S but each player's numeric `positionCode` is EA's exact position
@@ -12,8 +13,11 @@ module DynastyRewired
   #   from that: redshirted already, or the same tier as last year, means "(RS)" (checked against all 8,442
   #   returning 2028 players); one with no history gets the plain tier. Existing players' class years are
   #   never touched.
-  # - Returning players are linked to last season's Student (same full name, a legal class-year step, an
-  #   overall within MAX_OVERALL_JUMP, not already on a roster this season), so their history carries over.
+  # - Returning players are linked to last season's Student, so their history carries over. The player id stays the
+  #   same from season to season (checked: 606 of 606 returning players at 10 schools, 2028 to 2029), so a player
+  #   last season had is found by id. Only last season's players saved without an id are matched by name (same full
+  #   name, a legal class-year step, an overall within MAX_OVERALL_JUMP, not already on a roster this season): EA
+  #   reuses names, and a same-named player with a different id is someone else.
   #
   # A school is one API call, so a whole season is ~140 calls: run it a school at a time (the roster is
   # cached for a few minutes so checking and then importing a school costs one call).
@@ -113,18 +117,27 @@ module DynastyRewired
     end
 
     def school_plan(college_season, name, roster)
-      ours = college_season.student_seasons.includes(:student).group_by { |ss| self.class.normalize(ss.student.name) }
-      theirs = roster["players"].group_by { |player| self.class.normalize(player["name"]) }
       school = School.new(college_season: college_season, name: name, updates: [], creates: [], unchanged: 0, skipped: [], missing: [])
+      student_seasons = college_season.student_seasons.includes(:student).to_a
+      by_id = student_seasons.select(&:dynasty_rewired_player_id).index_by(&:dynasty_rewired_player_id)
+
+      # A spot saved with this player's id is them; the rest are matched by name, against spots saved without an id.
+      unmatched = roster["players"].reject do |player|
+        student_season = by_id.delete(player["playerId"].to_s)
+        record(school, student_season, player) if student_season
+        student_season
+      end
+      ours = student_seasons.reject(&:dynasty_rewired_player_id).group_by { |ss| self.class.normalize(ss.student.name) }
+      theirs = unmatched.group_by { |player| self.class.normalize(player["name"]) }
 
       theirs.each do |key, players|
         mine = ours[key] || []
         if mine.one? && players.one? then record(school, mine.first, players.first)
-        elsif mine.empty? && players.one? then plan_creation(school, players.first)
+        elsif mine.empty? then players.each { |player| plan_creation(school, player) } # same-named teammates are told apart by id
         else school.skipped << { name: players.first["name"], reason: "several players share this name" }
         end
       end
-      school.missing = (ours.keys - theirs.keys).map { |key| ours[key].first.student.name }
+      school.missing = (ours.keys - theirs.keys).map { |key| ours[key].first.student.name } + by_id.values.map { |ss| ss.student.name }
       school
     end
 
@@ -142,7 +155,10 @@ module DynastyRewired
       return school.skipped << { name: player["name"], reason: "unknown position" } unless position
       return school.skipped << { name: player["name"], reason: "unknown class year #{tier.inspect}" } unless TIERS.include?(tier)
 
-      returning = last_season_matches(player, tier)
+      returning = last_season_by_id(player)
+      return school.skipped << { name: player["name"], reason: "already on another roster this season" } if returning == :elsewhere
+
+      returning = returning ? [ returning ] : last_season_matches(player, tier)
       return school.skipped << { name: player["name"], reason: "several players from last season fit" } if returning.many?
 
       previous = returning.first
@@ -161,14 +177,32 @@ module DynastyRewired
       redshirt ? "#{tier}(RS)" : tier
     end
 
-    # Last season's players league-wide (a transfer keeps their record) with this full name, a class year that
-    # legally leads to `tier`, a similar overall, and not already on a roster this season.
+    # Last season's record with this player's id (at any school: a transfer keeps their id), :elsewhere when
+    # that student is already on another roster this season, or nil.
+    def last_season_by_id(player)
+      previous = last_season_ids[player["playerId"].to_s] or return
+      on_a_roster_this_season?(previous.student_id) ? :elsewhere : previous
+    end
+
+    def last_season_ids
+      @last_season_ids ||= begin
+        previous_season = @season.previous_season
+        previous_season ? StudentSeason.joins(:college_season).where(college_seasons: { season_id: previous_season.id })
+                                       .where.not(dynasty_rewired_player_id: nil)
+                                       .includes(:student, college_season: :college)
+                                       .index_by(&:dynasty_rewired_player_id) : {}
+      end
+    end
+
+    # Last season's players saved without an id, league-wide (a transfer keeps their record), with this full name,
+    # a class year that legally leads to `tier`, a similar overall, and not already on a roster this season. One
+    # saved with an id isn't considered: had it been this player, #last_season_by_id would have found it.
     def last_season_matches(player, tier)
       previous_season = @season.previous_season or return []
       name = self.class.normalize(player["name"])
 
       StudentSeason.joins(:student, :college_season)
-                   .where(college_seasons: { season_id: previous_season.id })
+                   .where(college_seasons: { season_id: previous_season.id }, dynasty_rewired_player_id: nil)
                    .where("lower(students.last_name) = ?", player["lastName"].to_s.downcase)
                    .includes(:student, college_season: :college)
                    .select do |ss|
