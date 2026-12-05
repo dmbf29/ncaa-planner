@@ -52,6 +52,9 @@ Rails.application.routes.draw do
             post :commit_team
             post :start_week_video
             get :week_video_status
+            post :start_week_capture
+            get :week_capture_status
+            post :stop_week_capture
             post :commit_week
           end
           member do

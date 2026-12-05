@@ -2,6 +2,7 @@
 """Read every team card in a screen recording of the opponent picker (no AI API).
 
     backend/tools/roster_video/venv/bin/python tools/capture/read_card_video.py recording.mov
+    backend/tools/roster_video/venv/bin/python tools/capture/read_card_video.py --images 001.png 002.png ...
 
 Scrolling through the picker shows one team card at a time. Frames are pulled with ffmpeg, only ones where the card has
 held still and differs from the last card read are OCR'd (read_team_card.py), and the result is one entry per team seen:
@@ -54,8 +55,24 @@ def main(path):
 
         for index, name in enumerate(todo, 1):
             print(f"progress read {index} {len(todo)}", file=sys.stderr, flush=True)
-            readings.append(read_team_card(Image.open(os.path.join(tmp, name)).convert("RGB")))
+            readings.append(read_team_card(Image.open(os.path.join(tmp, name)).convert("RGB"), framed=True))
 
+    print(json.dumps({"cards": merge(readings)}))
+
+
+def read_images(paths):
+    """Screenshots from a live capture (watch.py), one card each."""
+    readings = []
+    for index, path in enumerate(paths, 1):
+        print(f"progress read {index} {len(paths)}", file=sys.stderr, flush=True)
+        try:
+            readings.append(read_team_card(Image.open(path).convert("RGB")))
+        except Exception as error:  # one unreadable screen shouldn't sink the rest
+            print(f"skipped {path}: {error}", file=sys.stderr, flush=True)
+    print(json.dumps({"cards": merge(readings)}))
+
+
+def merge(readings):
     # A team shown twice (scrolled back over) keeps its most common reading of each field.
     by_name = {}
     for reading in readings:
@@ -69,8 +86,11 @@ def main(path):
             card[field] = Counter(values).most_common(1)[0][0] if values else None
         card["rank_unread"] = card["rank"] is None and any(r["rank_unread"] for r in group)
         cards.append(card)
-    print(json.dumps({"cards": cards}))
+    return cards
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    if sys.argv[1] == "--images":
+        read_images(sys.argv[2:])
+    else:
+        main(sys.argv[1])

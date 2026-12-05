@@ -758,6 +758,16 @@ export const startWeekVideo = (dynastyId, seasonId, video) => {
 export const fetchWeekVideoStatus = (dynastyId, seasonId, token) =>
   api.get(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/scheduling/week_video_status`, { params: { token } }).then((r) => r.data);
 
+// Local-only: a live capture of the opponent picker from Remote Play. Stopping returns a token for fetchWeekVideoStatus.
+export const startWeekCapture = (dynastyId, seasonId) =>
+  api.post(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/scheduling/start_week_capture`).then((r) => r.data);
+
+export const fetchWeekCaptureStatus = (dynastyId, seasonId) =>
+  api.get(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/scheduling/week_capture_status`).then((r) => r.data);
+
+export const stopWeekCapture = (dynastyId, seasonId) =>
+  api.post(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/scheduling/stop_week_capture`).then((r) => r.data);
+
 export const commitSchedulingWeek = (dynastyId, seasonId, collegeSeasonId, weekId, cards) =>
   api
     .post(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/scheduling/commit_week`, { collegeSeasonId, weekId, cards })

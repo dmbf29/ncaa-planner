@@ -48,6 +48,33 @@ module Api
         render json: { token: token, status: "pending" }, status: :accepted
       end
 
+      # Local-only live capture of the opponent picker from PS Remote Play (OpponentCapture::Session), instead of
+      # uploading a recording: start the watcher, page through the teams, then stop. Stopping reads the saved cards in the
+      # background (OpponentCaptureJob); poll #week_video_status with the returned token, same as for a recording.
+      def start_week_capture
+        return render json: { error: "Live capture only works on the local dev server.", code: "dev_only" }, status: :unprocessable_entity unless Rails.env.development?
+
+        render json: OpponentCapture::Session.new(@season).start!
+      end
+
+      def week_capture_status
+        render json: OpponentCapture::Session.new(@season).status
+      end
+
+      def stop_week_capture
+        result = OpponentCapture::Session.new(@season).stop!
+        paths = result.delete(:paths)
+        if paths.blank?
+          return render json: { error: "No team cards were captured — open the opponent picker in Remote Play and pause on each team.", code: "capture_failed" },
+                        status: :unprocessable_entity
+        end
+
+        token = SecureRandom.uuid
+        AnalysisStatus.pending!(token)
+        OpponentCaptureJob.perform_later(token: token, paths: paths)
+        render json: result.merge(token: token), status: :accepted
+      end
+
       def week_video_status
         status = AnalysisStatus.read(params[:token])
         case status[:status]

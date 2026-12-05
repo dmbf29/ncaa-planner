@@ -11,6 +11,9 @@ import {
   commitSchedulingTeam,
   startWeekVideo,
   fetchWeekVideoStatus,
+  startWeekCapture,
+  fetchWeekCaptureStatus,
+  stopWeekCapture,
   commitSchedulingWeek,
 } from "../lib/apiClient";
 
@@ -72,14 +75,14 @@ function ReviewRow({ row, colleges, conferenceCollegeIds, onChange }) {
 }
 
 function progressLabel(progress) {
-  if (!progress) return "Reading recording...";
+  if (!progress) return "Reading cards...";
   if (progress.stage === "queued") return "Waiting for a free slot...";
   if (progress.stage === "reading") return `Reading cards ${progress.done} of ${progress.total}...`;
   return "Starting...";
 }
 
-// Records one open week's possible opponents: upload a screen recording of the in-game opponent picker, review the
-// teams read (ranks and ratings come along), save.
+// Records one open week's possible opponents from the in-game opponent picker, either captured live from Remote Play
+// (like the Top 25) or from an uploaded screen recording; then review the teams read (ranks and ratings come along) and save.
 function WeekRecorder({ dynastyId, seasonId, team, slot, onSaved, onClose }) {
   const [video, setVideo] = useState(null);
   const [progress, setProgress] = useState(null);
@@ -89,22 +92,70 @@ function WeekRecorder({ dynastyId, seasonId, team, slot, onSaved, onClose }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
 
+  const [capture, setCapture] = useState(null); // watcher status while a live capture runs: { running, screens }
+
+  // A capture left running (page reload, another week's panel) is picked back up.
+  useEffect(() => {
+    fetchWeekCaptureStatus(dynastyId, seasonId)
+      .then((status) => status.running && setCapture(status))
+      .catch(() => {});
+  }, [dynastyId, seasonId]);
+
+  useEffect(() => {
+    if (!capture?.running) return undefined;
+    const timer = setInterval(() => {
+      fetchWeekCaptureStatus(dynastyId, seasonId)
+        .then(setCapture)
+        .catch(() => {});
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [capture?.running, dynastyId, seasonId]);
+
+  const startCapture = async () => {
+    setError(null);
+    try {
+      setCapture(await startWeekCapture(dynastyId, seasonId));
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const stopCapture = async () => {
+    setReading(true);
+    setError(null);
+    setProgress(null);
+    try {
+      const { token } = await stopWeekCapture(dynastyId, seasonId);
+      setCapture(null);
+      await waitForCards(token);
+    } catch (err) {
+      setCapture(null);
+      setError(err.message);
+    } finally {
+      setReading(false);
+    }
+  };
+
+  const waitForCards = async (token) => {
+    for (;;) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const status = await fetchWeekVideoStatus(dynastyId, seasonId, token);
+      if (status.status === "completed") {
+        setAnalysis(status.analysis);
+        setCards(status.analysis.cards);
+        return;
+      }
+      setProgress(status.progress);
+    }
+  };
+
   const read = async () => {
     setReading(true);
     setError(null);
     setProgress(null);
     try {
       const { token } = await startWeekVideo(dynastyId, seasonId, video);
-      for (;;) {
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-        const status = await fetchWeekVideoStatus(dynastyId, seasonId, token);
-        if (status.status === "completed") {
-          setAnalysis(status.analysis);
-          setCards(status.analysis.cards);
-          break;
-        }
-        setProgress(status.progress);
-      }
+      await waitForCards(token);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -138,19 +189,44 @@ function WeekRecorder({ dynastyId, seasonId, team, slot, onSaved, onClose }) {
         {!cards ? (
           <>
             <p className="text-sm text-textSecondary">
-              Record the opponent picker for week {slot.weekNumber}, scrolling through every team one at a time (pause on each card), then upload the
-              recording. Ratings and prestige for each team are updated from the cards.
+              Open the opponent picker for week {slot.weekNumber} in Remote Play, start the capture, then move through every team and pause a
+              moment on each card. Stop when you&rsquo;ve seen them all. Ratings and prestige for each team are updated from the cards.
             </p>
-            <input type="file" accept="video/*" onChange={(e) => setVideo(e.target.files?.[0] || null)} className="text-sm" />
+            {capture?.running ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="flex items-center gap-2 text-sm text-textPrimary dark:text-white">
+                  <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-danger" />
+                  Capturing &middot; {capture.screens.length} card{capture.screens.length === 1 ? "" : "s"} saved
+                </span>
+                <button type="button" onClick={stopCapture} className="rounded-md bg-burnt px-4 py-2 text-sm font-semibold text-white shadow-card">
+                  Stop &amp; Read
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={startCapture}
+                disabled={reading}
+                className="rounded-md bg-burnt px-4 py-2 text-sm font-semibold text-white shadow-card disabled:opacity-60"
+              >
+                {reading ? progressLabel(progress) : "Start Capture"}
+              </button>
+            )}
             {error && <p className="text-sm text-danger">{error}</p>}
-            <button
-              type="button"
-              onClick={read}
-              disabled={!video || reading}
-              className="rounded-md bg-burnt px-4 py-2 text-sm font-semibold text-white shadow-card disabled:opacity-60"
-            >
-              {reading ? progressLabel(progress) : "Read Recording"}
-            </button>
+            <details className="text-sm text-textSecondary">
+              <summary className="cursor-pointer">Or upload a screen recording</summary>
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                <input type="file" accept="video/*" onChange={(e) => setVideo(e.target.files?.[0] || null)} className="text-sm" />
+                <button
+                  type="button"
+                  onClick={read}
+                  disabled={!video || reading || capture?.running}
+                  className="rounded-md border border-border px-4 py-2 text-sm font-semibold text-textPrimary disabled:opacity-60 dark:border-darkborder dark:text-white"
+                >
+                  Read Recording
+                </button>
+              </div>
+            </details>
           </>
         ) : (
           <>

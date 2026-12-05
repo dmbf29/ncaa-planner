@@ -20,6 +20,8 @@ module ScheduleCapture
     def label = "schedule"
     def signature_box = SIGNATURE_BOX
     def paths_kind = "schedule"
+    def dup_threshold = "0.995"
+    def every_seconds = "0.5"
 
     def start!
       return status if running?
@@ -33,7 +35,7 @@ module ScheduleCapture
         # Watch only the game list: the red animated background and the side panel never hold still. Scrolling a
         # row at a time leaves the page 90% identical, so only a near-exact text match counts as a repeat. Holding the
         # stick scrolls without ever stopping, so a frame is also taken every half second.
-        "--signature-box", signature_box, "--dup", "0.995", "--every", "0.5",
+        "--signature-box", signature_box, "--dup", dup_threshold, "--every", every_seconds,
         out: dir.join("watcher.log").to_s, err: %i[child out], pgroup: true
       )
       Process.detach(pid)

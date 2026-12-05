@@ -59,7 +59,35 @@ def read_number(img, box, low=1, high=99):
     return None
 
 
-def read_team_card(img):
+# The boxes above are fractions of the reference framing: the picker recorded as a crop of the game (2816x1238, the
+# OVR and DEF badge labels at these pixels). A full Remote Play window capture frames the card differently, so it is
+# first mapped onto that framing using the same two labels.
+REFERENCE_SIZE = (2816, 1238)
+REFERENCE_OVR, REFERENCE_DEF = (2226.6, 551.6), (2599.1, 551.6)
+
+
+def normalize(img, items=None):
+    """Return img cropped/scaled to the reference framing, or img unchanged if the OVR/DEF labels can't be found."""
+    items = vision_items(img) if items is None else items
+    labels = {it[0].strip().upper(): it for it in items if it[0].strip().upper() in ("OVR", "DEF")}
+    if "OVR" not in labels or "DEF" not in labels:
+        return img
+    ovr, dfn = labels["OVR"], labels["DEF"]
+    scale = (dfn[1] - ovr[1]) / (REFERENCE_DEF[0] - REFERENCE_OVR[0])
+    if scale <= 0:
+        return img
+    x0 = ovr[1] - REFERENCE_OVR[0] * scale
+    y0 = ovr[2] - REFERENCE_OVR[1] * scale
+    box = (round(x0), round(y0), round(x0 + REFERENCE_SIZE[0] * scale), round(y0 + REFERENCE_SIZE[1] * scale))
+    if abs(scale - 1) < 0.01 and abs(box[0]) <= 4 and abs(box[1]) <= 4:
+        return img  # already in the reference framing (a frame of the recording)
+    return img.crop(box).resize(REFERENCE_SIZE)  # crop pads with black past the edges
+
+
+def read_team_card(img, framed=False):
+    """framed=True when img is already in the reference framing (frames of the picker recording)."""
+    if not framed:
+        img = normalize(img)
     w, h = img.size
     items = vision_items(img)
 
