@@ -4,8 +4,8 @@
     backend/tools/roster_video/venv/bin/python tools/capture/read_card_video.py recording.mov
     backend/tools/roster_video/venv/bin/python tools/capture/read_card_video.py --images 001.png 002.png ...
 
-Scrolling through the picker shows one team card at a time. Frames are pulled with ffmpeg, only ones where the card has
-held still and differs from the last card read are OCR'd (read_team_card.py), and the result is one entry per team seen:
+Scrolling through the picker shows one team card at a time. Frames are pulled with ffmpeg, and one per card is OCR'd:
+the last frame where its name holds still (read_team_card.py), and the result is one entry per team seen:
 {"cards": [...]} printed to stdout (read_team_card's dicts). Progress goes to stderr as `progress read DONE TOTAL`.
 """
 import json
@@ -23,15 +23,17 @@ from PIL import Image  # noqa: E402
 
 from read_team_card import NAME_BOX, STARS_BOX, read_team_card  # noqa: E402
 
-FPS = 4
-THUMB = (96, 32)
-HELD_STILL = 1.5      # mean grey-level change vs the previous frame below which the card is not moving
+FPS = 10              # scrolling fast is about two teams a second, so sample often
+THUMB = (96, 24)
+HELD_STILL = 1.5      # mean grey-level change vs the previous frame below which the name is not moving
 NEW_CARD = 4.0        # ...and above which it differs from the last card read
 
 
 def thumb(img):
+    """Only the name block: a new card's helmet and stars animate in for a while after its name appears, so watching
+    the whole card missed half the teams of a fast scroll."""
     w, h = img.size
-    region = img.crop((int(NAME_BOX[0] * w), int(NAME_BOX[1] * h), int(NAME_BOX[2] * w), int(STARS_BOX[3] * h + 0.2 * h)))
+    region = img.crop((int(NAME_BOX[0] * w), int(NAME_BOX[1] * h), int(NAME_BOX[2] * w), int(NAME_BOX[3] * h)))
     return list(region.convert("L").resize(THUMB).getdata())
 
 
@@ -43,14 +45,19 @@ def main(path):
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vf", f"fps={FPS}", os.path.join(tmp, "%05d.png")], check=True)
         frames = sorted(os.listdir(tmp))
+        # One entry per pause on a new card: the last frame before the name changes again, by which time the stars and
+        # ratings have had the longest to animate in.
         previous, last_read, readings = None, None, []
         todo = []
         for name in frames:
             img = Image.open(os.path.join(tmp, name)).convert("RGB")
             current = thumb(img)
-            if previous is not None and diff(current, previous) < HELD_STILL and (last_read is None or diff(current, last_read) > NEW_CARD):
-                todo.append(name)
-                last_read = current
+            if previous is not None and diff(current, previous) < HELD_STILL:
+                if last_read is None or diff(current, last_read) > NEW_CARD:
+                    todo.append(name)
+                    last_read = current
+                elif todo and diff(current, last_read) <= NEW_CARD:
+                    todo[-1] = name  # same card, later frame
             previous = current
 
         for index, name in enumerate(todo, 1):

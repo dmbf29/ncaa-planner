@@ -7,6 +7,7 @@ module Scheduling
   # A name that still matches nothing is likely a one- or two-letter misread ("VAB" for UAB): it goes to the one college
   # whose name is that close and whose imported ratings equal the card's OVR/OFF/DEF. Without a ratings match only a
   # long name (6+ letters) with a single close candidate is accepted, since short names and abbrevs sit close together.
+  # See #without_city for a name that came back joined to the city line.
   class OpponentCards
     include CollegeMatching
 
@@ -36,6 +37,19 @@ module Scheduling
       candidates.first if rated.empty? && candidates.one? && name.length >= 6
     end
 
+    # Mid-animation, Vision can join the name to the city line under it ("NOTRE DAME SOUTH BEND, INDIANA"). Only then (a
+    # comma is the city's) are words dropped from the end until a college matches, so "TEXAS STATE" never becomes Texas.
+    def without_city(name)
+      return nil unless name.include?(",")
+
+      words = name.split
+      (words.size - 1).downto(1).each do |count|
+        college = resolve_college(words.first(count).join(" ").delete_suffix(","))
+        return college if college
+      end
+      nil
+    end
+
     def season_ratings
       @season_ratings ||= @season.college_seasons.pluck(:college_id, :overall, :offense, :defense).to_h { |id, *values| [ id, values ] }
     end
@@ -48,6 +62,7 @@ module Scheduling
         college = resolve_college(name[1..])
         rank_unread ||= college.present?
       end
+      college ||= without_city(name)
       college ||= near_match(name, raw)
 
       {
