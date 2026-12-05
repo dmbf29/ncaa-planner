@@ -77,13 +77,26 @@ module Scheduling
       return base.merge(issue: "Week #{number} wasn't read from the screenshots — fill it in or upload again.") if reading.nil?
       return base.merge(state: reading["locked"] ? "bye" : "open") if reading["open"]
 
-      opponent = resolve_college(reading["opponent"].to_s.sub(/\A\d{1,2}\s+(?=[A-Za-z])/, ""))
+      opponent = resolve_opponent(reading["opponent"])
       row = base.merge(
         state: reading["locked"] || @coached_college_ids.include?(opponent&.id) ? "locked" : "option", opponent_college_id: opponent&.id, opponent_raw_name: reading["opponent"],
         is_away: away?(reading, home_stadium)
       )
       row[:issue] = "Week #{number}: couldn't match “#{reading['opponent']}” to a team." if opponent.nil?
       row
+    end
+
+    # The name can carry a Top 25 rank ("20 Miami (OH)") and, for another coach's team, an icon Vision reads as a stray
+    # letter ("w 20 Miami (OH)"). Drop leading words one at a time until something matches.
+    def resolve_opponent(raw)
+      words = raw.to_s.split
+      3.times do
+        break if words.empty?
+        college = resolve_college(words.join(" "))
+        return college if college
+        words = words.drop(1)
+      end
+      nil
     end
 
     def away?(reading, home_stadium)
