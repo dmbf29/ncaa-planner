@@ -3,8 +3,9 @@ module Scheduling
   #
   # * a pick must be an open week (not a fixed game) and one of that week's registered possible opponents;
   # * a team can't be on one schedule twice, or play two games in a week;
-  # * a team another coach already has can only be added in a LATER week than that coach's earliest one, with a
-  #   warning naming them (so the coach who chose first gets the team first);
+  # * a team another coach already has in a non-conference game can only be added in a LATER week than that coach's
+  #   earliest one (so the coach who chose first gets the team first), with a warning naming them. When either game is a
+  #   conference game it's only the warning: the two coaches aren't competing for the same non-conference slot;
   # * another coach's team can't be picked: games between coached teams are set in the game itself and come in as
   #   locked games with the schedule screenshots (Scheduling::TeamReader);
   # * at most 12 games (Rules::GAMES_PER_SEASON): picks stop once the fixed games plus picks reach it;
@@ -40,12 +41,14 @@ module Scheduling
       bookings = bookings_of(opponent_id)
       return { status: :ok, reasons: [] } if bookings.empty?
 
-      earliest = bookings.min_by { |booking| booking[:week_number] }
-      if week.number <= earliest[:week_number]
+      # Only two non-conference games compete for the team; a conference game on either side is just a heads-up.
+      competing = non_conference?(opponent_id) ? bookings.reject { |booking| booking[:conference_game] } : []
+      earliest = competing.min_by { |booking| booking[:week_number] }
+      if earliest && week.number <= earliest[:week_number]
         return blocked("#{earliest[:coach]} has them in Week #{earliest[:week_number]} — you can only add them after that week.")
       end
 
-      { status: :warning, reasons: bookings.sort_by { |b| b[:week_number] }.map { |b| "Already on #{b[:coach]}'s schedule (Week #{b[:week_number]})." } }
+      { status: :warning, reasons: bookings.sort_by { |b| b[:week_number] }.map { |b| "Already on #{b[:coach]}'s schedule (Week #{b[:week_number]}#{', conference game' if b[:conference_game]})." } }
     end
 
     def set_pick!(week, opponent_id, is_away)
@@ -202,15 +205,20 @@ module Scheduling
 
         other_id = game.home_college_id == opponent_id ? game.away_college_id : game.home_college_id
         other = coached_by_college[other_id]
-        { week_number: weeks_by_id[game.week_id].number, coach: other.coach.name, college_season_id: other.id } if other && other.id != @cs.id
+        booking(other, opponent_id, game.week_id) if other && other.id != @cs.id
       end
       from_picks = @picks.filter_map do |pick|
         next unless pick.opponent_college_id == opponent_id && pick.college_season_id != @cs.id
 
         other = @coached_by_id[pick.college_season_id]
-        { week_number: weeks_by_id[pick.week_id].number, coach: other.coach.name, college_season_id: other.id } if other
+        booking(other, opponent_id, pick.week_id) if other
       end
       (from_games + from_picks).uniq { |booking| [ booking[:week_number], booking[:college_season_id] ] }
+    end
+
+    def booking(other, opponent_id, week_id)
+      { week_number: weeks_by_id[week_id].number, coach: other.coach.name, college_season_id: other.id,
+        conference_game: other.conference.present? && other.conference == @conference_by_college[opponent_id] }
     end
 
     def non_conference?(opponent_id)
