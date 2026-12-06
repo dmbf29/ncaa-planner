@@ -93,6 +93,23 @@ module Api
         render json: { error: e.message, code: "unprocessable_entity" }, status: :unprocessable_entity
       end
 
+      # Hand-picked possible opponents for one open week (instead of, or on top of, a capture/recording).
+      def week_options
+        render json: week_options_service.as_json
+      end
+
+      def add_week_option
+        service = week_options_service
+        service.add(params.require(:college_id).to_i)
+        render json: service.as_json
+      end
+
+      def remove_week_option
+        service = week_options_service
+        service.remove(params.require(:college_id).to_i)
+        render json: service.as_json
+      end
+
       # Clears coaches' picks (and any games/byes a confirm made) for one team, or every coached team without an id.
       def reset_picks
         scope = @season.college_seasons.where.not(coach_id: nil)
@@ -102,6 +119,11 @@ module Api
       end
 
       private
+
+      def week_options_service
+        college_season = @season.college_seasons.find(params.require(:college_season_id))
+        Scheduling::WeekOptions.new(college_season, @season.weeks.find(params.require(:week_id)))
+      end
 
       def set_season
         dynasty = policy_scope(Dynasty).find(params[:dynasty_id])

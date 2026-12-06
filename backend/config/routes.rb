@@ -57,6 +57,9 @@ Rails.application.routes.draw do
             post :stop_week_capture
             post :commit_week
             post :reset_picks
+            get :week_options
+            post :week_options, action: :add_week_option
+            delete :week_options, action: :remove_week_option
           end
           member do
             get :team_attributes

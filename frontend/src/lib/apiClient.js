@@ -770,6 +770,18 @@ export const fetchWeekCaptureStatus = (dynastyId, seasonId) =>
 export const stopWeekCapture = (dynastyId, seasonId) =>
   api.post(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/scheduling/stop_week_capture`).then((r) => r.data);
 
+// Hand-picked possible opponents for one open week: { options, colleges }.
+export const fetchWeekOptions = (dynastyId, seasonId, collegeSeasonId, weekId) =>
+  api.get(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/scheduling/week_options`, { params: { college_season_id: collegeSeasonId, week_id: weekId } }).then((r) => r.data);
+
+export const addWeekOption = (dynastyId, seasonId, collegeSeasonId, weekId, collegeId) =>
+  api.post(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/scheduling/week_options`, { collegeSeasonId, weekId, collegeId }).then((r) => r.data);
+
+export const removeWeekOption = (dynastyId, seasonId, collegeSeasonId, weekId, collegeId) =>
+  api
+    .delete(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/scheduling/week_options`, { params: { college_season_id: collegeSeasonId, week_id: weekId, college_id: collegeId } })
+    .then((r) => r.data);
+
 export const commitSchedulingWeek = (dynastyId, seasonId, collegeSeasonId, weekId, cards) =>
   api
     .post(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/scheduling/commit_week`, { collegeSeasonId, weekId, cards })

@@ -16,6 +16,9 @@ import {
   fetchWeekCaptureStatus,
   stopWeekCapture,
   commitSchedulingWeek,
+  fetchWeekOptions,
+  addWeekOption,
+  removeWeekOption,
 } from "../lib/apiClient";
 
 const inputClass =
@@ -152,7 +155,96 @@ function ReviewTile({ card, college, colleges, onChange, onRemove }) {
 
 // Records one open week's possible opponents from the in-game opponent picker, either captured live from Remote Play
 // (like the Top 25) or from an uploaded screen recording; then review the teams read (ranks and ratings come along) and save.
-function WeekRecorder({ dynastyId, seasonId, team, slot, onSaved, onClose }) {
+// Adding a few possible opponents by hand: the week's current ones (× to remove) and a search to add any other team.
+// Each change saves straight away.
+function ManualOptions({ dynastyId, seasonId, team, slot, onChanged }) {
+  const [data, setData] = useState(null);
+  const [query, setQuery] = useState("");
+  const [busyId, setBusyId] = useState(null);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    fetchWeekOptions(dynastyId, seasonId, team.id, slot.weekId)
+      .then(setData)
+      .catch((err) => setError(err.message));
+  }, [dynastyId, seasonId, team.id, slot.weekId]);
+
+  const change = async (collegeId, action) => {
+    setBusyId(collegeId);
+    setError(null);
+    try {
+      setData(await action(dynastyId, seasonId, team.id, slot.weekId, collegeId));
+      setQuery("");
+      onChanged();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  if (!data) return <p className="mt-2 text-sm text-textSecondary">{error || "Loading..."}</p>;
+
+  const chosen = new Set(data.options.map((option) => option.id));
+  const text = query.trim().toLowerCase();
+  const matches = text
+    ? data.colleges.filter((college) => !chosen.has(college.id) && (college.name.toLowerCase().includes(text) || (college.abbrev || "").toLowerCase() === text)).slice(0, 12)
+    : [];
+
+  return (
+    <div className="mt-3 space-y-3">
+      <div className="flex flex-wrap gap-2">
+        {data.options.length === 0 && <p className="text-sm">No possible opponents for this week yet.</p>}
+        {data.options.map((option) => (
+          <span
+            key={option.id}
+            className="flex items-center gap-1.5 rounded-full border border-border bg-surface py-1 pl-1.5 pr-1 text-sm text-textPrimary dark:border-darkborder dark:bg-darksurface dark:text-white"
+          >
+            <TeamLogo college={option} className="h-6 w-6" />
+            {option.name}
+            <button
+              type="button"
+              disabled={busyId === option.id}
+              onClick={() => change(option.id, removeWeekOption)}
+              className="flex h-5 w-5 items-center justify-center rounded-full text-textSecondary hover:bg-danger/15 hover:text-danger disabled:opacity-40"
+              aria-label={`Remove ${option.name}`}
+            >
+              ×
+            </button>
+          </span>
+        ))}
+      </div>
+      <input
+        type="search"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        placeholder="Search a team to add"
+        className="w-full max-w-sm rounded-md border border-border bg-white px-3 py-2 text-sm text-textPrimary focus:border-burnt focus:outline-none dark:border-darkborder dark:bg-darksurface dark:text-white"
+      />
+      {matches.length > 0 && (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+          {matches.map((college) => (
+            <button
+              key={college.id}
+              type="button"
+              disabled={busyId != null}
+              onClick={() => change(college.id, addWeekOption)}
+              className="flex items-center gap-2 rounded-md border border-border px-2 py-1.5 text-left text-sm text-textPrimary transition hover:border-burnt hover:bg-burnt/5 disabled:opacity-50 dark:border-darkborder dark:text-white"
+            >
+              <TeamLogo college={college} className="h-7 w-7 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">{college.name}</span>
+              <span className="font-bold text-burnt">{busyId === college.id ? "…" : "+"}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {text && matches.length === 0 && <p className="text-sm">No other team matches &ldquo;{query}&rdquo;.</p>}
+      {error && <p className="text-sm text-danger">{error}</p>}
+    </div>
+  );
+}
+
+function WeekRecorder({ dynastyId, seasonId, team, slot, onSaved, onChanged, onClose }) {
   const [video, setVideo] = useState(null);
   const [progress, setProgress] = useState(null);
   const [reading, setReading] = useState(false);
@@ -297,6 +389,10 @@ function WeekRecorder({ dynastyId, seasonId, team, slot, onSaved, onClose }) {
                 </button>
               </div>
             </details>
+            <details className="text-sm text-textSecondary">
+              <summary className="cursor-pointer">Or add teams by hand</summary>
+              <ManualOptions dynastyId={dynastyId} seasonId={seasonId} team={team} slot={slot} onChanged={onChanged} />
+            </details>
           </>
         ) : (
           <>
@@ -437,6 +533,7 @@ function SchedulingTeamPage() {
             await load();
             setRecordingSlot(null);
           }}
+          onChanged={load}
           onClose={() => setRecordingSlot(null)}
         />
       )}
