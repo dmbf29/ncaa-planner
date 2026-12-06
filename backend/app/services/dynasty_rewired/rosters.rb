@@ -38,6 +38,7 @@ module DynastyRewired
       awareness: ->(p) { p.dig("ratings", "PAWR") },
       height_inches: ->(p) { p["heightInches"] },
       weight_lbs: ->(p) { p["weightPounds"] },
+      jersey: ->(p) { p["jersey"] },
       ratings: ->(p) { p["ratings"].presence },
       dynasty_rewired_player_id: ->(p) { p["playerId"]&.to_s },
       nil_amount: ->(p) { p["nilCompensation"] }

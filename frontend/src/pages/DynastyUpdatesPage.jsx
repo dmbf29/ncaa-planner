@@ -28,7 +28,7 @@ const AFTER_CHAMPIONSHIP_UPDATES = [
 
 const OFFSEASON_UPDATES = [
   { key: "season", label: "Start a New Season", icon: "fa-regular fa-calendar", description: "Create the next season for your dynasty." },
-  { key: "scheduling", label: "Schedule Setup", icon: "fa-regular fa-rectangle-list", description: "Set bye weeks and load each coached team's non-conference options.", to: "/dynasty/updates/scheduling" },
+  { key: "scheduling", label: "Schedule Setup", icon: "fa-regular fa-rectangle-list", description: "Set bye weeks and coached team's non-conference options.", to: "/dynasty/updates/scheduling" },
   { key: "preseason-all-americans", label: "Preseason All-Americans", icon: "fa-solid fa-people-line", description: "Upload the National/Conference All-American screenshots.", to: "/dynasty/updates/all-americans" },
 ];
 

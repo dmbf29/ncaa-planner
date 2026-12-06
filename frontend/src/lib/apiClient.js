@@ -271,6 +271,15 @@ export const commitTransfers = (dynastyId, seasonId, rows, clearFirst = false) =
     .post(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/commit_transfers`, { rows, clearFirst })
     .then((r) => r.data);
 
+// The Team Builder CSV built from the roster imported from Dynasty Rewired: { csv, filename, playerCount, skipped,
+// problems }. problems are roster rules the importer would refuse the file over (too few players at a position).
+export const fetchTeamBuilderCsv = (dynastyId, seasonId, collegeSeasonId) =>
+  api
+    .get(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/team_builder_csv`, {
+      params: { college_season_id: collegeSeasonId },
+    })
+    .then((r) => r.data);
+
 // Local-only: Rails runs tools/team_builder_csv over a recording of the team's full roster table and resolves with
 // { csv, filename, playerCount, flagged, summary } -- a Team Builder Unleashed CSV; nothing is saved to the dynasty.
 const TEAM_BUILDER_EXPORT_POLL_TIMEOUT_MS = 30 * 60 * 1000; // a run takes a few minutes, longer if another is queued

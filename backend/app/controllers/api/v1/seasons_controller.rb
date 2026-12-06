@@ -368,6 +368,14 @@ module Api
         render json: { token: token, status: "pending" }, status: :accepted
       end
 
+      # The Team Builder CSV straight from the roster imported from Dynasty Rewired (TeamBuilderCsv); no video needed.
+      def team_builder_csv
+        authorize @season
+        college_season = @season.college_seasons.find_by!(id: params[:college_season_id])
+        result = TeamBuilderCsv.new(college_season).call
+        render json: result.to_h
+      end
+
       def team_builder_export_status
         authorize @season
         return render_roster_video_dev_only unless Rails.env.development?

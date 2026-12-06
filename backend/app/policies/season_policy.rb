@@ -151,6 +151,10 @@ class SeasonPolicy < ApplicationPolicy
     owner?
   end
 
+  def team_builder_csv?
+    owner?
+  end
+
   def analyze_roster_import?
     owner?
   end

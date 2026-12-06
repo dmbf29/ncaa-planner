@@ -104,6 +104,7 @@ Rails.application.routes.draw do
             post :commit_transfers
             post :start_team_builder_export
             get :team_builder_export_status
+            get :team_builder_csv
             post :analyze_roster_import
             post :commit_roster_import
             get :search_previous_students
