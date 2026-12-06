@@ -45,7 +45,7 @@ class TeamBreakdownSerializer
   # own league. :p4 is every Power 4 college; :ranked is the 25 colleges in
   # the latest poll (see ranked_colleges).
   P4_CONFERENCES = [ "ACC", "Big 12", "Big Ten", "SEC" ].freeze
-  BENCHMARKS = { p4: "Power 4", ranked: "Top 25" }.freeze
+  BENCHMARKS = { fbs: "all of FBS", p4: "Power 4", ranked: "Top 25" }.freeze
 
   # How many of a room's best players count as its starters.
   STARTER_SLOTS = {
@@ -118,6 +118,8 @@ class TeamBreakdownSerializer
       season: { id: @season.id, year: @season.year, dynasty: @season.dynasty.name },
       broadcast_date: Date.new(@season.year, RECORDING_MONTH, RECORDING_DAY).iso8601,
       last_season_year: @season.year - 1,
+      conferences: coached_conferences,
+      realignment: realignment_json,
       data_coverage: data_coverage_json,
       teams: coached_college_seasons.map { |cs| team_json(cs) },
       positions: POSITION_GROUPS.keys.map { |group| position_json(group) }
@@ -175,12 +177,14 @@ class TeamBreakdownSerializer
     end
   end
 
-  # The college seasons a benchmark compares against. :conference is the
-  # coached teams' own league(s).
+  # The college seasons a benchmark compares against: a conference's name
+  # (one league only: our teams can be spread across several, and each is
+  # ranked among its own rivals), or a national cohort (:p4, :ranked).
   def cohort_college_seasons(cohort)
     @cohort_college_seasons ||= {}
     @cohort_college_seasons[cohort] ||= case cohort
-    when :conference then conference_college_seasons
+    when String then conference_college_seasons.select { |cs| cs.conference == cohort }
+    when :fbs then national_college_seasons
     when :p4 then national_college_seasons.select { |cs| P4_CONFERENCES.include?(cs.conference) }
     when :ranked then national_college_seasons.select { |cs| ranked_colleges.include?(cs.college_id) }
     end
@@ -281,9 +285,9 @@ class TeamBreakdownSerializer
     average(room(college_season, group)[:starters].map(&:overall))
   end
 
-  # [{college, average, coached_by_us}] best first, for every conference
-  # college with starters in this room.
-  def room_leaderboard(group, cohort = :conference)
+  # [{college, average, coached_by_us}] best first, for every college in the
+  # cohort (a conference's name or a national cohort) with starters in this room.
+  def room_leaderboard(group, cohort)
     @room_leaderboards ||= {}
     @room_leaderboards[[ group, cohort ]] ||= cohort_college_seasons(cohort).filter_map do |cs|
       avg = starter_average(cs, group)
@@ -293,9 +297,10 @@ class TeamBreakdownSerializer
 
   # Ties share a rank (competition ranking), so two 76.3 rooms are both 2nd.
   def room_rank(college_season, group)
-    leaderboard = room_leaderboard(group)
+    leaderboard = room_leaderboard(group, college_season.conference)
     mine = leaderboard.find { |entry| entry[:college][:id] == college_season.college_id }
-    mine && { rank: 1 + leaderboard.count { |entry| entry[:average] > mine[:average] }, of: leaderboard.size }
+    mine && { rank: 1 + leaderboard.count { |entry| entry[:average] > mine[:average] }, of: leaderboard.size,
+              tied: leaderboard.count { |entry| entry[:average] == mine[:average] } > 1 }
   end
 
   # Where our room would slot into a national cohort's leaderboard, plus the
@@ -409,8 +414,9 @@ class TeamBreakdownSerializer
   def overall_rank(college_season)
     return nil unless college_season.overall
 
-    rated = conference_college_seasons.select(&:overall)
-    { rank: 1 + rated.count { |cs| cs.overall > college_season.overall }, of: rated.size }
+    rated = cohort_college_seasons(college_season.conference).select(&:overall)
+    { rank: 1 + rated.count { |cs| cs.overall > college_season.overall }, of: rated.size,
+      tied: rated.count { |cs| cs.overall == college_season.overall } > 1 }
   end
 
   # ---- positions -----------------------------------------------------------
@@ -422,10 +428,12 @@ class TeamBreakdownSerializer
     {
       position_group: group,
       our_teams: our_teams,
-      strongest_of_ours: pick(our_teams) { |t| [ t.dig(:conference_rank, :rank) || 999, -(t[:starter_average] || 0) ] },
-      weakest_of_ours: pick(our_teams) { |t| [ -(t.dig(:conference_rank, :rank) || 0), t[:starter_average] || 999 ] },
+      # By starter average, not conference rank: our teams can be in different conferences, whose ranks don't compare.
+      strongest_of_ours: pick(our_teams) { |t| [ -(t[:starter_average] || 0), t.dig(:conference_rank, :rank) || 999 ] },
+      weakest_of_ours: pick(our_teams) { |t| [ t[:starter_average] || 999, -(t.dig(:conference_rank, :rank) || 0) ] },
       most_improved: pick(our_teams, :change) { |t| -(t.dig(:last_year, :change) || -999) },
-      conference: conference_position_json(group, nil_key)
+      conferences: coached_conferences.map { |conference| conference_position_json(group, nil_key, conference) },
+      national: national_position_json(group, nil_key)
     }
   end
 
@@ -440,7 +448,7 @@ class TeamBreakdownSerializer
   def team_position_json(college_season, group, nil_key)
     this_room = room(college_season, group)
     {
-      college: { id: college_season.college.id, name: college_season.college.name },
+      college: { id: college_season.college.id, name: college_season.college.name, conference: college_season.conference },
       coach: { id: college_season.coach.id, name: college_season.coach.name },
       starters: this_room[:starters].map { |ss| player_json(ss) },
       starter_average: starter_average(college_season, group),
@@ -456,19 +464,41 @@ class TeamBreakdownSerializer
     }
   end
 
-  def conference_position_json(group, nil_key)
-    best = conference_college_seasons.flat_map { |cs| cs.student_seasons.select { |ss| POSITION_GROUPS.fetch(group).include?(ss.position) && ss.overall } }.max_by(&:overall)
+  # One of our conferences' view of this room: its best rooms, best player, All-Americans and NIL leaders.
+  def conference_position_json(group, nil_key, conference)
+    members = cohort_college_seasons(conference)
+    best = members.flat_map { |cs| cs.student_seasons.select { |ss| POSITION_GROUPS.fetch(group).include?(ss.position) && ss.overall } }.max_by(&:overall)
     {
-      top_rooms: room_leaderboard(group).first(3),
+      conference: conference,
+      size: members.size,
+      top_rooms: room_leaderboard(group, conference).first(3),
       best_player: best && player_json(best).merge(college: { id: best.college_season.college.id, name: best.college_season.college.name }, coached_by_us: best.college_season.coach_id.present?),
-      all_americans: all_americans_for_group(group).map { |aa| all_american_json(aa) },
-      nil_leaders: nil_leaderboard(nil_key).first(3),
-      national: BENCHMARKS.keys.to_h do |cohort|
+      all_americans: all_americans_for_group(group).select { |aa| aa.student_season.college_season.conference == conference }.map { |aa| all_american_json(aa) },
+      nil_leaders: nil_leaderboard(nil_key, conference).first(3)
+    }
+  end
+
+  # The national yardsticks' view of this room, plus the position's National All-Americans from any school.
+  def national_position_json(group, nil_key)
+    positions = POSITION_GROUPS.fetch(group)
+    {
+      all_americans: national_all_americans.select { |aa| positions.include?(aa.student_season.position) }.map { |aa| all_american_json(aa) },
+      cohorts: national_cohorts_json(group, nil_key)
+    }
+  end
+
+  def national_all_americans
+    @national_all_americans ||= AllAmerican.where(national: true, student_season: StudentSeason.where(college_season: @season.college_seasons))
+                                           .preload(student_season: [ :student, { college_season: :college } ])
+                                           .sort_by { |aa| [ aa.tier, aa.student_season.student.name ] }
+  end
+
+  def national_cohorts_json(group, nil_key)
+    BENCHMARKS.keys.to_h do |cohort|
         [ cohort, { label: BENCHMARKS[cohort], size: room_leaderboard(group, cohort).size,
                     top_rooms: room_leaderboard(group, cohort).first(3),
                     nil_average: nil_cohort_average(nil_key, cohort), nil_leaders: nil_leaderboard(nil_key, cohort).first(3) } ]
-      end
-    }
+    end
   end
 
   # ---- NIL -----------------------------------------------------------------
@@ -480,7 +510,7 @@ class TeamBreakdownSerializer
     points * DOLLARS_PER_NIL_POINT
   end
 
-  def nil_leaderboard(nil_key, cohort = :conference)
+  def nil_leaderboard(nil_key, cohort)
     @nil_leaderboards ||= {}
     @nil_leaderboards[[ nil_key, cohort ]] ||= cohort_college_seasons(cohort).filter_map do |cs|
       amount = nil_dollars(cs, nil_key)
@@ -505,7 +535,7 @@ class TeamBreakdownSerializer
     amount = nil_dollars(college_season, nil_key)
     return nil unless amount
 
-    leaderboard = nil_leaderboard(nil_key)
+    leaderboard = nil_leaderboard(nil_key, college_season.conference)
     {
       benchmarks: BENCHMARKS.keys.to_h { |cohort| [ cohort, nil_benchmark(amount, college_season, nil_key, cohort) ] },
       dollars: amount,
@@ -620,12 +650,31 @@ class TeamBreakdownSerializer
     nil
   end
 
+  # Why our programs changed leagues, by season year, when they moved together (the data only shows that they
+  # moved, not why). Read on air as background, so keep it to what actually happened.
+  REALIGNMENT_STORIES = {
+    2029 => "All of our programs left the Sun Belt together after the 2028 season for the SEC and the Big Ten, to " \
+            "earn more respect from the College Football Playoff selection committee."
+  }.freeze
+
+  # Our teams that changed conferences since last season, and the story behind it when there is one. nil when
+  # nobody moved.
+  def realignment_json
+    moves = coached_college_seasons.filter_map do |cs|
+      from = new_conference_from(cs, previous_college_season(cs.college_id))
+      from && { college: cs.college.name, from: from, to: cs.conference }
+    end
+    return nil if moves.empty?
+
+    { moves: moves, all_moved: moves.size == coached_college_seasons.size, story: REALIGNMENT_STORIES[@season.year] }
+  end
+
   def data_coverage_json
     {
       rostered_colleges: rostered_colleges.map(&:name),
       colleges_with_nil_spend_data: conference_college_seasons.count { |cs| cs.nil_spend_by_position.present? },
       last_season_available: previous_season.present?,
-      national_benchmarks: BENCHMARKS.keys.to_h { |cohort| [ cohort, { label: BENCHMARKS[cohort], colleges: cohort_college_seasons(cohort).size } ] },
+      national_benchmarks: BENCHMARKS.keys.to_h { |cohort| [ cohort, { label: BENCHMARKS[cohort], colleges: cohort_college_seasons(cohort).count { |cs| cs.student_seasons.any? { |ss| ss.overall.present? } } } ] },
       note: "Player ratings and 'best/strongest' claims are only reliable for the colleges listed in " \
             "rostered_colleges — our own coached teams plus whichever conference peers happen to have a scraped " \
             "roster. Season stats exist for our own teams only."

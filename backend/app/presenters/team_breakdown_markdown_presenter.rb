@@ -37,14 +37,16 @@ class TeamBreakdownMarkdownPresenter
     "and never invent any.",
     "NIL is shown in dollars with its rank in the conference. Worth a line when spending and results line up " \
     "or clash (a big spender with a weak room, a bargain with a strong one); skip it otherwise.",
-    "Besides the conference, rooms, NIL and team ratings are measured against two national yardsticks: the Power 4 " \
-    "(every ACC, Big 12, Big Ten and SEC college) and the Top 25 (the latest poll). A team in one of those groups is " \
+    "Besides the conference, rooms, NIL and team ratings are measured against three national yardsticks: all of FBS " \
+    "(every school with a roster on file: where a team stands in the whole country), the Power 4 (every ACC, Big 12, " \
+    "Big Ten and SEC college) and the Top 25 (the latest poll). A team in one of those groups is " \
     "ranked inside it; a team outside it gets a rank like '8th of 68' that means where it would slot in. Their " \
     "purpose is perspective for coaches with playoff ambitions: a room can be the best in the conference and still " \
     "short of what a playoff team fields, or a dollar figure that looks huge in a smaller conference can be middle " \
-    "of the pack nationally. Say which yardstick you " \
-    "mean every time, and lead with the conference story, using the national one for the 'but how does that " \
-    "travel?' beat. Don't read every cohort for every team.",
+    "of the pack nationally. Say which yardstick you mean every time ('in the country' for all of FBS, 'among the " \
+    "Power 4', 'among Top 25 teams'), and lead with the conference story, using a national one for the 'but how does " \
+    "that travel?' beat. Don't read every cohort for every team. National All-Americans are listed for each position " \
+    "from every school, so the hosts can say who the best in the country are.",
     "A team marked 'New conference' is in its first season in its current league. Mention it when the team is " \
     "introduced and wherever 'the conference' comes up for them: its conference record last season was earned in " \
     "the old league, its room 'conference rank' is among new rivals, and it has no history in this league.",
@@ -71,7 +73,7 @@ class TeamBreakdownMarkdownPresenter
   def to_markdown
     lines = []
     lines.concat(PodcastShow.directive_lines(show_name: show_name))
-    lines.concat(rule_lines("## 🏈 ROSTER BREAKDOWN FORMAT (PRODUCER NOTE, DO NOT READ ALOUD)", ROSTER_RULES))
+    lines.concat(rule_lines("## 🏈 ROSTER BREAKDOWN FORMAT (PRODUCER NOTE, DO NOT READ ALOUD)", ROSTER_RULES + conference_rules))
     lines.concat(rule_lines("## 🏠 VERDICT FORMAT (PRODUCER NOTE, DO NOT READ ALOUD)", VERDICT_RULES))
     lines.concat(PodcastShow.opening_script_lines(show_name: show_name, framing_hint: "the #{year} roster, position by position, right after spring practice"))
     lines.concat(PodcastShow.run_of_show_lines(segments))
@@ -80,6 +82,7 @@ class TeamBreakdownMarkdownPresenter
     lines << "> #{timing_note}"
     lines << ""
     lines.concat(data_coverage_section)
+    lines.concat(realignment_section)
     lines.concat(standing_section)
     @data[:positions].each { |position| lines.concat(position_section(position)) }
     lines.join("\n")
@@ -103,6 +106,45 @@ class TeamBreakdownMarkdownPresenter
     "**Broadcast date:** #{pretty} — the end of April, right after spring practice. This is the #{year} season: " \
       "it hasn't started and no #{year} games have been played. 'Last season' and 'last year' mean #{@data[:last_season_year]}. " \
       "Anchor every 'when' reference (this spring, this summer, this fall, the opener) to this date."
+  end
+
+  def conferences
+    @data[:conferences] || []
+  end
+
+  def multiple_conferences? = conferences.size > 1
+
+  # Extra rules when our teams are split across leagues (each is ranked only among its own conference's teams)
+  # or all changed leagues at once (one opening beat, not a reminder in every segment).
+  def conference_rules
+    rules = []
+    if multiple_conferences?
+      rules << "Our teams play in #{conferences.size} different conferences (#{conferences.to_sentence}). Every " \
+               "conference rank, conference average and NIL rank is within that team's OWN league (e.g. '3rd of 18 in the " \
+               "SEC'). Never call two of our teams in different leagues 'the conference', never compare their conference " \
+               "ranks as if they were one table ('second and third in the conference'), and say 'in the SEC' / 'in " \
+               "the Big Ten' rather than 'in the conference' whenever it could be unclear. To compare our teams with " \
+               "each other, use starter averages or a national yardstick, which every team shares."
+    end
+    if @data.dig(:realignment, :all_moved)
+      rules << "Every one of our programs changed conferences this offseason (see Conference Realignment). Tell that " \
+               "story once, in the opening and Where Each Team Stands: who went where and why. After that it's " \
+               "understood: don't re-announce 'first year in the SEC' every segment. Bring it back only when it " \
+               "adds something (a room that would have led the old league and is middle of the pack in the new one, " \
+               "or a first look at a new rival)."
+    end
+    rules
+  end
+
+  def realignment_section
+    realignment = @data[:realignment]
+    return [] unless realignment
+
+    lines = [ "## 🔀 CONFERENCE REALIGNMENT", "" ]
+    lines << "- #{realignment[:story]}" if realignment[:story]
+    realignment[:moves].each { |move| lines << "- #{move[:college]}: #{move[:from]} → #{move[:to]}" }
+    lines << ""
+    lines
   end
 
   def rule_lines(title, rules)
@@ -150,7 +192,7 @@ class TeamBreakdownMarkdownPresenter
     end
     lines << "- Nationally: #{benchmarks.join('; ')}" if benchmarks.any?
     last = team[:last_season]
-    lines << "- Last season: #{record(last[:wins], last[:losses])}#{conference_record(last)}" if last && last[:wins]
+    lines << "- Last season: #{record(last[:wins], last[:losses])}#{conference_record(last, team[:new_conference_from])}" if last && last[:wins]
     lineup = team[:starting_lineup]
     if lineup[:transfers].positive? || lineup[:true_freshmen].positive? || lineup[:returning].positive?
       lines << "- Starting lineup (#{lineup[:total]} starters across every room): #{lineup[:returning]} returning, " \
@@ -165,8 +207,11 @@ class TeamBreakdownMarkdownPresenter
     "#{wins}-#{losses}"
   end
 
-  def conference_record(last)
-    last[:conference_wins] ? " (#{record(last[:conference_wins], last[:conference_losses])} in conference)" : ""
+  # A team that changed leagues earned last season's conference record in the old one, so it's named.
+  def conference_record(last, old_conference = nil)
+    return "" unless last[:conference_wins]
+
+    " (#{record(last[:conference_wins], last[:conference_losses])} in #{old_conference ? "the #{old_conference}" : 'conference'})"
   end
 
   # ---- positions -------------------------------------------------------------
@@ -175,7 +220,8 @@ class TeamBreakdownMarkdownPresenter
     lines = [ "---", "", "## 🎯 #{position[:position_group].upcase}", "" ]
     lines.concat(headline_lines(position))
     position[:our_teams].each { |team| lines.concat(team_room_lines(team)) }
-    lines.concat(conference_lines(position[:conference]))
+    (position[:conferences] || []).each { |conference| lines.concat(conference_lines(conference)) }
+    lines.concat(national_lines(position[:national]))
     lines
   end
 
@@ -191,7 +237,13 @@ class TeamBreakdownMarkdownPresenter
   end
 
   def headline_team(entry)
-    "#{entry[:college][:name]} (#{entry[:starter_average]} starter average#{rank_text(entry[:conference_rank], ', ')})"
+    "#{entry[:college][:name]} (#{entry[:starter_average]} starter average#{rank_text(entry[:conference_rank], ', ', in_conference(entry[:college]))})"
+  end
+
+  # " in the SEC", or " in the conference" for an older payload without each team's conference.
+  def in_conference(college)
+    conference = college[:conference]
+    conference.present? ? " in the #{conference}" : " in the conference"
   end
 
   def team_room_lines(team)
@@ -201,12 +253,12 @@ class TeamBreakdownMarkdownPresenter
     end
 
     lines << "- Starters: #{team[:starters].map { |p| starter_text(p) }.join('; ')}"
-    lines << "- Starter average #{team[:starter_average]}#{rank_text(team[:conference_rank], ' — ', ' in the conference')}" \
+    lines << "- Starter average #{team[:starter_average]}#{rank_text(team[:conference_rank], ' — ', in_conference(team[:college]))}" \
              "#{last_year_text(team[:last_year])}"
     lines.concat(room_benchmark_lines(team[:benchmarks]))
     lines.concat(room_change_lines(team[:team_biggest_room_change], team[:last_year]))
     lines.concat(mover_lines(team[:movers]))
-    lines << "- NIL: #{nil_text(team[:nil_spend])}" if team[:nil_spend]
+    lines << "- NIL: #{nil_text(team[:nil_spend], in_conference(team[:college]))}" if team[:nil_spend]
     lines << "- All-Americans: #{team[:all_americans].map { |aa| "#{aa[:name]} (#{honor_label(aa)}#{origin_suffix(aa[:origin])})" }.join(', ')}" if team[:all_americans].any?
     lines.concat(production_lines(team[:last_season_production]))
     lines << ""
@@ -256,7 +308,7 @@ class TeamBreakdownMarkdownPresenter
     [ "- #{flag == :jump ? '📈' : '📉'} #{label} on the roster: this room (#{signed(last_year[:change])})" ]
   end
 
-  COHORT_LABELS = { p4: "the Power 4", ranked: "the Top 25" }.freeze
+  COHORT_LABELS = { fbs: "all of FBS", p4: "the Power 4", ranked: "the Top 25" }.freeze
 
   FALLER_THRESHOLD = -3
 
@@ -273,8 +325,8 @@ class TeamBreakdownMarkdownPresenter
     "#{player[:name]} (#{player[:position]}, #{signed(player[:overall_change])} to #{player[:overall]} OVR#{origin_suffix(player[:origin])})"
   end
 
-  def nil_text(nil_spend)
-    text = "#{currency(nil_spend[:dollars])} — #{ordinal(nil_spend[:rank])} of #{nil_spend[:of]} in the conference (conference average #{currency(nil_spend[:conference_average])})"
+  def nil_text(nil_spend, where)
+    text = "#{currency(nil_spend[:dollars])} — #{ordinal(nil_spend[:rank])} of #{nil_spend[:of]}#{where} (average #{currency(nil_spend[:conference_average])})"
     national = (nil_spend[:benchmarks] || {}).filter_map do |cohort, bench|
       bench && "#{ordinal(bench[:rank])} of #{bench[:of]} vs. #{COHORT_LABELS.fetch(cohort.to_sym)} (average #{currency(bench[:cohort_average])})"
     end
@@ -298,7 +350,7 @@ class TeamBreakdownMarkdownPresenter
   end
 
   def conference_lines(conference)
-    lines = [ "**Around the conference:**" ]
+    lines = [ "**Around the #{conference[:conference]}:**" ]
     if conference[:top_rooms].present?
       lines << "- Best rooms: #{conference[:top_rooms].map { |r| "#{r[:college][:name]} (#{r[:average]})#{r[:coached_by_us] ? ' — ours' : ''}" }.join(', ')}"
     end
@@ -311,7 +363,16 @@ class TeamBreakdownMarkdownPresenter
     if conference[:nil_leaders].present?
       lines << "- NIL spend leaders: #{conference[:nil_leaders].map { |e| "#{e[:college][:name]} (#{currency(e[:amount])})" }.join(', ')}"
     end
-    (conference[:national] || {}).each do |cohort, national|
+    lines << ""
+    lines
+  end
+
+  def national_lines(national)
+    lines = [ "**Nationally:**" ]
+    if national[:all_americans].present?
+      lines << "- National All-Americans: #{national[:all_americans].map { |aa| "#{aa[:name]} (#{aa[:college][:name]}, #{honor_label(aa)}#{origin_suffix(aa[:origin])})" }.join(', ')}"
+    end
+    (national[:cohorts] || {}).each do |cohort, national|
       label = COHORT_LABELS.fetch(cohort.to_sym)
       if national[:top_rooms].present?
         lines << "- Best rooms in #{label}: #{national[:top_rooms].map { |r| "#{r[:college][:name]} (#{r[:average]})" }.join(', ')}"
@@ -337,7 +398,7 @@ class TeamBreakdownMarkdownPresenter
   def rank_text(rank, prefix, suffix = "")
     return "" unless rank
 
-    "#{prefix}#{ordinal(rank[:rank])} of #{rank[:of]}#{suffix}"
+    "#{prefix}#{'tied for ' if rank[:tied]}#{ordinal(rank[:rank])} of #{rank[:of]}#{suffix}"
   end
 
   # How last season's rating moved from the first week to the last, and where that leaves this year's team.
