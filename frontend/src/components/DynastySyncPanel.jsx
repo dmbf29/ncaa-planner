@@ -72,6 +72,25 @@ const ACTIONS = [
     applyLabel: "Graduate",
     describe: (row) => [row.classYear, row.overall != null && `${row.overall} OVR`, row.board].filter(Boolean).join(" · "),
   },
+  {
+    kind: "extras",
+    needsDynasty: true,
+    label: "Remove players not on the dynasty roster",
+    help: "Rostered players and recruits who aren't on the dynasty roster or in this season's signing class — like portal targets who signed elsewhere.",
+    applyLabel: "Delete",
+    // Deleting can't be undone, unlike every other action here.
+    confirm: (count) => `Delete ${count} player${count === 1 ? "" : "s"} from this team? This can't be undone.`,
+    describe: (row) =>
+      [
+        row.status === "recruit" ? (row.signed ? "signed recruit" : "recruit") : "rostered",
+        row.classYear,
+        row.overall != null && `${row.overall} OVR`,
+        row.board,
+        row.nowAt ? `now at ${row.nowAt}` : "not on any dynasty roster",
+      ]
+        .filter(Boolean)
+        .join(" · "),
+  },
 ];
 
 function formatDate(value) {
@@ -202,12 +221,13 @@ function DynastySyncPanel({ teamId, onChanged }) {
   const openAction = useMemo(() => ACTIONS.find((a) => a.kind === openKind), [openKind]);
 
   const handleApply = async (keys) => {
+    if (openAction?.confirm && !window.confirm(openAction.confirm(keys.length))) return;
     setApplying(true);
     setError(null);
     try {
       const result = await applyDynastySync(teamId, openKind, keys);
       setSync({ ...result, teamId });
-      const verb = { updates: "Updated", missing: "Imported", recruits: "Imported", seniors: "Graduated" }[openKind];
+      const verb = { updates: "Updated", missing: "Imported", recruits: "Imported", seniors: "Graduated", extras: "Deleted" }[openKind];
       setMessage(`${verb} ${result.applied} player${result.applied === 1 ? "" : "s"}.`);
       setOpenKind(null);
       onChanged?.();

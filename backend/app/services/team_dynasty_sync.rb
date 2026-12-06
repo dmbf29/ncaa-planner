@@ -8,6 +8,8 @@
 #             signed recruits. Also run on its own for teams with auto_import_signed_recruits on, whenever a
 #             SignedRecruit is saved (.import_signed_recruit).
 # - seniors:  rostered SR/SR(RS) players, to mark graduated. Doesn't need a dynasty.
+# - extras:   rostered players and recruits who are on neither the dynasty roster nor the current signing class
+#             (portal targets who signed elsewhere, players who left); deleted outright, roster spot and all.
 #
 # Matching a dynasty player to a planner player: the remembered link (players.student_id /
 # players.signed_recruit_id) first, then the name with punctuation and spacing ignored (Student.match_key). A
@@ -16,7 +18,7 @@
 # Graduated and departed planner players are matched too, but never changed or re-created: the planner is often
 # a step ahead of the dynasty (seniors graduated for next year while the dynasty's roster still has them).
 class TeamDynastySync
-  KINDS = %w[updates missing recruits seniors].freeze
+  KINDS = %w[updates missing recruits seniors extras].freeze
   SENIOR_CLASS_YEARS = %w[SR SR(RS)].freeze
 
   # player attribute_values key => how to read it from a StudentSeason
@@ -80,6 +82,7 @@ class TeamDynastySync
       missing: planned_missing.map { |row| row.except(:student_season) },
       recruits: planned_recruits.map { |row| row.except(:recruit) },
       seniors: planned_seniors.map { |row| row.except(:player) },
+      extras: planned_extras.map { |row| row.except(:player) },
       alumni_on_dynasty_roster: alumni_on_dynasty_roster
     }
   end
@@ -153,6 +156,39 @@ class TeamDynastySync
     end
   end
 
+  # Needs a dynasty roster to compare against: with none recorded yet, every player would look like an extra.
+  def planned_extras
+    @planned_extras ||= begin
+      if roster.empty?
+        []
+      else
+        kept = roster.filter_map { |ss| match_student(ss)&.id }
+        kept += recruit_college_season.signed_recruits.filter_map { |recruit| match_recruit(recruit)&.id }
+        extras = players.select { |player| active?(player) && kept.exclude?(player.id) }
+        landed = schools_by_name(extras)
+        extras.sort_by { |player| [ player.recruit? ? 1 : 0, -player.overall.to_i ] }.map do |player|
+          { key: player.id, name: player.name, status: player.status, signed: player.signed,
+            class_year: player.class_year, overall: player.overall, board: player.position_board&.name,
+            now_at: landed[Student.match_key(player.name)], player: player }
+        end
+      end
+    end
+  end
+
+  # Where each of these players is on a roster this season, if anywhere ("Clemson"), so a portal target who
+  # signed elsewhere is easy to tell from a name that just didn't match. Only a name that's on one roster counts.
+  def schools_by_name(players)
+    keys = players.to_h { |player| [ Student.match_key(player.name), player ] }
+    last_names = players.map { |player| Student.split_full_name(player.name).last.downcase }.uniq
+    StudentSeason.joins(:student, college_season: :college)
+                 .where(college_seasons: { season_id: roster_college_season.season_id })
+                 .where("lower(students.last_name) IN (?)", last_names)
+                 .pluck("students.first_name", "students.last_name", "colleges.name")
+                 .group_by { |first, last, _| Student.match_key("#{first} #{last}") }
+                 .select { |key, rows| keys.key?(key) && rows.one? }
+                 .transform_values { |rows| rows.first.last }
+  end
+
   # Planner players already graduated/departed who are still on the dynasty roster — left alone, just reported.
   def alumni_on_dynasty_roster
     roster.filter_map { |ss| (player = match_student(ss)) && !active?(player) ? player.name : nil }.sort
@@ -210,6 +246,13 @@ class TeamDynastySync
     player.update!(status: "graduated")
     # Same as marking a player graduated on the squad board: an alumnus no longer holds a depth-chart spot.
     player.roster_slot&.destroy
+  end
+
+  # Same as deleting a player from the squad board.
+  def apply_extra(row)
+    player = row[:player]
+    player.roster_slot&.destroy
+    player.destroy!
   end
 
   def recruit_note(recruit)
