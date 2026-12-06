@@ -81,6 +81,13 @@ module Api
         send_episode_file(@status.audio_path, "audio/mpeg")
       end
 
+      # The "before you record" checklist: when the show is made and whether its data is in (see Podcast::Readiness).
+      # Separate from #show, which the page polls every few seconds while a step runs.
+      def readiness
+        authorize @season, :show_podcast_episode?
+        render json: Podcast::Readiness.new(spec: @spec, season: @season).to_h
+      end
+
       def sources
         authorize @season, :show_podcast_episode?
         render json: { sources: @status.sources }

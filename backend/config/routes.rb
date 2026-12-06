@@ -127,6 +127,7 @@ Rails.application.routes.draw do
               get :audio
               get :script
               get :sources
+              get :readiness
               patch "script", action: :update_script
               patch "fact_check/:issue", action: :update_fact_check_issue, as: :fact_check_issue
             end

@@ -325,6 +325,10 @@ export const fetchPodcastScript = (dynastyId, seasonId, slug) =>
 export const fetchPodcastSources = (dynastyId, seasonId, slug) =>
   api.get(`${podcastEpisodeBase(dynastyId, seasonId, slug)}/sources`).then((r) => r.data.sources);
 
+// The "before you record" checklist: when the show is made and whether the data it reads has been uploaded yet.
+export const fetchPodcastReadiness = (dynastyId, seasonId, slug) =>
+  api.get(`${podcastEpisodeBase(dynastyId, seasonId, slug)}/readiness`).then((r) => r.data);
+
 export const savePodcastScript = (dynastyId, seasonId, slug, script) =>
   api.patch(`${podcastEpisodeBase(dynastyId, seasonId, slug)}/script`, { script }).then((r) => r.data);
 

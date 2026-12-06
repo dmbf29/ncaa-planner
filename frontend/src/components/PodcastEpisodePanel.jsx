@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { clsx } from "clsx";
 import Card from "./Card";
 import {
   fetchPodcastEpisode,
   fetchPodcastFileUrl,
+  fetchPodcastReadiness,
   fetchPodcastScript,
   fetchPodcastSources,
   savePodcastScript,
@@ -360,6 +362,102 @@ function AudioPlayer({ dynastyId, seasonId, slug, version }) {
   );
 }
 
+const READINESS_ICONS = {
+  done: { icon: "✓", className: "bg-success text-white" },
+  partial: { icon: "½", className: "bg-warning text-white" },
+  check: { icon: "?", className: "border border-warning text-warning" },
+  missing: { icon: "✕", className: "bg-danger text-white" },
+};
+
+// "Before you record": when in the dynasty calendar this show is made, and whether each piece of data it reads is in,
+// with a link to where it's uploaded. Optional items (and "check" reminders) never block; they just make a thinner show.
+function ReadinessChecklist({ dynastyId, seasonId, slug, refreshKey, defaultOpen }) {
+  const [readiness, setReadiness] = useState(null);
+  const [error, setError] = useState(null);
+  const [checking, setChecking] = useState(false);
+
+  const load = useCallback(async () => {
+    setChecking(true);
+    try {
+      setReadiness(await fetchPodcastReadiness(dynastyId, seasonId, slug));
+      setError(null);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setChecking(false);
+    }
+  }, [dynastyId, seasonId, slug]);
+
+  useEffect(() => {
+    setReadiness(null);
+    load();
+  }, [load, refreshKey]);
+
+  if (error) return <p className="text-sm text-danger">Couldn&rsquo;t check the data: {error}</p>;
+  if (!readiness) return <p className="text-sm text-textSecondary">Checking the data this show needs...</p>;
+
+  const required = readiness.items.filter((item) => item.required);
+  const missingRequired = required.filter((item) => item.status !== "done").length;
+  const optionalGaps = readiness.items.filter((item) => !item.required && item.status !== "done").length;
+  const summary = readiness.ready
+    ? optionalGaps
+      ? `Ready to record · ${optionalGaps} optional ${optionalGaps === 1 ? "item" : "items"} to look at`
+      : "Ready to record"
+    : `Not ready · ${missingRequired} of ${required.length} required ${required.length === 1 ? "item" : "items"} missing`;
+
+  return (
+    <details
+      open={defaultOpen || !readiness.ready}
+      className={clsx(
+        "rounded-md border",
+        readiness.ready ? "border-success/40 bg-success/5" : "border-warning/50 bg-warning/5",
+      )}
+    >
+      <summary className="flex cursor-pointer flex-wrap items-center gap-2 px-3 py-2 text-sm">
+        <span className="font-semibold text-charcoal dark:text-white">Before you record</span>
+        <span className={clsx("text-xs font-semibold", readiness.ready ? "text-success" : "text-warning")}>{summary}</span>
+      </summary>
+      <div className="space-y-3 border-t border-border/60 px-3 py-3 dark:border-darkborder">
+        {readiness.timing && (
+          <p className="text-xs text-textSecondary">
+            <span className="font-semibold uppercase tracking-wide">When:</span> {readiness.timing}
+          </p>
+        )}
+        <ul className="space-y-2">
+          {readiness.items.map((item) => {
+            const icon = READINESS_ICONS[item.status] || READINESS_ICONS.missing;
+            return (
+              <li key={item.label} className="flex items-start gap-3">
+                <span
+                  className={clsx("mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-bold", icon.className)}
+                  aria-label={item.status}
+                >
+                  {icon.icon}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm text-charcoal dark:text-white">
+                    {item.label}
+                    {!item.required && <span className="ml-2 text-xs text-textSecondary">optional</span>}
+                    {item.link && item.status !== "done" && (
+                      <Link to={item.link} className="ml-2 text-xs font-semibold text-burnt hover:underline">
+                        {item.linkLabel || "Go upload"} →
+                      </Link>
+                    )}
+                  </p>
+                  {item.detail && <p className="text-xs text-textSecondary">{item.detail}</p>}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        <button type="button" onClick={load} disabled={checking} className={clsx(buttonSecondary, "px-2.5 py-1 text-xs")}>
+          {checking ? "Checking..." : "Check again"}
+        </button>
+      </div>
+    </details>
+  );
+}
+
 // The CFP rankings start in Week 10; the last release (the final rankings) is the poll entering the first bowl week.
 const CFP_FIRST_WEEK = 10;
 const CFP_LAST_WEEK = 16;
@@ -619,6 +717,17 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
               ))}
             </div>
           </div>
+        )}
+
+        {slug !== null && (
+          <ReadinessChecklist
+            key={slug}
+            dynastyId={dynastyId}
+            seasonId={seasonId}
+            slug={slug}
+            refreshKey={mediaVersion}
+            defaultOpen={!episode?.steps?.markdown}
+          />
         )}
 
         {!pickWeek && !episode && !loadError && <p className="text-sm text-textSecondary">Loading...</p>}
