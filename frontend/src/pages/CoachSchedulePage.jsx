@@ -195,6 +195,23 @@ function Hero({ data }) {
   );
 }
 
+// Rivalry games and must-beat opponents come from the game itself, which this page can't see.
+function ExpectationsNotice() {
+  return (
+    <div role="note" className="flex gap-3 rounded-xl border border-warning/50 bg-warning/10 px-4 py-3">
+      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-warning text-sm font-bold text-white" aria-hidden="true">
+        !
+      </span>
+      <div className="min-w-0 text-sm">
+        <p className="font-semibold text-textPrimary dark:text-white">Check your AD Expectations for any missing rivalry games</p>
+        <p className="mt-0.5 text-textSecondary">
+          Make sure every opponent you&rsquo;re expected to beat is on your schedule. If one isn&rsquo;t offered, tell your commissioner.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function ConfirmBar({ data, busy, onConfirm }) {
   const ready = data.problems.length === 0;
   return (
@@ -323,6 +340,7 @@ function CoachSchedulePage() {
           Your schedule is confirmed. You can still change it &mdash; just confirm again afterwards.
         </p>
       )}
+      <ExpectationsNotice />
       {error && !selected && <p className="rounded-xl border border-danger/40 bg-danger/10 p-3 text-sm text-danger">{error}</p>}
 
       <section className="space-y-2">
