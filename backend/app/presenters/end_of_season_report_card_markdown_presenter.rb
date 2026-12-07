@@ -22,7 +22,8 @@ class EndOfSeasonReportCardMarkdownPresenter < MidseasonReportCardMarkdownPresen
   def producer_note
     "PRODUCER NOTE: Final grades for our coached teams — the season, including the conference championship and " \
       "bowl game where applicable, is complete, and the app never assigns a letter grade, that's entirely on " \
-      "the hosts. Use the final record, whether the team beat or missed the preseason Vegas number, any " \
+      "the hosts. Use the final record, whether the team beat or missed the preseason Vegas number (judged on the " \
+      "regular-season record alone: the conference championship and bowls never count toward a win total), any " \
       "signature win or bad loss, the final team stats, the final conference standing, how the bowl game (if " \
       "any) went, and any All-American honorees as evidence. Ends with the hardware our program picked up " \
       "(plus the Heisman, for national context) and a look at who actually won each conference versus who the " \
@@ -34,7 +35,9 @@ class EndOfSeasonReportCardMarkdownPresenter < MidseasonReportCardMarkdownPresen
       "For every team, BOTH hosts must independently state their own final letter grade (A+ through F) with " \
       "real reasoning. They are not required to agree — a split grade is good radio, not a problem to resolve.",
       "Ground every grade in the evidence below: the final record, whether the team hit the over or the under " \
-      "against their preseason Vegas number, any signature win or bad loss, the final team stats (a " \
+      "against their preseason Vegas number (the over/under is judged on the regular-season record only; the " \
+      "conference championship and bowl or playoff results count toward the grade, never toward the win total), " \
+      "any signature win or bad loss, the final team stats (a " \
       "bowl-eligible team played one extra game — their bowl — that a team that missed the postseason didn't, " \
       "so lean on the per-game numbers over raw totals), how the bowl game (if any) went, any All-American " \
       "honorees, and the final conference standing. A team that played in the College Football Playoff " \
@@ -80,8 +83,13 @@ class EndOfSeasonReportCardMarkdownPresenter < MidseasonReportCardMarkdownPresen
 
     lines = [ "### 🎯 Final Vegas Verdict", "" ]
     lines << "- Preseason number: #{format_line(context[:preseason_win_total])} wins"
-    lines << "- Final record: #{context[:wins_so_far]}-#{context[:games_played] - context[:wins_so_far]}"
+    lines << "- Regular-season record (all the win total is judged on): #{context[:wins_so_far]}-#{context[:games_played] - context[:wins_so_far]}"
     lines << "- #{final_verdict_line(context)}"
+    postseason = context[:postseason_record]
+    if postseason
+      lines << "- Conference championship and bowl/playoff games (NOT part of the win total): " \
+               "#{postseason[:wins]}-#{postseason[:losses]}"
+    end
     lines << ""
     lines
   end

@@ -177,26 +177,33 @@ module BigGameBreakdown
     # the team has no coach record).
     def form(college_id, week_number)
       residuals = residuals_by_college(week_number)[college_id] || []
-      carried = carried_residuals(college_id)
-      { games: residuals.size, average: average_of(residuals), carryover: carried.empty? ? nil : { games: carried.size, average: average_of(carried) } }
+      carried = @coach_carryover.record(coach_id_of(college_id))
+      { games: residuals.size, average: average_of(residuals), carryover: carried[:games].zero? ? nil : carried }
     end
 
     def average_of(residuals)
       residuals.empty? ? nil : (residuals.sum / residuals.size).round(1)
     end
 
-    # This season's results plus the coach's earlier ones, shrunk by how many
-    # games back them up: sum / (n + FORM_PRIOR_GAMES). `carried_scale` damps
-    # only the earlier seasons' share.
+    # This season's results plus the coach's earlier ones (each weighted by how
+    # recent its season was), shrunk by how many games back them up:
+    # sum / (n + FORM_PRIOR_GAMES). `carried_scale` damps only the earlier
+    # seasons' share.
     def weighted_form(college_id, week_number, carried_scale = 1.0)
       current = residuals_by_college(week_number)[college_id] || []
-      carried = carried_residuals(college_id)
-      (current.sum(0.0) + (carried_scale * carried.sum(0.0))) / (current.size + carried.size + FORM_PRIOR_GAMES)
+      carried = carried_pairs(college_id)
+      carried_sum = carried.sum(0.0) { |residual, weight| residual * weight }
+      carried_games = carried.sum(0.0) { |_residual, weight| weight }
+      (current.sum(0.0) + (carried_scale * carried_sum)) / (current.size + carried_games + FORM_PRIOR_GAMES)
     end
 
-    def carried_residuals(college_id)
-      coach_id = college_season(college_id)&.coach_id
-      coach_id ? @coach_carryover.residuals(coach_id) : []
+    def carried_pairs(college_id)
+      coach_id = coach_id_of(college_id)
+      coach_id ? @coach_carryover.weighted_residuals(coach_id) : []
+    end
+
+    def coach_id_of(college_id)
+      college_season(college_id)&.coach_id
     end
 
     def head_to_head_json(residuals)

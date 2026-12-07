@@ -11,10 +11,13 @@ class WinTotalsSerializer
   end
 
   def as_json
+    teams = coached_college_seasons.map { |cs| team_json(cs) }
+    WinTotals::PublishedLines.save(@season, coached_college_seasons.zip(teams.map { |team| team[:vegas_win_total] }))
+
     {
       focus: focus_json,
       season: { id: @season.id, year: @season.year, dynasty: @season.dynasty.name },
-      teams: coached_college_seasons.map { |cs| team_json(cs) },
+      teams: teams,
       conference_landscape: conference_landscape_json,
       champion_predictions: champion_predictions_json
     }

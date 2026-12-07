@@ -52,7 +52,11 @@ class MidseasonReportCardSerializer
 
   def initialize(season)
     @season = season
-    @calculator = WinTotals::Calculator.new(coach_carryover: WinTotals::CoachCarryover.new(season))
+    # Built like WinTotalsSerializer's, so the preseason number recomputed here is the one that was published.
+    @calculator = WinTotals::Calculator.new(
+      overall_offset: WinTotals::Calculator.overall_offset_for(season.college_seasons.includes(student_seasons: :student)),
+      coach_carryover: WinTotals::CoachCarryover.new(season)
+    )
   end
 
   def as_json
@@ -240,20 +244,45 @@ class MidseasonReportCardSerializer
   # compares actual results through games played against what the pregame
   # leans on those same games would have expected, plus a live re-projection
   # for the rest of the way.
+  #
+  # The preseason number is the one the Win Totals show published (saved when
+  # it was generated); a season whose show predates that falls back to
+  # rebuilding it from current ratings, which may have drifted a little.
+  #
+  # A win total is a regular-season number: the conference championship and any
+  # bowl or playoff game neither count toward the wins nor belong in the
+  # schedule the line is rebuilt from. Their record is reported separately.
   def vegas_context_json(college_season, all_games, played_games)
+    postseason_games = played_games.reject { |g| counts_toward_win_total?(g) }
+    all_games = all_games.select { |g| counts_toward_win_total?(g) }
+    played_games = played_games.select { |g| counts_toward_win_total?(g) }
     wins_so_far = played_games.count { |g| g[:result][:won] }
     expected_through_played = played_games.sum { |g| @calculator.win_probability(college_season, g[:opponent], home: g[:home]) }
     remaining_games = all_games - played_games
     remaining_expected = remaining_games.sum { |g| @calculator.win_probability(college_season, g[:opponent], home: g[:home]) }
 
     {
-      preseason_win_total: @calculator.vegas_win_total(college_season, all_games),
+      preseason_win_total: college_season.preseason_win_total&.to_f || @calculator.vegas_win_total(college_season, all_games),
       games_played: played_games.size,
       wins_so_far: wins_so_far,
       expected_wins_through_played_games: expected_through_played.round(2),
       pace_differential: (wins_so_far - expected_through_played).round(2),
-      updated_projected_wins: (wins_so_far + remaining_expected).round(2)
+      updated_projected_wins: (wins_so_far + remaining_expected).round(2),
+      postseason_record: postseason_record_json(postseason_games)
     }
+  end
+
+  def counts_toward_win_total?(game)
+    !game[:week].post_season && !game[:week].conference_championship
+  end
+
+  # The conference championship and bowl/playoff results, kept out of the win
+  # total; nil when the team played none.
+  def postseason_record_json(games)
+    return nil if games.empty?
+
+    wins = games.count { |g| g[:result][:won] }
+    { wins: wins, losses: games.size - wins }
   end
 
   # A win the preseason numbers said was more likely a loss, or a loss the

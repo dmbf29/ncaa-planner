@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_06_120000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_07_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -196,6 +196,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_06_120000) do
     t.integer "preseason_overall"
     t.integer "preseason_offense"
     t.integer "preseason_defense"
+    t.decimal "preseason_win_total", precision: 4, scale: 1
     t.index ["coach_id"], name: "index_college_seasons_on_coach_id"
     t.index ["college_id"], name: "index_college_seasons_on_college_id"
     t.index ["offseason_coach_id"], name: "index_college_seasons_on_offseason_coach_id"
