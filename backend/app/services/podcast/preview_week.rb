@@ -28,6 +28,13 @@ module Podcast
       Result.new(number: first.number, numbers: covered.map(&:number), label: label, scoreboard_week: nil, postseason: first.post_season)
     end
 
+    # Whether one of our coached teams plays in Week 0. Most seasons every coached team has a bye that week, and the
+    # season opener previews Week 1; when a coached team does play, Week 0 gets its own opener and its own recap.
+    def self.week_zero_games?(season)
+      week = season.weeks.find_by(number: 0)
+      week.present? && relevant_game_ids(season, week).any?
+    end
+
     # Nothing left to preview. The scoreboard of last week's bets comes from the next week's preview document: the
     # first upcoming game week if there is one (its games are simply not previewed again), else the very next week.
     def self.scoreboard_only(season, week_number, upcoming)

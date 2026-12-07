@@ -122,24 +122,18 @@ module Podcast
 
     KINDS = ([ "weekly" ] + SHOWS.keys).freeze
 
+    # The standalone preview-only episode of Week 0's games, for a season in which our teams play in Week 0 (when they
+    # don't, "week-0" is the opener and previews Week 1; see weekly).
+    OPENER_SLUG = "season-opener".freeze
+
     # Returns nil for a slug that isn't an episode ("week-11" or one of SHOWS' keys). Pass the season so a weekly
     # episode previews the next week our teams actually play (see PreviewWeek) instead of blindly week + 1.
     def self.for(year:, slug:, season: nil)
       slug = slug.to_s
-      if (match = slug.match(/\Aweek-(\d+)\z/))
-        week = match[1].to_i
-        key = "rising-in-the-sun-belt-#{year}-week-#{week}"
-        previewed = season ? PreviewWeek.previewed_game_ids(season, exclude_key: key) : []
-        preview = if season
-          PreviewWeek.for(season, week, skip_game_ids: previewed)
-        else
-          PreviewWeek::Result.new(number: week + 1, numbers: [ week + 1 ], label: "Week #{week + 1}")
-        end
-        record = season&.weeks&.find_by(number: week)
-        new(year: year, kind: "weekly", week: week, recap_label: (PreviewWeek.label(record) if record),
-            recap_postseason: record&.post_season, recap_conference_championship: record&.conference_championship, preview_week: preview&.number, preview_weeks: preview&.numbers,
-            preview_label: preview&.label, preview_postseason: preview&.postseason, scoreboard_week: preview&.scoreboard_week,
-            previewed_game_ids: previewed, champion: champion_of(record))
+      if slug == OPENER_SLUG
+        weekly(year: year, week: 0, season: season, season_opener: true) if season && PreviewWeek.week_zero_games?(season)
+      elsif (match = slug.match(/\Aweek-(\d+)\z/))
+        weekly(year: year, week: match[1].to_i, season: season)
       elsif (kind, = SHOWS.find { |_, show| show[:per_week] && slug.match?(/\A#{show[:per_week]}-\d+\z/) })
         week = slug[/\d+\z/].to_i
         record = season&.weeks&.find_by(number: week)
@@ -150,11 +144,32 @@ module Podcast
       end
     end
 
+    # A weekly episode: the recap of `week` and the preview of the next week our teams play. The season opener is the one
+    # without a recap: with no coached game in Week 0 it is "week-0" and previews Week 1; with one it is its own
+    # episode ("season-opener") that previews Week 0, and "week-0" is then an ordinary recap of Week 0 plus Week 1.
+    def self.weekly(year:, week:, season:, season_opener: false)
+      key = "rising-in-the-sun-belt-#{year}-#{season_opener ? OPENER_SLUG : "week-#{week}"}"
+      previewed = season ? PreviewWeek.previewed_game_ids(season, exclude_key: key) : []
+      searching_after = season_opener ? week - 1 : week
+      preview = if season
+        PreviewWeek.for(season, searching_after, skip_game_ids: previewed)
+      else
+        PreviewWeek::Result.new(number: searching_after + 1, numbers: [ searching_after + 1 ], label: "Week #{searching_after + 1}")
+      end
+      record = season&.weeks&.find_by(number: week)
+      opener = season_opener || (week.zero? && !(season && PreviewWeek.week_zero_games?(season)))
+      new(year: year, kind: "weekly", week: week, recap_label: (PreviewWeek.label(record) if record),
+          recap_postseason: record&.post_season, recap_conference_championship: record&.conference_championship, preview_week: preview&.number, preview_weeks: preview&.numbers,
+          preview_label: preview&.label, preview_postseason: preview&.postseason, scoreboard_week: preview&.scoreboard_week,
+          previewed_game_ids: previewed, champion: champion_of(record), opener: opener, season_opener: season_opener)
+    end
+    private_class_method :weekly
+
     attr_reader :year, :kind, :week, :preview_week, :preview_weeks, :preview_label, :scoreboard_week, :recap_postseason, :recap_conference_championship,
                 :preview_postseason, :previewed_game_ids, :champion
 
     def initialize(year:, kind:, week: nil, recap_label: nil, recap_postseason: nil, recap_conference_championship: nil, preview_week: nil, preview_weeks: nil, preview_label: nil,
-                   preview_postseason: nil, scoreboard_week: nil, previewed_game_ids: [], champion: nil)
+                   preview_postseason: nil, scoreboard_week: nil, previewed_game_ids: [], champion: nil, opener: false, season_opener: false)
       @year = year.to_i
       @kind = kind
       @week = week
@@ -168,6 +183,8 @@ module Podcast
       @preview_postseason = preview_postseason
       @previewed_game_ids = previewed_game_ids
       @champion = champion
+      @opener = opener
+      @season_opener = season_opener
     end
 
     # Nothing new to preview (it was all previewed already), but the hosts' bets still get graded.
@@ -196,10 +213,14 @@ module Podcast
 
     def weekly? = kind == "weekly"
 
-    # Week 0 has no games, so its episode has no recap: it only previews the season's first games.
-    def opener? = weekly? && week.zero? && preview_week.present?
+    # A preview-only episode of the season's first games, with no recap (nothing has been played yet).
+    def opener? = weekly? && @opener && preview_week.present?
+
+    # The opener that previews Week 0's own games (see OPENER_SLUG), as opposed to "week-0" doubling as the opener.
+    def season_opener? = weekly? && @season_opener
 
     def slug
+      return OPENER_SLUG if season_opener?
       return "week-#{week}" if weekly?
       return "#{show[:per_week]}-#{week}" if per_week?
 
@@ -228,6 +249,7 @@ module Podcast
     end
 
     def file_stem
+      return "#{year}_season_opener" if season_opener?
       return format("%<y>d_%<w>02d", y: year, w: week) if weekly?
       return format("%<y>d_%<s>s_%<w>02d", y: year, s: show[:per_week].tr("-", "_"), w: week) if per_week?
 

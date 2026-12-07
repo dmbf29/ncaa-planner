@@ -4,6 +4,7 @@ import { clsx } from "clsx";
 import PageHeader from "../components/PageHeader";
 import PodcastEpisodePanel from "../components/PodcastEpisodePanel";
 import { fetchDynasties, fetchSeason } from "../lib/apiClient";
+import { SEASON_OPENER_WEEK } from "../lib/podcastWeeks";
 
 const weekLabel = (week) => {
   if (week.number === 0) return "Season Opener";
@@ -85,8 +86,20 @@ function ExportPage() {
   }, [navigate]);
 
   const weeks = useMemo(() => {
-    const source = season?.teams?.[0]?.weeks || [];
-    return source.map((w) => ({ number: w.number, label: weekLabel(w) }));
+    const teams = season?.teams || [];
+    const source = teams[0]?.weeks || [];
+    // When one of our teams plays in Week 0 it is an ordinary week with a recap, and the opener becomes its own
+    // preview-only episode of that week's games. Otherwise "Season Opener" is Week 0 and previews Week 1.
+    const playsWeekZero = teams.some((team) => (team.weeks || []).some((w) => w.number === 0 && w.gameId));
+    return source.flatMap((w) => {
+      if (w.number === 0 && playsWeekZero) {
+        return [
+          { number: SEASON_OPENER_WEEK, label: "Season Opener" },
+          { number: 0, label: "Week 0" },
+        ];
+      }
+      return [{ number: w.number, label: weekLabel(w) }];
+    });
   }, [season]);
 
   return (

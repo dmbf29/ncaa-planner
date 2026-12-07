@@ -12,6 +12,7 @@ import {
   setPodcastFactCheckFix,
   startPodcastStep,
 } from "../lib/apiClient";
+import { weeklySlug } from "../lib/podcastWeeks";
 
 const POLL_MS = 3000;
 
@@ -483,7 +484,7 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
   const seasonId = season.id;
   // The weekly episode and the CFP show are picked by week; the other season-long shows have one episode a season.
   const slug = weekly
-    ? weekNumber === null ? null : `week-${weekNumber}`
+    ? weekNumber === null ? null : weeklySlug(weekNumber)
     : cfp
       ? weekNumber === null ? null : `cfp-week-${weekNumber}`
       : kind;
@@ -508,7 +509,7 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
     let cancelled = false;
     Promise.all(
       weeks.map((week) =>
-        fetchPodcastEpisode(dynastyId, seasonId, `week-${week.number}`)
+        fetchPodcastEpisode(dynastyId, seasonId, weeklySlug(week.number))
           .then((data) => Boolean(data?.steps?.published))
           .catch(() => true),
       ),
@@ -696,7 +697,7 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
           <div className="space-y-1.5">
             <p className="text-xs uppercase tracking-wide text-textSecondary">Week to recap</p>
             <p className="text-xs text-textSecondary/80">
-              The week after it is previewed. Pick Season Opener for a preview-only episode of the first games, with no recap. Run this once the game is advanced, the rosters, poll and lines are updated.
+              The week after it is previewed. Pick Season Opener for a preview-only episode of the first games, with no recap (when a team plays in Week 0, that is Week 0&rsquo;s games, and Week 0 is the recap of them plus the Week 1 preview). Run this once the game is advanced, the rosters, poll and lines are updated.
             </p>
             <div className="flex flex-wrap gap-2 pt-1">
               {weeks.map((week) => (
