@@ -37,7 +37,7 @@
   .lines { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto 1fr; min-height: 0; border: 2px solid rgba(255,255,255,.18); border-radius: 6px; overflow: hidden; background: #0A142B; }
   .lines .k { text-align: center; font-weight: 800; font-size: min(2.6cqw, 4.4cqh); letter-spacing: .14em; padding: .7cqh 0 .5cqh; background: #0A142B; }
   .lines .v { display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: min(5cqw, 9cqh); white-space: nowrap; padding: 0 .8cqw; }
-  .lines .v.spread { background: linear-gradient(180deg, #FF7A1F, #E85D0C); }
+  .lines .v.spread { background: linear-gradient(180deg, #FF8A2A, #F26B1D); color: #14100C; }
   .lines .v.total { background: #0F1D3E; border-top: 1px solid rgba(255,255,255,.08); }
 
   /* Picks: photo, "ARLIS PICK:", the bet in an orange bar. */
@@ -48,10 +48,10 @@
   .pick .body { min-width: 0; display: flex; flex-direction: column; gap: .8cqh; }
   .pick .who { font-weight: 800; font-style: italic; font-size: min(3cqw, 5cqh); letter-spacing: .02em; white-space: nowrap; }
   .pick .bet { font-weight: 800; font-size: min(3.6cqw, 6cqh); line-height: 1; white-space: nowrap; padding: .9cqh 1.2cqw .7cqh;
-               background: linear-gradient(180deg, #FF7A1F, #E85D0C); border-radius: 3px; }
+               background: linear-gradient(180deg, #FF8A2A, #F26B1D); color: #14100C; border-radius: 3px; }
 
   @container (min-aspect-ratio: 23/10) {
-    .p { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: "head head" "match picks"; }
+    .p { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: "head head" "match picks"; }
     .head .title { font-size: min(3.6cqw, 10cqh); }
     .match { padding: 2.6cqh 1.4cqw 2.6cqh 1.6cqw; gap: 1cqw; }
     .card .mark { font-size: min(5.4cqw, 18cqh); }
@@ -59,9 +59,11 @@
     .lines .v { font-size: min(2.8cqw, 10cqh); }
     .picks { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr 1fr; padding: 2.6cqh 1.6cqw 2.6cqh .4cqw; gap: 2cqh; }
     .pick, .pick + .pick { border-left: 0; padding: 0; }
+    .pick { gap: 1.2cqw; }
     .pick .face { width: auto; height: 100%; max-height: 100%; }
-    .pick .who { font-size: min(1.7cqw, 5cqh); }
-    .pick .bet { font-size: min(2.2cqw, 7cqh); }
+    .pick .body { gap: 1.4cqh; }
+    .pick .who { font-size: min(2.1cqw, 8cqh); }
+    .pick .bet { font-size: min(3.1cqw, 12cqh); padding: 1.8cqh 1cqw 1.4cqh; }
   }
   img.outline { filter: drop-shadow(2px 0 0 #fff) drop-shadow(-2px 0 0 #fff) drop-shadow(0 2px 0 #fff) drop-shadow(0 -2px 0 #fff) drop-shadow(0 6px 12px rgba(0,0,0,.4)); }
 </style>
