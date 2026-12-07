@@ -3,14 +3,18 @@ module DynastyRewired
   # game with no saved score gets a CollegeGameStat holding just final_score, which is all we keep for
   # games no user coach played. Nothing already saved is overwritten: a score that disagrees with ours
   # is returned in `conflicts` for review instead. "Bowl Week N" is our week 15 + N (Season#create_weeks
-  # numbers them 16-19). Bowl games are only matched to games already in the season, never created, so
-  # a final bowl game we haven't set up yet comes back in `unmatched`. The conference championship week
-  # (the API's "Conf Championships") is the exception for games still to be played: its title games exist
-  # in the schedule as soon as the divisions are settled, so any we don't have yet are built (not saved)
-  # into `scheduled`, which lets the preview episode cover them before kickoff. Bowl weeks work the same
-  # way: the whole bowl slate is built as soon as the API has it (an opponent still "TBD" waits), and each
-  # bowl game gets its bowl name and, for the playoff, its CFP round (CfpRounds); `tagged` lists existing
-  # games that only had those filled in. A name or round already saved is never changed.
+  # numbers them 16-19).
+  #
+  # The API has the whole season's schedule from Week 0 on (every game "scheduled" until played), so a game
+  # we don't have yet is built (not saved) into `scheduled`, or into `new_scores` when it's already final, and
+  # saved with the import: that is how the CPU games are set up, no schedule screenshots needed. The API has no
+  # kickoff times, so a built game has none. A matchup is skipped when either team already has a game that
+  # week (a disagreeing schedule isn't duplicated). In the regular season a game involving a coached team is
+  # never built: those come from the in-app schedule setup, so a final one we lack comes back in `unmatched`
+  # and an unplayed one is left alone. Conference championship and bowl games are built for coached teams too,
+  # as soon as the API has them (a bowl opponent still "TBD" waits), and each bowl game gets its bowl name and,
+  # for the playoff, its CFP round (CfpRounds); `tagged` lists existing games that only had those filled in. A
+  # name or round already saved is never changed.
   class WeekResults
     Result = Struct.new(:week_number, :new_scores, :same, :conflicts, :unmatched, :not_final, :scheduled, :tagged, keyword_init: true)
 
@@ -55,14 +59,12 @@ module DynastyRewired
 
       @week_data["games"].each do |game|
         final = game["status"] == "final"
-        scheduled_week = week.conference_championship || week.post_season
-        next result.not_final << game unless final || scheduled_week
-
         home = @colleges.find(game["homeName"])
         away = @colleges.find(game["awayName"])
+        next result.not_final << game if !final && regular_season_user_game?(week, home, away) # the schedule setup's
         next result.not_final << game if !final && (home.nil? || away.nil?) && week.post_season # an opponent still "TBD"
 
-        ours = home && away && (games[[ home.id, away.id ]] || new_bowl_game(week, home, away, games, built))
+        ours = home && away && (games[[ home.id, away.id ]] || new_game(week, home, away, games, built))
         tag(result, ours, game) if ours && week.post_season
         next schedule_new_game(result, ours, game) unless final
         next result.unmatched << game unless ours
@@ -76,16 +78,29 @@ module DynastyRewired
       result
     end
 
-    # A final bowl game we don't have yet is built (not saved) so its scores can be reviewed and saved
-    # with it; the bowl name and CFP round come later from the postseason bracket. Only when neither
-    # team already has a game that week, so a matchup that disagrees with one we saved isn't duplicated.
-    def new_bowl_game(week, home, away, games, built)
-      return unless week.number > BOWL_WEEK_OFFSET || week.conference_championship
+    # A game we don't have yet is built (not saved) so it can be reviewed and saved with its scores, if any; a bowl's
+    # name and CFP round come from the postseason bracket. Only when neither team already has a game that week, so
+    # a matchup that disagrees with one we saved isn't duplicated, and never a regular-season game of a coached team.
+    def new_game(week, home, away, games, built)
+      return if regular_season_user_game?(week, home, away)
       return if games.keys.flatten.intersect?([ home.id, away.id ])
 
       built[[ home.id, away.id ]] ||= Game.new(week: week, home_college: home, away_college: away)
     end
-    private :new_bowl_game
+    private :new_game
+
+    # A regular-season game with a coached team in it: the schedule setup owns those.
+    def regular_season_user_game?(week, home, away)
+      return false if week.conference_championship || week.post_season
+
+      [ home, away ].compact.any? { |college| coached_college_ids.include?(college.id) }
+    end
+    private :regular_season_user_game?
+
+    def coached_college_ids
+      @coached_college_ids ||= @season.college_seasons.where.not(coach_id: nil).pluck(:college_id).to_set
+    end
+    private :coached_college_ids
 
     # Fills in a bowl game's name and CFP round when it has none yet.
     def tag(result, ours, game)

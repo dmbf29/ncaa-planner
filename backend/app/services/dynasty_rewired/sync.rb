@@ -4,7 +4,8 @@ module DynastyRewired
   # disagrees with what's saved is reported, and a box score with a player who can't be matched to
   # exactly one roster spot is held back with the names listed, so it can't be half-imported.
   #
-  #   results    - final scores for every game of each week, bowls included (the CPU games' only data)
+  #   results    - final scores for every game of each week, bowls included (the CPU games' only data); games not
+  #                yet played are added to the schedule, and the CPU schools' bye weeks are recorded from it
   #   box_scores - team and player stats for games with a box score (user-team games)
   #   rankings   - the Top 25 for the week: media poll before CFP_FIRST_WEEK, the CFP poll from then on
   #                (every poll the API has for the week is also kept in PollRanking)
@@ -51,7 +52,10 @@ module DynastyRewired
     def apply(sections, narratives: false)
       sections = Array(sections).map(&:to_s) & SECTIONS
       saved = {}
-      saved[:results] = apply_results if sections.include?("results")
+      if sections.include?("results")
+        saved[:results] = apply_results
+        saved[:byes] = ByeWeeks.commit(plan[:byes]) # after the games: a week's slate is what makes "no game" a bye
+      end
       if sections.include?("box_scores")
         games = apply_box_scores
         saved[:box_scores] = games.size
@@ -89,6 +93,7 @@ module DynastyRewired
         {
           stage: schedule.dig("currentStage", "label"),
           results: week_results(schedule, colleges, CfpRounds.new(@client.postseason(@season.year))),
+          byes: ByeWeeks.new(schedule, season: @season, colleges: colleges).call,
           box_scores: box_score_plans(@client.box_scores(@season.year), colleges, period_weeks(schedule)),
           rankings: ranking_plans(@client.rankings(@season.year), colleges),
           recruiting: ClassRankings.new(recruiting, season: @season, colleges: colleges).call,
@@ -174,7 +179,9 @@ module DynastyRewired
           unmatched: week.unmatched.map { |game| "#{game['awayName']} @ #{game['homeName']}" }
         }
       end
-      { weeks: weeks, new_games: weeks.sum { |week| week[:new_games] }, scheduled_games: weeks.sum { |week| week[:scheduled_games] }, tagged_games: weeks.sum { |week| week[:tagged_games] } }
+      byes = plan[:byes]
+      { weeks: weeks, new_games: weeks.sum { |week| week[:new_games] }, scheduled_games: weeks.sum { |week| week[:scheduled_games] }, tagged_games: weeks.sum { |week| week[:tagged_games] },
+        bye_weeks: byes.sum { |row| row.week_ids.size }, bye_schools: byes.size }
     end
 
     def box_scores_json

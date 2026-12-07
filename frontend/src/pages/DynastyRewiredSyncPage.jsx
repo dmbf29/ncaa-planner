@@ -62,8 +62,8 @@ function ResultsSection({ results, checked, onToggle }) {
   return (
     <SectionCard
       title="Game results"
-      hint="Final scores for every game of each week, including the CPU games."
-      count={results.newGames + results.scheduledGames + results.taggedGames}
+      hint="Final scores for every game of each week, including the CPU games. Games not played yet are added to the schedule, and the CPU teams' bye weeks are recorded from it (your teams' come from the schedule setup)."
+      count={results.newGames + results.scheduledGames + results.taggedGames + results.byeWeeks}
       checked={checked}
       onToggle={onToggle}
     >
@@ -85,6 +85,11 @@ function ResultsSection({ results, checked, onToggle }) {
           </li>
         ))}
       </ul>
+      {results.byeWeeks > 0 && (
+        <p className="text-sm text-textSecondary">
+          <span className="font-semibold text-textPrimary dark:text-white">Bye weeks</span> · {plural(results.byeWeeks, ["bye week", "bye weeks"])} to record for {plural(results.byeSchools, ["CPU team", "CPU teams"])}
+        </p>
+      )}
     </SectionCard>
   );
 }
@@ -594,7 +599,7 @@ function DynastyRewiredSyncPage() {
   const acceptPreview = (next) => {
     setPreview(next);
     setChecked({
-      results: next.results.newGames + next.results.scheduledGames + next.results.taggedGames > 0,
+      results: next.results.newGames + next.results.scheduledGames + next.results.taggedGames + next.results.byeWeeks > 0,
       boxScores: next.boxScores.new.length > 0,
       rankings: next.rankings.some((item) => item.status === "new"),
       recruiting: next.recruiting.new + next.recruiting.changed > 0,
@@ -635,7 +640,8 @@ function DynastyRewiredSyncPage() {
       const { saved, preview: next } = await runDynastyRewiredSync(dynastyId, seasonId, sections, { narratives: checked.boxScores && narratives });
       setSavedMessage(
         [
-          saved.results != null && `${plural(saved.results, ["game", "games"])} of scores`,
+          saved.results != null && plural(saved.results, ["game", "games"]),
+          saved.byes > 0 && plural(saved.byes, ["bye week", "bye weeks"]),
           saved.boxScores != null && plural(saved.boxScores, SECTION_NOUNS.boxScores),
           saved.narratives > 0 && plural(saved.narratives, ["narrative summary", "narrative summaries"]),
           saved.rankings != null && plural(saved.rankings, SECTION_NOUNS.rankings),
