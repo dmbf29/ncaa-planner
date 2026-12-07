@@ -148,7 +148,7 @@ function FactCheckList({ issues, locked, onToggle }) {
             </p>
             {issue.fix && (
               <p className={clsx("text-xs", issue.applied ? "text-charcoal dark:text-white" : "text-textSecondary")}>
-                <span className="font-semibold">Fix:</span> {issue.fix}
+                <span className="font-semibold">Fix:</span> {issue.fix === "CUT" ? "Cut this line from the script" : issue.fix}
               </p>
             )}
             <p className="text-xs text-textSecondary">

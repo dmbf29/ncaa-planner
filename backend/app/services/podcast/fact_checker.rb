@@ -11,16 +11,24 @@ module Podcast
   class FactChecker
     CHUNK_TURNS = 25
 
+    # A fix of exactly this deletes the turn (it was written into the wrong segment and belongs nowhere here).
+    CUT = "CUT".freeze
+
     # Every flag the second reviewer confirms is applied, whatever its type: the Export page runs straight through to
     # the voices, so a fix left for a human was a fix nobody made (a confirmed "invented" title-game win went out on
     # air). The Export page lists every flag with Undo / Use this fix buttons instead. Only a fix that repeats a
     # neighboring turn is held back for a human.
 
     Issue = Struct.new(:turn, :type, :claim, :evidence, :fix, :rejection, keyword_init: true) do
+      def cut? = fix.to_s.strip == CUT
+
+      # previous: the turn before it, so a cut can be undone by putting the line back after it.
       def to_h_for(turns, kind)
         original = turns[turn - 1]
+        before = turn > 1 ? turns[turn - 2] : nil
         { kind: kind, turn: turn, speaker: original[:speaker], said: original[:text], type: type, problem: claim,
-          source: evidence, fix: fix, reason: rejection.presence, applied: kind == "fixed" }
+          source: evidence, fix: fix, reason: rejection.presence, applied: kind == "fixed",
+          previous: (before ? "#{before[:speaker]}: #{before[:text]}" : nil) }
       end
     end
 
@@ -65,6 +73,10 @@ module Podcast
         and keep the rest of the line. If the whole turn is unsupported, write a short natural line in its place.
       - A fix must never add a new specific of its own (a play, a sequence, a stat, a reason) that the sources don't
         state. Use only wording and numbers the sources support, or generalize ("held scoreless in the fourth").
+      - If the turn is about players or a team from a DIFFERENT game than the turns around it (it was written into the
+        wrong segment), do not re-attribute it: set FIX to exactly `CUT` and the turn is deleted.
+      - Never flag or change the hosts' tease of the next episode ("we're back next week", "later this week to react"):
+        when it is said is not a fact in the sources.
       - Each issue MUST include a SOURCE line quoting the source text that contradicts the turn, or, for an invented
         specific, quoting the closest source text showing it is absent. Without one, do not report it.
 
@@ -102,6 +114,9 @@ module Podcast
       show named "#{ScriptWriter::SHOW_NAME}" and the sources' show directives intentionally don't apply. Note that in a "THIS WEEK AT A GLANCE" row, "Record Entering"
       is the record before the game and "Ranking" is the poll ranking after the week; the CFP table is separate.
 
+      A proposed fix of exactly CUT means delete the line, because it describes players or a team from a different game
+      than the lines around it: reply `CONFIRMED` (no FIX line) only if that is really so, otherwise `REJECTED`.
+
       Answer with nothing but your verdict, no reasoning before it:
       - `CONFIRMED` when the line is wrong and the proposed fix is fine;
       - `CONFIRMED` and, on the next line, `FIX: <complete replacement turn text>` when the line is wrong but the
@@ -122,7 +137,7 @@ module Podcast
         $stderr.puts "[factcheck] chunk #{index + 1}/#{numbered_chunks.size}"
         issues.concat(check(chunk))
       end
-      issues = issues.uniq(&:turn)
+      issues = issues.uniq(&:turn).reject { |issue| teaser_turn?(turns[issue.turn - 1][:text]) }
       @issue_count = issues.size
       confirmed, @rejected = issues.partition { |issue| confirmed?(issue) }
       fixed, @needs_review = confirmed.partition { |issue| own_words?(issue) }
@@ -268,10 +283,19 @@ module Podcast
       text.split(/(?<=[.!?])\s+/).map { |sentence| sentence.downcase.scan(/[a-z0-9']+/) }.select { |words| words.size >= 7 }.map { |words| words.join(" ") }
     end
 
+    # The hosts' tease of the next episode is not a fact in the sources, so it is never checked or rewritten.
+    def teaser_turn?(text)
+      text.match?(/\b(next week|later this week)\b/i) && text.match?(/\b(react|recap|reactions|episode|tune in|catch|how (it|they|these games?) (all )?(went|played))/i)
+    end
+
     def apply(issues)
       fixes = issues.to_h { |issue| [ issue.turn, issue.fix ] }
-      turns.each_with_index.map do |turn, index|
-        fixes.key?(index + 1) ? turn.merge(text: fixes[index + 1]) : turn
+      turns.each_with_index.filter_map do |turn, index|
+        fix = fixes[index + 1]
+        if fix.nil? then turn
+        elsif fix.strip == CUT then nil
+        else turn.merge(text: fix)
+        end
       end
     end
   end

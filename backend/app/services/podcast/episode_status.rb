@@ -124,12 +124,16 @@ module Podcast
       raise FixNotApplicable, "That item has no suggested fix." if issue["fix"].blank?
       return if issue["applied"] == applied
 
-      from, to = applied ? issue.values_at("said", "fix") : issue.values_at("fix", "said")
       lines = File.readlines(path(FILES[:fact_check]), chomp: true)
-      at = lines.index("#{issue['speaker']}: #{from}")
-      raise FixNotApplicable, "That line was changed in the script since; edit it in the script instead." unless at
+      if issue["fix"].strip == FactChecker::CUT
+        cut_or_restore_line!(lines, issue, applied)
+      else
+        from, to = applied ? issue.values_at("said", "fix") : issue.values_at("fix", "said")
+        at = lines.index("#{issue['speaker']}: #{from}")
+        raise FixNotApplicable, "That line was changed in the script since; edit it in the script instead." unless at
 
-      lines[at] = "#{issue['speaker']}: #{to}"
+        lines[at] = "#{issue['speaker']}: #{to}"
+      end
       File.write(path(FILES[:fact_check]), "#{lines.join("\n")}\n")
       FileUtils.rm_f(path("script.checked.description.txt"))
       issue["applied"] = applied
@@ -137,6 +141,22 @@ module Podcast
     end
 
     private
+
+    # A fix that deletes the line: applying removes it; undoing puts it back right after the turn that came before it.
+    def cut_or_restore_line!(lines, issue, applied)
+      said = "#{issue['speaker']}: #{issue['said']}"
+      if applied
+        at = lines.index(said)
+        raise FixNotApplicable, "That line was changed in the script since; edit it in the script instead." unless at
+
+        lines.delete_at(at)
+      else
+        before = issue["previous"].presence && lines.index(issue["previous"])
+        raise FixNotApplicable, "Can't tell where that line went; add it back by hand." if issue["previous"].present? && before.nil?
+
+        lines.insert(before ? before + 1 : 0, said)
+      end
+    end
 
     def read_text(name)
       File.exist?(path(name)) ? File.read(path(name)) : nil

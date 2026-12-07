@@ -54,8 +54,8 @@ module Podcast
       - The show is called "#{SHOW_NAME}" and is one continuous episode. Never say "Big Game Breakdown", never refer to
         the preview as a separate show or episode, and never name or tease any other episode. The look-ahead part of
         the show is just "the preview", "looking ahead", or "next week's games". The only thing the show may say about
-        what comes after it is, in the sign-off when a segment asks for it, that the hosts are back next week to recap
-        how those games played out.
+        what comes after it is, in the sign-off when a segment asks for it, that the hosts are back soon (when that
+        segment says when) to recap how those games played out. Say it once; the show has a single sign-off.
       - Never say a calendar date or the name of a weekday, except "Saturday" for Saturday kickoffs. Say "this week"
         or "this weekend" instead, and "last week" for the week just played.
 
@@ -64,6 +64,9 @@ module Podcast
         markdown, no stage directions, no bracketed tags, no emoji.
       - Spell out numbers the way a person says them: "two hundred thirty-four yards", "twenty to fourteen",
         "four and four", "number ten in the country". Never read tables or lists; talk about them.
+      - When two schools on the card share a name ("Miami" and "Miami University"), listeners can't tell them apart by
+        ear. Say the full name every time for the school that has one ("Miami University") and give the other a
+        distinguishing name from the source (a nickname, "Miami of Florida"), never a bare "Miami" for both.
       - Say every number and score correctly the first time. No on-air self-corrections ("wait", "sorry", "let me back
         up", "I mean"): check which team has which score before saying it.
       - Say positions and school names as people do ("the quarterback", "App State"). Avoid abbreviations a voice
@@ -301,7 +304,10 @@ module Podcast
 
     # The preview source's SHOW FORMAT and TONE sections, which sit between the run-of-show header and the opening.
     def producer_notes
-      preview[/^## 🎙️ SHOW FORMAT.*?(?=^## 🎬)/m].to_s
+      notes = preview[/^## 🎙️ SHOW FORMAT.*?(?=^## 🎬)/m].to_s
+      # "After the last game's pick, go straight to the NEXT EPISODE tease" is for a show written in one piece. Here a
+      # separate closing segment owns the tease, and a game segment that followed it wrapped up the show itself.
+      notes.gsub(/^- After the last game's pick, go straight to the NEXT EPISODE tease\..*\n/, "")
     end
 
     # What the recapped week is called on air ("Week 13", "the Conference Championship").
@@ -773,8 +779,15 @@ module Podcast
           #{rivals ? 'It is also a RIVALS SHOWDOWN between two of our coaches, so give both coaches\' perspectives and say what it means for each season and the rivalry.' : ''}
           #{title.include?('CHAMPIONSHIP GAME') ? 'This is a conference title game: say which conference it is for when you introduce it, and treat it as a neutral-site game (no home or road team).' : ''}
           #{number.to_i == 1 ? '' : 'Do not re-introduce the show; continue straight from the previous game.'}
+          Stop after THE PICK and one handoff line. Do NOT wrap up the show, recap the card or the bets, tease any later episode or sign off here, even for the last game: a closing segment follows and does that.
         TEXT
       )
+    end
+
+    # When the reactions episode comes out, as the preview document words it: "later this week" when it has no air date
+    # on file (Week 0), otherwise "next week" (a document date is a weekday, which the hosts never say).
+    def tease_timing
+      preview.to_s[/^## 👋 NEXT EPISODE.*?\b(later this week)\b/m, 1] || "next week"
     end
 
     def preview_closing_segment
@@ -791,11 +804,12 @@ module Podcast
         label: "Preview closing", kind: :preview, words: 300, up_next: "the rest of the board and the sign-off",
         instruction: <<~TEXT
           Write the end of the whole episode. #{heads_up.squish} the sign-off, in this order:
-          1. THE TEASE: tell listeners the hosts are back next week to recap how these games played out, naming the one
+          1. THE TEASE: tell listeners the hosts are back #{tease_timing} to recap how these games played out, naming the one
              or two biggest games from the card (the Rivals Showdown if there is one). Name the games ONCE, here, and
              don't list them again in the exit line. Names only: no analysis, no
-             predictions, no lines, and do not recap the bets. Say it as "next week we'll be back to tell you how it
-             all went", never as a separate show or episode.
+             predictions, no lines, and do not recap the bets. Say it as "#{tease_timing} we'll be back to tell you how it
+             all went", never as a separate show or episode. Say the timing once: never also say "next week" or "later this
+             week" in another form.
           2. THE EXIT: end with a short, warm, fun exit line in the hosts' voices that names the show, "#{SHOW_NAME}".
              Make it feel like these two, a last jab or joke between them, not a generic "see you next time".
         TEXT
