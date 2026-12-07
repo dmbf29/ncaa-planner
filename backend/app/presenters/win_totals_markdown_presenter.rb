@@ -324,14 +324,17 @@ class WinTotalsMarkdownPresenter
       "Week #{g[:week_number]} #{g[:home] ? 'vs' : '@'} #{g[:opponent]} (#{PROJECTION_LABELS.fetch(g[:projection], '')}, #{spread_phrase(g[:point_spread])})"
     end
     point = early[:decision_point]
-    deadline = point[:kind] == "bye" ? "the Week #{point[:week]} bye" : "after Week #{point[:week]}"
+    # The stretch ends at the first bye, or after a set number of games when the bye comes later.
+    bye = point[:kind] == "bye"
+    window = bye ? "before the Week #{point[:week]} bye" : "through Week #{point[:week]}"
+    deadline = bye ? "the Week #{point[:week]} bye" : "the end of Week #{point[:week]}"
     stakes =
       if early[:allowed_losses].zero?
         "he can't afford to lose any of them"
       else
         "he can lose at most #{early[:allowed_losses]} of them"
       end
-    lines = [ "- **Early test (before #{deadline}):** #{games.join('; ')}" ]
+    lines = [ "- **Early test (#{window}):** #{games.join('; ')}" ]
     lines << "  - #{stakes} — he needs #{early[:wins_needed]} of #{early[:games].size}; drop more and he could be out of a job by #{deadline}"
     lines << "  - EASY START: every game in this stretch is a likely win, so a loss here would be damning" if early[:easy_start]
     lines << "  - Chance he's gone by then: #{likelihood(early[:chance_of_exit])}"
