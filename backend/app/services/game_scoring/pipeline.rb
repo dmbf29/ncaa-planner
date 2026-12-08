@@ -4,7 +4,7 @@ module GameScoring
   #
   #   recording   streams/<channel>/<start>.ts, still growing while the stream is live (twitch-recorder.sh)
   #   scoreboard  <start>.scout.json + .plays.json + .keyplays.json + .edges.json (tools/scouting/scout_watch.py, every
-  #               10 minutes; the last two are written last)
+  #               5 minutes; the last two are written last)
   #   attach      games.scoring_summary (the game page or the dashboard's recording inbox)
   #   highlights  streams/highlights/game-<id>.mp4, then a "highlights" GameVideo (rake youtube:publish_pending)
   #   full game   a "full" GameVideo (same run)
@@ -187,7 +187,7 @@ module GameScoring
       recording = current
       case recording&.dig(:state)
       when nil, "recording" then stage("scout", "Read scoreboard", "pending", "Starts once the recording has been idle #{IDLE_MINUTES} minutes.")
-      when "waiting" then stage("scout", "Read scoreboard", "pending", "Queued; the watcher runs every 10 minutes.")
+      when "waiting" then stage("scout", "Read scoreboard", "pending", "Queued; the watcher runs every 5 minutes.")
       when "scouting" then stage("scout", "Read scoreboard", "active", "Reading the scoreboard and every play, then the game's end.")
       else stage("scout", "Read scoreboard", "done", "#{recording[:plays]} scoring plays, final #{recording[:final_score]&.join('-')}.")
       end
