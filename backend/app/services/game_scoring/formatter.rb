@@ -17,7 +17,8 @@ module GameScoring
       return summary["plays"] if summary["turnovers"].blank?
 
       all = summary["plays"] + summary["turnovers"]
-      return all.sort_by { |event| event["time"] } if all.all? { |event| event["time"] }
+      # a turnover returned for a touchdown shares its play's time with the score: the turnover first
+      return all.sort_by { |event| [ event["time"], %w[Turnover Fumble].include?(event["kind"]) ? 0 : 1 ] } if all.all? { |event| event["time"] }
 
       all.each_with_index.sort_by { |event, index| [ event["quarter"].to_i, -clock_seconds(event["clock"]), index ] }.map(&:first)
     end

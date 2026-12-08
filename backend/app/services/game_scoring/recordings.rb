@@ -10,6 +10,9 @@ module GameScoring
   # A game with no box score yet (a recording attached the day it was played, see Inbox) has no final score to match, so
   # the broadcast's usual layout is assumed (away team on the left) and the summary is marked `provisional` until the box
   # score is saved and it is built again (see refresh).
+  #
+  # When the recording also has a play-by-play log (PlayLog) that ends on the same score, the scores and turnovers come
+  # from it (`play_log` is set) instead of the report's scoring list and the key-plays file.
   class Recordings
     STREAMS_DIR = Rails.root.join("..", "streams").expand_path
     ID_FORMAT = %r{\A[\w-]+/[\w-]+\z}
@@ -46,15 +49,32 @@ module GameScoring
       home_is_left = final_scores ? orientation(report) : PROVISIONAL_HOME_IS_LEFT
       raise Error, "That recording's final score doesn't match this game." if home_is_left.nil?
 
-      {
+      summary = {
         "source" => recording_id,
         "verified" => verified?(report),
         "provisional" => final_scores ? nil : true,
         "home" => @game.home_college.name,
         "away" => @game.away_college.name,
-        "plays" => report["scoring"].map { |play| play_json(play, home_is_left) },
-        "turnovers" => Turnovers.new(@game, report, STREAMS_DIR.join("#{recording_id}.keyplays.json"), home_is_left).call
+        "home_is_left" => home_is_left
       }
+      log = play_log(recording_id, home_is_left)
+      if log
+        plays = log.scoring.map { |play| play.except("end") }
+        summary.merge("play_log" => true, "verified" => log_verified?(plays), "plays" => plays, "turnovers" => log.turnovers.map { |event| event.except("end") })
+      else
+        summary.merge("plays" => report["scoring"].map { |play| play_json(play, home_is_left) },
+                      "turnovers" => Turnovers.new(@game, report, STREAMS_DIR.join("#{recording_id}.keyplays.json"), home_is_left).call)
+      end
+    end
+
+    # The recording's play-by-play log (tools/scouting/plays.py) when there is one and it ends on the same score as the
+    # scouting report; its scores come with the snap of the play that scored, and its turnovers with the play itself.
+    def play_log(recording_id, home_is_left)
+      log = PlayLog.for(recording_id, @game, home_is_left)
+      return nil unless log
+
+      report = JSON.parse(STREAMS_DIR.join("#{recording_id}.scout.json").read)
+      log if scoreboard_pairs(report).include?(log.final_score)
     end
 
     # Builds the game's summary again from its own recording, once the box score is in (a provisional one assumed the layout).
@@ -94,6 +114,14 @@ module GameScoring
     def scoreboard_pairs(report)
       last = report["last_score"]
       [ last && [ last["left"], last["right"] ], report["scoring"].last&.dig("score") ].compact
+    end
+
+    def log_verified?(plays)
+      last = plays.last
+      return false unless last
+
+      score = [ last["home_score"], last["away_score"] ]
+      final_scores ? score == final_scores : true
     end
 
     def verified?(report)

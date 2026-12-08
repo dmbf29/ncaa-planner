@@ -2,7 +2,13 @@ require "tmpdir"
 
 module Highlights
   # Local-only: cuts a short highlights video out of a game's stream recording. Every moment is a clip around a logged video
-  # time, and clips that overlap are merged, then joined in game order. Two sources of moments:
+  # time, and clips that overlap are merged, then joined in game order.
+  #
+  # When the game's summary was built from the recording's play-by-play log (GameScoring::PlayLog, `play_log` in the
+  # summary), every moment is one play, cut from just before its snap to just after its whistle, so no play-call screens:
+  # every score and turnover, every 4th-down conversion or stop, and every big gain.
+  #
+  # Older summaries have two sources of moments:
   #   * scoring plays, from the scouting report next to the recording (see GameScoring::Recordings). The scoreboard changes
   #     just after the play, during the extra-point screen, so the clip starts well before the logged time.
   #   * turnovers, from the "turnovers" stored in the same summary (GameScoring::Turnovers, found by tools/scouting/key_plays.py).
@@ -21,7 +27,8 @@ module Highlights
     # YouTube turns "0:00 ..." lines into chapters, so every moment gets its own time in the highlights video.
     def self.description(game, moments)
       week = game.week
-      header = "#{game.away_college.name} at #{game.home_college.name}, #{week.season.year} #{week.name || "Week #{week.number}"}: scoring plays and turnovers."
+      what = game.scoring_summary&.dig("play_log") ? "scores, turnovers, 4th downs and big plays" : "scoring plays and turnovers"
+      header = "#{game.away_college.name} at #{game.home_college.name}, #{week.season.year} #{week.name || "Week #{week.number}"}: #{what}."
       chapters = moments.map { |moment| format("%d:%02d %s", moment.offset / 60, moment.offset % 60, moment.label) }
       [ header, *chapters ].join("\n")
     end
@@ -37,7 +44,7 @@ module Highlights
     def call(output)
       raise Error, "Game #{@game.id} has no scoring summary to cut highlights from." if @game.scoring_summary.blank?
       raise Error, "No recording at #{recording}." unless recording.file?
-      raise Error, "No scouting report at #{report_path}." unless report_path.file?
+      raise Error, "No scouting report at #{report_path}." unless report_path.file? || play_log
 
       windows = merged_windows
       FileUtils.mkdir_p(File.dirname(output))
@@ -69,6 +76,20 @@ module Highlights
 
     def report
       @report ||= JSON.parse(report_path.read)
+    end
+
+    def play_log
+      return @play_log if defined?(@play_log)
+
+      summary = @game.scoring_summary
+      @play_log = summary["play_log"] && GameScoring::PlayLog.for(source, @game, summary.fetch("home_is_left"))
+    end
+
+    # Every play worth showing, from the play log, or else the scores and turnovers the summary logged.
+    def events
+      return play_log.moments(@game.scoring_summary) if play_log
+
+      scores + turnover_events
     end
 
     # The summary's plays and the report's scoring entries are the same list in the same order.
@@ -113,9 +134,9 @@ module Highlights
 
     # [{ start:, finish:, events: [...] }, ...] in video order, overlapping windows merged.
     def merged_windows
-      end_of_game = edges.final_end || report["duration_s"].to_f
+      end_of_game = edges.final_end || (play_log ? 0 : report["duration_s"].to_f)
       # Anything logged after the game is over was read off the post-game menus.
-      (scores + turnover_events).select { |event| !end_of_game.positive? || event[:time] < end_of_game }
+      events.select { |event| !end_of_game.positive? || event[:time] < end_of_game }
                                 .sort_by { |event| event[:time] }.each_with_object([]) do |event, windows|
         start = [ event[:time] - event[:lead], 0 ].max
         finish = event[:time] + event[:tail]

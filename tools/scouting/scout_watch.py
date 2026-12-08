@@ -6,10 +6,10 @@
 A recording counts as finished once its file hasn't been written to for IDLE_MINUTES (streamlink writes continuously
 while the stream is live). When one session produced several files (disconnects, duplicate recorders), only the
 largest file within CLUSTER_MINUTES of its start is scouted and the rest get a .scout.skip marker. Each scouted
-recording is then also read by key_plays.py (turnovers) and game_edges.py (game end, extra points). The play-by-play log
-(game_tape.py + plays.py) isn't run here yet: nothing reads it until the highlights move over to it, and the video
-pipeline card shows the scoreboard step as running for as long as this script works on a recording. The recorder script
-isn't touched. A lock file keeps overlapping runs from scouting the same game twice.
+recording is then also read by game_tape.py + plays.py (the play-by-play log the scoring summary and highlights are
+built from, ~2 minutes a game), then key_plays.py (turnovers) and game_edges.py (game end, extra points). Those two run
+last because the recording inbox and the video pipeline card only offer a recording for attaching once their files
+exist, so a game can't be attached before its play log is there. The recorder script isn't touched. A lock file keeps overlapping runs from scouting the same game twice.
 
 Each step runs as a child process with a heartbeat file (see heartbeat.py). Apple Vision can hang for good after the Mac
 sleeps mid-run, so a step whose heartbeat hasn't moved for STALL_MINUTES of awake time is killed and run again, up to
@@ -131,8 +131,9 @@ def main():
             print("scouting", f, flush=True)
             if not run_step("scout.py", f):  # no .scout.json, so the next run tries this recording again
                 continue
-            # turnovers and where the game / extra points end, which the game's Game Events and highlights read
-            for script in ("key_plays.py", "game_edges.py"):
+            # the play-by-play log (the scoreboard twice a second, then the plays), then turnovers and where the game / extra
+            # points end; those two last, since a recording is offered for attaching once their files exist
+            for script in ("game_tape.py", "plays.py", "key_plays.py", "game_edges.py"):
                 run_step(script, f)
             notify(f)
     finally:

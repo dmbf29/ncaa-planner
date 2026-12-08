@@ -89,7 +89,8 @@ module GameScoring
         next if started_at.nil? || started_at < cutoff || attached_sources.include?(id)
         next if newest_attached[id.split("/").first] && started_at < newest_attached[id.split("/").first]
         next if File.exist?(path.sub(/\.scout\.json\z/, ".scout.dismissed"))
-        # the watcher reads turnovers and the game's end right after scouting; attaching before that would lose them
+        # the watcher reads the play-by-play log, turnovers and the game's end right after scouting (these two last);
+        # attaching before that would lose them
         next unless %w[keyplays edges].all? { |scan| File.exist?(path.sub(/\.scout\.json\z/, ".#{scan}.json")) }
 
         report = JSON.parse(File.read(path))

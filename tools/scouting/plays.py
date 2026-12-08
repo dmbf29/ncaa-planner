@@ -286,12 +286,14 @@ def yards_to_goal(s):
 
 
 def score_track(frames):
-    """Per side, a cleaned score timeline: [(time, score)] keeping a value once it holds for 3 readings and never going down."""
+    """Per side, a cleaned score timeline: [(time, score)] keeping a value once it holds for 3 readings and never going down.
+    Only frames where the scoreboard itself is up count: a banner across the bar ("GEORGIA SOUTHERN") can put a letter
+    in the score box that reads as a 6."""
     out = []
     for k in (0, 1):
         cur, track, run, run_start = 0, [(0.0, 0)], [], None
         for f in frames:
-            v = f["score"][k]
+            v = f["score"][k] if f.get("board") else None
             if v is None:
                 continue
             if run and v == run[-1]:
@@ -353,11 +355,27 @@ def build(tape):
     for p in plays:
         classify(p)
     plays = [p for p in plays if p["kind"] != "none"]
+    fill_quarters(plays)
     for n, p in enumerate(plays, 1):
         p["n"] = n
     teams = team_names(tape["frames"])
     return {"file": tape["file"], "fps": tape["fps"], "duration_s": tape["duration_s"], "teams": teams,
             "score_timeline": [[[t, v] for t, v in tr] for tr in tracks], "plays": [public(p) for p in plays]}
+
+
+def fill_quarters(plays):
+    """A play whose quarter wasn't read gets the one around it: the previous play's, or the next play's when the clock
+    went back up in between (a new quarter started)."""
+    for k, p in enumerate(plays):
+        if p.get("qtr") is not None:
+            continue
+        prev = next((q for q in reversed(plays[:k]) if q.get("qtr") is not None), None)
+        nxt = next((q for q in plays[k + 1:] if q.get("qtr") is not None), None)
+        if prev and nxt and nxt["qtr"] > prev["qtr"] and p.get("clock") is not None and prev.get("clock") is not None \
+                and p["clock"] > prev["clock"]:
+            p["qtr"] = nxt["qtr"]
+        elif prev or nxt:
+            p["qtr"] = (prev or nxt)["qtr"]
 
 
 def fix_arrows(plays):
