@@ -83,10 +83,11 @@ module GameScoring
       end
     end
 
-    # The recording this game is waiting on: the attached one, else the newest one still in play (not dismissed or
-    # skipped, and not scouted to a different final score).
+    # The recording this game is waiting on: the attached one, else the oldest one still in play (not dismissed or
+    # skipped, and not scouted to a different final score). Recordings are attached in the order they were made, so when
+    # a coach goes live for their next game before this one is attached, the newer stream is that next game's.
     def current
-      @current ||= candidates.find { |recording| %w[dismissed skipped other_game no_plays].exclude?(recording[:state]) }
+      @current ||= candidates.reverse.find { |recording| %w[dismissed skipped other_game no_plays].exclude?(recording[:state]) }
     end
 
     def recording_json(path)
