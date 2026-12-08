@@ -151,7 +151,8 @@ module Highlights
     end
 
     def cut(window, path)
-      run("ffmpeg", "-v", "error", "-y", "-ss", window[:start].to_s, "-i", recording.to_s, "-t", (window[:finish] - window[:start]).to_s,
+      seek, trim = GameScoring::Recordings.exact_seek(window[:start])
+      run("ffmpeg", "-v", "error", "-y", *seek, "-i", recording.to_s, *trim, "-t", (window[:finish] - window[:start]).to_s,
           "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", path)
       path
     end

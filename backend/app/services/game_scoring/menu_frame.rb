@@ -11,7 +11,8 @@ module GameScoring
     THRESHOLD = 0.9
 
     def self.menu?(video, at)
-      raw = IO.popen([ "ffmpeg", "-v", "error", "-ss", at.round(3).to_s, "-i", video.to_s, "-frames:v", "1",
+      seek, trim = Recordings.exact_seek(at)
+      raw = IO.popen([ "ffmpeg", "-v", "error", *seek, "-i", video.to_s, *trim, "-frames:v", "1",
                        "-vf", "scale=#{WIDTH}:#{HEIGHT}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-" ], "rb", &:read)
       return false if raw.bytesize < WIDTH * HEIGHT * 3
 

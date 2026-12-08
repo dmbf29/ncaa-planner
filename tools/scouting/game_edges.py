@@ -53,7 +53,8 @@ def frames(path, start, length, step, tmp, crop):
     """{second: image} for `length` seconds from `start`, one frame every `step` seconds, cut to `crop` of the 1280x720 frame.
     A recording whose last seconds can't be decoded gives what was read."""
     heartbeat.run(
-        ["ffmpeg", "-nostdin", "-v", "error", "-ss", str(start), "-t", str(length), "-i", path, "-vf", "fps=1/%d,scale=1280:720,crop=%d:%d:%d:%d" % (
+        # A plain "-ss start -i" can land up to ~1.6 s late (on the keyframe after `start`); seek earlier and trim the rest.
+        ["ffmpeg", "-nostdin", "-v", "error", "-ss", str(max(start - 3, 0)), "-i", path, "-ss", str(start - max(start - 3, 0)), "-t", str(length), "-vf", "fps=1/%d,scale=1280:720,crop=%d:%d:%d:%d" % (
             step, crop[2] - crop[0], crop[3] - crop[1], crop[0], crop[1]), "-q:v", "3", os.path.join(tmp, "%05d.jpg")],
         check=False, stderr=subprocess.DEVNULL,
     )

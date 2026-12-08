@@ -15,6 +15,16 @@ module GameScoring
   # from it (`play_log` is set) instead of the report's scoring list and the key-plays file.
   class Recordings
     STREAMS_DIR = Rails.root.join("..", "streams").expand_path
+    # A recording has a keyframe every 2 s, and a plain `-ss T -i recording` sometimes lands on the keyframe after T: up to
+    # ~1.6 s late (measured on a 2029 recording). Seeking SEEK_PREROLL seconds earlier and trimming the rest after the input
+    # lands exactly on T.
+    SEEK_PREROLL = 3
+
+    # ffmpeg arguments that start reading a recording at exactly `at` seconds: [before "-i", right after "-i"].
+    def self.exact_seek(at)
+      pre = [ at.to_f, SEEK_PREROLL ].min
+      [ [ "-ss", (at.to_f - pre).round(3).to_s ], [ "-ss", pre.round(3).to_s ] ]
+    end
     ID_FORMAT = %r{\A[\w-]+/[\w-]+\z}
 
     Error = Class.new(StandardError)
