@@ -12,9 +12,12 @@ module GameScoring
     BIG_PLAY = 25
     # Seconds of video kept before the snap. A clip ends at the whistle (the play clock resetting, or a banner covering the
     # scoreboard): the game cuts to a celebration, a replay or the next play-call screen within a second or two of it.
-    # A hold longer than MAX_HOLD is a review or an injury, not the play.
+    # A hold longer than MAX_HOLD is a review or an injury, not the play. Up to AFTER_WHISTLE seconds past it are kept so
+    # a clip doesn't stop the instant the ball crosses the line, cut short where a menu comes up (MenuFrame).
     LEAD = 2.5
     MAX_HOLD = 20
+    AFTER_WHISTLE = 1.0
+    AFTER_WHISTLE_STEPS = 4
 
     TURNOVER_RESULTS = %w[interception fumble\ lost defensive\ touchdown].freeze
     CONVERTED = [ "first down", "touchdown" ].freeze
@@ -24,13 +27,16 @@ module GameScoring
     end
 
     def self.for(source, game, home_is_left)
-      path(source).file? ? new(JSON.parse(path(source).read), game, home_is_left) : nil
+      return nil unless path(source).file?
+
+      new(JSON.parse(path(source).read), game, home_is_left, video: Recordings::STREAMS_DIR.join("#{source}.ts"))
     end
 
-    def initialize(log, game, home_is_left)
+    def initialize(log, game, home_is_left, video: nil)
       @log = log
       @game = game
       @home_is_left = home_is_left
+      @video = video
     end
 
     # [left, right] at the end of the recording.
@@ -78,13 +84,14 @@ module GameScoring
       end
     end
 
-    # The plays a highlights video shows: every score and turnover, every 4th-down conversion or stop, and every gain of
-    # BIG_PLAY yards or more. Each is { time:, lead:, tail:, label: } (seconds of video around the snap) for
+    # The plays a highlights video shows: every score and turnover, every try that isn't a made extra point (2-point tries
+    # and missed kicks), every 4th-down conversion or stop, and every gain of BIG_PLAY yards or more. Each is { time:, lead:, tail:, label: } (seconds of video around the snap) for
     # Highlights::Builder; `label` is a Formatter line for scores and turnovers, so the chapters read like the summary.
     def moments(summary)
       picked = {}
       scoring.each { |entry| picked[entry["time"]] = moment(entry, "#{quarter(entry)} #{Formatter.line(summary, entry)}") }
       turnovers.each { |event| picked[event["time"]] ||= moment(event, "#{quarter(event)} #{Formatter.line(summary, event)}") }
+      tries.each { |try, label| picked[try["snap"]] ||= moment(try.merge("time" => try["snap"]), "#{quarter(try)} #{try['clock'] || '?'} #{label}") }
       plays.each do |play|
         next if picked.key?(play["snap"]) || play["kind"] != "scrimmage" || play["side"].nil?
 
@@ -128,6 +135,25 @@ module GameScoring
       nil
     end
 
+    # [try play, label] for every 2-point try and missed extra point. The board shows "2PT" or "PAT" over a try.
+    def tries
+      plays.each_with_index.filter_map do |play, index|
+        next unless play["kind"] == "pat" && play["snap"] && play["side"]
+
+        two = Array(play["labels"]).include?("2PT")
+        points = Array(play["points"]).sum
+        next if points == 1 && !two
+
+        team = offense(play)
+        label = if two
+          points == 2 ? "#{team} 2-point conversion good" : "#{team} 2-point try fails"
+        else
+          "#{team} misses the extra point"
+        end
+        [ play, label ]
+      end
+    end
+
     def scoring_kind(play, side, scored)
       return "Safety" if scored == 2 && play["kind"] != "pat" # outside a try, 2 points is only ever a safety
       return "Field goal" if scored == 3
@@ -144,7 +170,21 @@ module GameScoring
 
     def moment(event, label)
       held = [ event["end"].to_f - event["time"].to_f, MAX_HOLD ].min
-      { time: event["time"].to_f, lead: LEAD, tail: held, label: label }
+      { time: event["time"].to_f, lead: LEAD, tail: held + after_whistle(event["time"].to_f + held), label: label }
+    end
+
+    # How much of the second after the whistle to keep: up to the first sampled frame showing a play-call or stats menu.
+    def after_whistle(whistle)
+      return AFTER_WHISTLE unless @video&.file?
+
+      step = AFTER_WHISTLE / AFTER_WHISTLE_STEPS
+      kept = 0.0
+      (1..AFTER_WHISTLE_STEPS).each do |k|
+        break if MenuFrame.menu?(@video, whistle + k * step)
+
+        kept = k * step
+      end
+      kept
     end
 
     def fourth_down_label(play)
