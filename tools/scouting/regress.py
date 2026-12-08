@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import plays as plays_mod  # noqa: E402
 
 STREAMS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "streams")
-KICKS = ("punt", "field goal")
+KICKS = ("punt", "field goal", "punt return touchdown", "penalty")  # not offensive plays in the box score
 CONVERTED = ("first down", "touchdown")
 TURNOVERS = ("interception", "fumble lost")
 
@@ -32,13 +32,13 @@ TURNOVERS = ("interception", "fumble lost")
 def tally(log, side):
     mine = [p for p in log["plays"] if p["kind"] == "scrimmage" and p.get("side") == side]
     offense = [p for p in mine if p.get("result") not in KICKS]
-    third = [p for p in mine if p.get("down") == 3]
+    third = [p for p in mine if p.get("down") == 3 and p.get("result") != "penalty"]
     fourth = [p for p in mine if p.get("down") == 4 and p.get("result") not in KICKS]
     scores = log["score_timeline"][0 if side == "L" else 1]
     return {
         "score": scores[-1][1] if scores else None,
         "plays": len(offense),
-        "punts": sum(1 for p in mine if p.get("result") == "punt"),
+        "punts": sum(1 for p in mine if p.get("result") in ("punt", "punt return touchdown")),
         "3rd": (len(third), sum(1 for p in third if p.get("result") in CONVERTED)),
         "4th": (len(fourth), sum(1 for p in fourth if p.get("result") in CONVERTED)),
         "TO": sum(1 for p in mine if p.get("result") in TURNOVERS or p.get("result") == "defensive touchdown"),

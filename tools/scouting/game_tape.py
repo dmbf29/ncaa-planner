@@ -173,8 +173,13 @@ def tape(path):
             thumbs.append(thumb)
             yield i, crops
 
+    out = []
     with Pool(8) as pool:
-        out = list(pool.imap(work, jobs(), chunksize=16))
+        # the pool reads frames far ahead of the OCR, so progress is reported as readings come back, not only as frames
+        # are decoded (scout_watch.py kills a step whose heartbeat goes quiet)
+        for frame in pool.imap(work, jobs(), chunksize=16):
+            heartbeat.beat()
+            out.append(frame)
     return out, np.stack(thumbs) if thumbs else np.zeros((0, THUMB[1], THUMB[0]), np.uint8)
 
 

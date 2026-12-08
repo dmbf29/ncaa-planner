@@ -53,6 +53,7 @@ CLOCK = re.compile(r"(\d{1,2})[:.](\d\d)")
 SPOT = re.compile(r"^([^\d\s]?)\s*(\d{1,2})\s*([^\d\s]?)$")
 MAX_PLAY = 20  # seconds a play clock may hold before it's a timeout, injury or review rather than a play
 CONTEXT = 8  # seconds before a snap the situation is read from
+PUNT_HOLD = 8  # seconds: a punt holds the play clock 7.5-10.5 s (flight and return); a 4th-down run or pass 3.5-7 s
 
 
 # --- reading one frame -------------------------------------------------------------------------------------------------
@@ -122,19 +123,31 @@ def read_spot(text):
 
 # --- finding the snaps -------------------------------------------------------------------------------------------------
 
+def down_state(frames, lo, hi):
+    """The majority (down, dist, side) read in frames[lo:hi], or None."""
+    reads = [(f.get("down"), f.get("dist"), f.get("side")) for f in frames[max(lo, 0):hi] if f.get("down") and f.get("side")]
+    return majority(reads)
+
+
 def snaps(frames):
-    """[(snap_time, end_time, end_reason)] from the play clock."""
+    """[(snap_time, end_time, end_reason)] from the play clock.
+
+    Before the snap the clock counts down once a second; at the snap it holds. A hold is a play when it ends in a reset
+    (40, 25, "--"), when a banner covers the board, or when the down & distance or the team with the ball changes while
+    it holds (after a punt the clock can sit on 25 and simply stay there for the other team's first down). A hold that
+    just counts on (v - 1 ... v - 3) with the same down & distance afterwards was a pause: the cut-scene after a whistle,
+    or a timeout called before the snap."""
     out = []
-    i, n = 0, len(frames)
+    i, n, floor = 0, len(frames), 0
     while i < n:
         f = frames[i]
         v = f.get("pc")
         if not isinstance(v, int):
             i += 1
             continue
-        # where did this value start, and did the clock reach it by counting down?
+        # where did this value start, and did the clock reach it by counting down? (never back into the last play)
         start = i
-        while start > 0 and frames[start - 1].get("pc") == v:
+        while start > floor and frames[start - 1].get("pc") == v:
             start -= 1
         prev = next((frames[k].get("pc") for k in range(start - 1, max(start - 2 * FPS - 1, -1), -1) if frames[k].get("pc") is not None), None)
         counted = prev == v + 1
@@ -149,29 +162,42 @@ def snaps(frames):
         held = (last_seen - start + 1) / FPS
         if counted and held >= 1.5 and v > 0:
             snap = frames[start]["t"] + 0.5
-            # end: the first frame after the snap that isn't the frozen value (a reset, "--", or the board gone)
+            pre = down_state(frames, start - 1 * FPS, start + 1)  # as shown right at the hold, not the play before it
+            # end: the first frame after the snap that isn't the frozen value (a reset, "--", the board gone) or that
+            # already shows the next down
             k = start + 1
-            while k < n and frames[k].get("pc") == v:
+            while k < n and frames[k].get("pc") == v and not changed(pre, frames[k]):
                 k += 1
             gone = k < n and frames[k].get("pc") is None
             end = frames[k]["t"] if k < n else frames[-1]["t"]
             if gone:  # a banner: the play is over when the board went, unless it comes back still frozen (a flicker)
                 back = next((m for m in range(k, min(k + 3 * FPS, n)) if frames[m].get("pc") is not None), None)
-                if back is not None and frames[back].get("pc") == v:
+                if back is not None and frames[back].get("pc") == v and not changed(pre, frames[back]):
                     k = back
-                    while k < n and frames[k].get("pc") in (v, None):
+                    while k < n and frames[k].get("pc") in (v, None) and not changed(pre, frames[k]):
                         k += 1
                     end = frames[min(k, n - 1)]["t"]
                     gone = False
             after = frames[k].get("pc") if k < n else None
-            # after a play the clock resets (to 40, 25 or "--"); a clock that just counts on (v - 1, v - 2) only paused
-            reason = "banner" if gone else "other" if isinstance(after, int) and v - 3 <= after < v else "reset"
-            if reason != "other":  # a clock that holds and then counts on was paused (a cut-scene after the whistle), not snapped
+            counted_on = isinstance(after, int) and v - 3 <= after < v
+            if counted_on:
+                post = next((down_state(frames, m, m + 2 * FPS) for m in range(k, min(k + 20 * FPS, n)) if frames[m].get("down")), None)
+                counted_on = post is None or pre is None or post == pre
+            reason = "banner" if gone else "paused" if counted_on else "reset"
+            if reason != "paused":
                 out.append((snap, end, reason))
-                i = max(k, i + 1)
+                i = floor = max(k, i + 1)
                 continue
         i = j + 1
     return out
+
+
+def changed(pre, frame):
+    """True when a frame shows a different down & distance than before the snap. (The team with the ball changes mid-play
+    on a punt, at the kick, so that alone doesn't end it.)"""
+    if not pre or not frame.get("down"):
+        return False
+    return (frame["down"], frame.get("dist")) != pre[:2]
 
 
 def kickoffs(frames):
@@ -334,15 +360,28 @@ def fix_arrows(plays):
 
 
 def drop_repeats(plays):
-    """A short hold of the play clock with nothing changing after it (same down, distance and spot) isn't a play."""
+    """A down that is played again (same team, down and distance, ball within a couple of yards) didn't count: a short
+    hold of the clock, offsetting penalties, or a timeout called as the ball was snapped."""
     out = []
     for k, p in enumerate(plays):
         nxt = plays[k + 1] if k + 1 < len(plays) else None
-        same = nxt and p.get("down") and all(p.get(key) == nxt.get(key) for key in ("side", "down", "dist", "spot"))
-        if same and p["held"] < 2.5 and p["end_reason"] != "kickoff":
+        same = (nxt and p.get("down") and all(p.get(key) == nxt.get(key) for key in ("side", "down", "dist"))
+                and p["score_before"] == nxt["score_before"])
+        if same and p["down"] == 1 and p.get("dist") == 10:  # 1st & 10 twice is also a 10+ yard gain: only the same spot repeats
+            same = p.get("spot") is None or nxt.get("spot") is None or abs(p["spot"] - nxt["spot"]) <= 2
+        if same:
             continue
         out.append(p)
     return out
+
+
+def replayed(p, nxt):
+    """The next snap is the same down at a different distance (a penalty), rather than the next down or a new first down."""
+    if nxt.get("down") != p.get("down") or nxt.get("dist") == p.get("dist"):
+        return False
+    if p["down"] == 1:  # 1st & 10 again (or & goal) after a gain is a new first down; 1st & 15 / 1st & 5 is a penalty
+        return nxt.get("dist") not in (10, "goal")
+    return True
 
 
 def classify(p):
@@ -382,19 +421,25 @@ def classify(p):
     elif off is not None and gained[off] == 3:
         result = "field goal"
     elif defn is not None and gained[defn] >= 6:
-        result = "defensive touchdown"
+        # on 4th down with the clock held as long as a kick takes, it's a punt returned (or blocked) for a score
+        result = "punt return touchdown" if p["down"] == 4 and p["held"] >= PUNT_HOLD else "defensive touchdown"
     elif defn is not None and gained[defn] == 2:
         result = "safety"
     elif same_side is False and not next_is_kick:
         if p["down"] == 4:
             ytg, nytg = p.get("ytg"), nxt.get("ytg")
             moved = (nytg - (100 - ytg)) if ytg is not None and nytg is not None else None
-            if moved is not None and moved >= 15 or (ytg is not None and ytg > 45 and moved is None):
+            # a punt: the ball flies (15+ yards of field position), or ends in a touchback, or the clock holds as long as a
+            # kick and return take; a turnover on downs (or a missed field goal) hands the ball over where it was
+            touchback = ytg is not None and ytg >= 35 and nytg is not None and nytg >= 75
+            if (moved is not None and moved >= 15) or touchback or p["held"] >= PUNT_HOLD or (ytg is not None and ytg > 45 and moved is None):
                 result = "punt"
             else:
                 result = "turnover on downs"  # or a missed field goal: the ball changes hands close to where it was
         else:
             result = "fumble lost" if "FUMBLE" in after else "interception"
+    elif same_side and replayed(p, nxt):
+        result = "penalty"  # the same down again with a new distance: the play didn't count
     elif same_side and nxt.get("down") == 1:
         result = "first down"
     elif same_side:
@@ -405,7 +450,10 @@ def classify(p):
     p["flags"] = flags
     if same_side and p.get("ytg") is not None and nxt.get("ytg") is not None:
         p["yards"] = p["ytg"] - nxt["ytg"]
-    if result in ("field goal", "punt", "turnover on downs", "interception", "fumble lost"):
+    dist = p.get("dist") if isinstance(p.get("dist"), int) else 1 if p.get("dist") == "inches" else None
+    if result == "first down" and "penalty" in flags and p.get("yards") is not None and dist and p["yards"] < dist - 1:
+        result = p["result"] = "penalty"  # a flag, and the sticks moved without the distance gained: a first down by penalty
+    if result in ("field goal", "punt", "turnover on downs", "interception", "fumble lost", "penalty"):
         p.pop("yards", None)
     if result == "touchdown" and p.get("ytg") is not None:
         p["yards"] = p["ytg"]
