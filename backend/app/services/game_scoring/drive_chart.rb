@@ -18,12 +18,26 @@ module GameScoring
     # nil when there's nothing to show, or the log's final score doesn't match the box score (the wrong recording, or
     # the scoreboard read the wrong way round).
     def text
+      chart = rows
+      return nil unless chart
+
+      [ intro, *chart[:drives].map { |row| line(row) }, *chart[:notes].map { |note| "Note: #{note}" } ].join("\n")
+    end
+
+    # The same chart as data, for the game page: { drives: [{ quarter:, clock:, team:, score:, start:, reached:, plays:,
+    # ending:, notable: [...] }], notes: [...], complete: }, or nil like #text.
+    def rows
       return nil if drives.blank? || !scores_match?
 
       notes = []
       labels = endings(notes)
-      lines = drives.each_with_index.map { |drive, index| line(drive, labels[index]) }
-      [ intro, *lines, *notes.map { |note| "Note: #{note}" } ].join("\n")
+      { drives: drives.each_with_index.map { |drive, index| row(drive, labels[index]) }, notes: notes, complete: complete? }
+    end
+
+    # The chart for a game's page, checked against its saved box score (if there is one yet).
+    def self.for_game(game)
+      stats = GameStats::SavedStats.new(game)
+      new(game.scoring_summary, stats.college_stats, stats.player_stats)
     end
 
     private
@@ -128,13 +142,19 @@ module GameScoring
       kicks.sum { |fields| fields[:kicking_fga].to_i - fields[:kicking_fgm].to_i }
     end
 
-    def line(drive, ending)
+    def row(drive, ending)
       team = drive["team"]
-      start = spot(team, drive["start"])
-      reached = drive["end"] && drive["end"] != drive["start"] && drive["end"].positive? ? ", to the #{spot(team, drive['end'])}" : ""
-      notable = drive["notable"].filter_map { |play| notable(play) }
-      extra = " Notable: #{notable.join('; ')}." if notable.any?
-      "- Q#{drive['quarter']} #{drive['clock'] || '?'} (#{score(drive)}) #{team} ball at the #{start}: #{drive['plays']} play#{'s' unless drive['plays'] == 1}#{reached} -> #{ending || 'lost the ball (the broadcast doesn\'t show how)'}#{'.' unless ending.to_s.end_with?('?')}#{extra}"
+      reached = spot(team, drive["end"]) if drive["end"] && drive["end"] != drive["start"] && drive["end"].positive?
+      { quarter: drive["quarter"], clock: drive["clock"] || "?", team: team, score: score(drive), start: spot(team, drive["start"]),
+        reached: reached, plays: drive["plays"], ending: ending || "lost the ball (the broadcast doesn't show how)",
+        notable: drive["notable"].filter_map { |play| notable(play) } }
+    end
+
+    def line(row)
+      reached = ", to the #{row[:reached]}" if row[:reached]
+      extra = " Notable: #{row[:notable].join('; ')}." if row[:notable].any?
+      "- Q#{row[:quarter]} #{row[:clock]} (#{row[:score]}) #{row[:team]} ball at the #{row[:start]}: #{row[:plays]} " \
+        "play#{'s' unless row[:plays] == 1}#{reached} -> #{row[:ending]}#{'.' unless row[:ending].end_with?('?')}#{extra}"
     end
 
     # "UL Monroe 19" (own half), "Mississippi State 31", "50"

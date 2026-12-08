@@ -181,7 +181,7 @@ module Api
         authorize @game
         @game.update!(scoring_summary: GameScoring::Recordings.new(@game).build(params[:recording]))
         publish_in_background
-        render json: { scoring_summary: @game.scoring_summary }
+        render json: { scoring_summary: scoring_summary_json }
       rescue GameScoring::Recordings::Error => e
         render json: { error: e.message, code: "scoring_summary_failed" }, status: :unprocessable_entity
       end
@@ -227,6 +227,15 @@ module Api
         attributes
       end
 
+      # The stored summary plus its drive chart checked against the saved box score (GameScoring::DriveChart), so the page
+      # shows the drives the way the recap's AI pass reads them.
+      def scoring_summary_json
+        summary = @game.scoring_summary
+        return summary unless summary&.dig("drives").present?
+
+        summary.except("drives").merge("drive_chart" => GameScoring::DriveChart.for_game(@game).rows)
+      end
+
       def analysis_params
         params.require(:analysis).to_unsafe_h.deep_symbolize_keys
       end
@@ -245,7 +254,7 @@ module Api
           bowl_name: @game.bowl_name,
           cfp_round: @game.cfp_round,
           played: @game.played?,
-          scoring_summary: @game.scoring_summary,
+          scoring_summary: scoring_summary_json,
           box_score_screenshots: screenshots_json(@game.box_score_screenshots),
           home_screenshots: screenshots_json(@game.home_stat_screenshots),
           away_screenshots: screenshots_json(@game.away_stat_screenshots),

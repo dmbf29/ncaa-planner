@@ -52,6 +52,54 @@ function SummaryBody({ summary }) {
   );
 }
 
+// Every possession, read from the recording's play-by-play log. The backend checks each drive's ending against the saved
+// box score (GameScoring::DriveChart): an ending ending in "?" didn't match it. This is what the recap's AI pass reads.
+function DriveChart({ chart }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="border-t border-border pt-3 dark:border-darkborder">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        className="text-xs font-semibold uppercase tracking-wide text-textSecondary hover:text-charcoal dark:hover:text-white"
+      >
+        {open ? "Hide" : "Show"} drives ({chart.drives.length})
+      </button>
+      {open && (
+        <div className="mt-2 space-y-2">
+          <p className="text-xs text-textSecondary">
+            {chart.complete ? "Every possession from the opening kickoff to the final whistle." : "The recording doesn't cover the whole game."}{" "}
+            From the broadcast scoreboard; an ending marked ? doesn&apos;t match the box score.
+          </p>
+          <ol className="space-y-1.5 text-sm text-charcoal dark:text-white">
+            {chart.drives.map((drive, index) => (
+              <li key={index}>
+                <div className="flex justify-between gap-3">
+                  <span>
+                    <span className="text-textSecondary">
+                      Q{drive.quarter} {drive.clock}
+                    </span>{" "}
+                    <span className="font-semibold">{drive.team}</span> from the {drive.start}: {drive.plays} play{drive.plays === 1 ? "" : "s"}
+                    {drive.reached ? `, to the ${drive.reached}` : ""} →{" "}
+                    <span className={drive.ending.endsWith("?") ? "text-warning" : ""}>{drive.ending}</span>
+                  </span>
+                  <span className="shrink-0 text-textSecondary">{drive.score}</span>
+                </div>
+                {drive.notable.length > 0 && <p className="pl-4 text-xs text-textSecondary">{drive.notable.join(" · ")}</p>}
+              </li>
+            ))}
+          </ol>
+          {chart.notes.map((note, index) => (
+            <p key={index} className="text-xs text-warning">
+              Note: {note}
+            </p>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Every score and turnover of the game in order, read off the broadcast scoreboard of a stream recording by tools/scouting.
 // Attaching is local-only (the backend lists recordings from streams/ on this Mac); once attached it lives on the
 // game, feeds the recap's AI pass and prints in the podcast markdown.
@@ -111,6 +159,7 @@ function ScoringSummaryPanel({ gameId, played, summary, onChange }) {
           </button>
         </div>
         <SummaryBody summary={summary} />
+        {summary.driveChart && <DriveChart chart={summary.driveChart} />}
         {error && <p className="text-sm text-danger">{error}</p>}
       </div>
     );
