@@ -29,7 +29,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 STREAMS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "streams")
-IDLE_MINUTES = 10
+IDLE_MINUTES = 5
 CLUSTER_MINUTES = 15
 MIN_BYTES = 50 * 1024 * 1024
 STALL_MINUTES = 10

@@ -14,7 +14,7 @@ module GameScoring
   class Pipeline
     STREAMS_DIR = Recordings::STREAMS_DIR
     # scout_watch.py treats a recording as finished once it hasn't been written to for this long.
-    IDLE_MINUTES = 10
+    IDLE_MINUTES = 5
     SCOUT_LOCK = STREAMS_DIR.join(".scout.lock")
     SCOUT_LOG = Pathname("/tmp/ncaa-scout.log")
     PUBLISH_LOCK = Rails.root.join("tmp", "youtube_publish.lock")
