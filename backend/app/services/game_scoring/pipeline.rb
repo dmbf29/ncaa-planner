@@ -13,7 +13,10 @@ module GameScoring
   # falling back to the channels the recording inbox has learned from earlier games.
   class Pipeline
     STREAMS_DIR = Recordings::STREAMS_DIR
-    # scout_watch.py treats a recording as finished once it hasn't been written to for this long.
+    # The same test as scout_watch.py's finished(): a recording is over once streamlink has closed it and it's been quiet
+    # GRACE_MINUTES (STUCK_MINUTES if streamlink still holds it; IDLE_MINUTES when the open files can't be listed).
+    GRACE_MINUTES = 1
+    STUCK_MINUTES = 30
     IDLE_MINUTES = 5
     SCOUT_LOCK = STREAMS_DIR.join(".scout.lock")
     SCOUT_LOG = Pathname("/tmp/ncaa-scout.log")
@@ -110,7 +113,7 @@ module GameScoring
     def recording_state(base, path, report)
       return "dismissed" if file(base, "scout.dismissed").exist?
       return "skipped" if file(base, "scout.skip").exist?
-      return "recording" if path.mtime > IDLE_MINUTES.minutes.ago
+      return "recording" if live?(path)
       return "scouting" if scouting?(path)
       return "waiting" unless report && file(base, "keyplays.json").exist? && file(base, "edges.json").exist?
       return "no_plays" if report["scoring"].blank?
@@ -181,12 +184,38 @@ module GameScoring
       end
     end
 
+    def live?(path)
+      limit = if being_recorded.nil? then IDLE_MINUTES
+      elsif being_recorded.include?(path.realpath.to_s) then STUCK_MINUTES
+      else GRACE_MINUTES
+      end
+      path.mtime > limit.minutes.ago
+    end
+
+    # Real paths of the .ts files a streamlink process has open, or nil when that can't be told.
+    def being_recorded
+      return @being_recorded if defined?(@being_recorded)
+
+      @being_recorded = begin
+        ps, ok = Open3.capture2("ps", "-axo", "pid=,command=")
+        pids = ps.lines.select { |line| line.include?("bin/streamlink") }.map { |line| line.split.first }
+        if !ok.success? then nil
+        elsif pids.empty? then Set.new
+        else
+          out, = Open3.capture2("lsof", "-a", "-p", pids.join(","), "-Fn")
+          out.lines.map(&:chomp).select { |l| l.start_with?("n") && l.end_with?(".ts") }.map { |l| File.realpath(l[1..]) rescue l[1..] }.to_set
+        end
+      rescue SystemCallError
+        nil
+      end
+    end
+
     def scout_stage
       return stage("scout", "Read scoreboard", "done", "Read.") if attached_source && current.nil?
 
       recording = current
       case recording&.dig(:state)
-      when nil, "recording" then stage("scout", "Read scoreboard", "pending", "Starts once the recording has been idle #{IDLE_MINUTES} minutes.")
+      when nil, "recording" then stage("scout", "Read scoreboard", "pending", "Starts about a minute after the stream ends.")
       when "waiting" then stage("scout", "Read scoreboard", "pending", "Queued; the watcher runs every 5 minutes.")
       when "scouting" then stage("scout", "Read scoreboard", "active", "Reading the scoreboard and every play, then the game's end.")
       else stage("scout", "Read scoreboard", "done", "#{recording[:plays]} scoring plays, final #{recording[:final_score]&.join('-')}.")

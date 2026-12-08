@@ -3,8 +3,11 @@
 
     backend/tools/roster_video/venv/bin/python tools/scouting/scout_watch.py [--dry-run]
 
-A recording counts as finished once its file hasn't been written to for IDLE_MINUTES (streamlink writes continuously
-while the stream is live). When one session produced several files (disconnects, duplicate recorders), only the
+A recording counts as finished once the recorder (streamlink) has closed it and it hasn't been written to for
+GRACE_MINUTES. Streamlink holds the file open for the whole stream, through ad breaks and buffering that pause the writes
+for minutes, and closes it the moment the stream ends; a reconnect starts a new file. A file streamlink still holds but
+hasn't written to for STUCK_MINUTES counts as finished too (a hung recorder). If the open files can't be listed, it falls
+back to IDLE_MINUTES without writes. When one session produced several files (disconnects, duplicate recorders), only the
 largest file within CLUSTER_MINUTES of its start is scouted and the rest get a .scout.skip marker. Each scouted
 recording is then also read by game_tape.py + plays.py (the play-by-play log the scoring summary and highlights are
 built from, ~2 minutes a game), then key_plays.py (turnovers) and game_edges.py (game end, extra points). Those two run
@@ -29,7 +32,9 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 STREAMS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "streams")
-IDLE_MINUTES = 5
+GRACE_MINUTES = 1
+STUCK_MINUTES = 30
+IDLE_MINUTES = 5  # only when ps/lsof fail
 CLUSTER_MINUTES = 15
 MIN_BYTES = 50 * 1024 * 1024
 STALL_MINUTES = 10
@@ -44,16 +49,38 @@ def started_at(path):
         return None
 
 
+def being_recorded():
+    """Real paths of the .ts files a streamlink process has open, or None when that can't be told."""
+    try:
+        ps = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, check=True).stdout
+        pids = [line.split(None, 1)[0] for line in ps.splitlines() if "bin/streamlink" in line]
+        if not pids:
+            return set()
+        out = subprocess.run(["lsof", "-a", "-p", ",".join(pids), "-Fn"], capture_output=True, text=True).stdout
+        return {os.path.realpath(line[1:]) for line in out.splitlines() if line.startswith("n") and line.endswith(".ts")}
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def finished(f, recording):
+    quiet = time.time() - os.path.getmtime(f)
+    if recording is None:
+        return quiet > IDLE_MINUTES * 60
+    if os.path.realpath(f) in recording:
+        return quiet > STUCK_MINUTES * 60
+    return quiet > GRACE_MINUTES * 60
+
+
 def mark_skip(f, dry, covered_by=None):
     if not dry:
         with open(f[:-3] + ".scout.skip", "w") as marker:
             marker.write(f"{os.path.basename(covered_by)[:-3]}.scout.md\n" if covered_by else "")
 
 
-def pending(channel_dir, dry=False):
+def pending(channel_dir, dry=False, recording=None):
     files = [f for f in sorted(glob.glob(os.path.join(channel_dir, "*.ts"))) if "_trimmed" not in f and started_at(f)]
     done = lambda f: os.path.exists(f[:-3] + ".scout.json") or os.path.exists(f[:-3] + ".scout.skip")
-    idle = lambda f: time.time() - os.path.getmtime(f) > IDLE_MINUTES * 60
+    idle = lambda f: finished(f, recording)
     big = [f for f in files if os.path.getsize(f) >= MIN_BYTES]
     for f in files:
         if f not in big and idle(f):
@@ -121,7 +148,8 @@ def main():
     if os.path.exists(lock) and time.time() - os.path.getmtime(lock) < 3 * 3600:
         print("another scout run is active")
         return
-    todo = [f for d in sorted(glob.glob(os.path.join(STREAMS, "*/"))) for f in pending(d, dry)]
+    recording = being_recorded()
+    todo = [f for d in sorted(glob.glob(os.path.join(STREAMS, "*/"))) for f in pending(d, dry, recording)]
     if dry:
         print("\n".join(todo) or "nothing to scout")
         return
