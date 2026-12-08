@@ -108,11 +108,14 @@ namespace :youtube do
   end
 
   desc "Upload the stream recording behind every game's scoring summary that has no video yet, oldest week first. " \
-       "Recordings are remuxed from .ts to .mp4 (no re-encode) in a temp dir, cut off at the game's Final card when " \
-       "tools/scouting/game_edges.py found it. Re-run it to resume: it stops cleanly " \
+       "The game's menus (play call, stats, pause) are cut out by tools/scouting/cut_menus.py (a re-encode, a few " \
+       "minutes a game), up to the game's Final card when tools/scouting/game_edges.py found it; MENUS=1 keeps them " \
+       "(a plain .ts to .mp4 remux). Re-run it to resume: it stops cleanly " \
        "when YouTube's daily upload quota runs out (about 6 videos on the default quota). DRY_RUN=1 only lists; LIMIT=<n> caps the count."
   task upload_scored: :environment do
     streams = Rails.root.join("..", "streams").expand_path
+    cut_menus = Rails.root.join("..", "tools", "scouting", "cut_menus.py").expand_path
+    recording_length = ->(path) { `ffprobe -v error -show_entries format=duration -of csv=p=0 #{path.to_s.shellescape}`.to_f }
     games = Game.where.not(scoring_summary: nil).includes(:home_college, :away_college, :game_videos, week: :season)
                 .reject { |game| game.game_videos.any? { |video| video.kind == "full" } }
                 .sort_by { |game| [ game.week.season.year, game.week.number, game.id ] }
@@ -135,10 +138,15 @@ namespace :youtube do
         mp4 = File.join(dir, "game.mp4")
         # Stop at the end of the game (the "Final" card) so the post-game menus and their music stay out of the video.
         final_end = GameScoring::Edges.new(game.scoring_summary["source"]).final_end
-        trim = final_end ? [ "-to", final_end.to_s ] : []
-        remux = ->(*codecs) { system("ffmpeg", "-v", "error", "-y", "-i", source.to_s, *trim, *codecs, "-movflags", "+faststart", mp4) }
-        # A corrupt audio packet in the recording fails the plain copy; re-encoding only the audio gets past it.
-        remux.call("-c", "copy") || remux.call("-c:v", "copy", "-c:a", "aac", "-b:a", "160k") || abort("ffmpeg failed on #{label}")
+        cut = ENV["MENUS"].blank? && File.executable?(RosterVideoJob::PYTHON) &&
+              system(RosterVideoJob::PYTHON, cut_menus.to_s, source.to_s, (final_end || recording_length.call(source)).to_s, mp4)
+        unless cut
+          puts "Uploading #{label} with its menus: cut_menus.py didn't run" if ENV["MENUS"].blank?
+          trim = final_end ? [ "-to", final_end.to_s ] : []
+          remux = ->(*codecs) { system("ffmpeg", "-v", "error", "-y", "-i", source.to_s, *trim, *codecs, "-movflags", "+faststart", mp4) }
+          # A corrupt audio packet in the recording fails the plain copy; re-encoding only the audio gets past it.
+          remux.call("-c", "copy") || remux.call("-c:v", "copy", "-c:a", "aac", "-b:a", "160k") || abort("ffmpeg failed on #{label}")
+        end
         video = Youtube::Uploader.new(game, mp4).call
         puts "UPLOADED #{label}: https://youtu.be/#{video.source}"
       end
