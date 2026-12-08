@@ -16,8 +16,8 @@ module GameScoring
     # a clip doesn't stop the instant the ball crosses the line, cut short where a menu comes up (MenuFrame).
     LEAD = 2.5
     MAX_HOLD = 20
-    AFTER_WHISTLE = 1.0
-    AFTER_WHISTLE_STEPS = 4
+    AFTER_WHISTLE = 2.0
+    AFTER_WHISTLE_STEPS = 8
 
     TURNOVER_RESULTS = %w[interception fumble\ lost defensive\ touchdown].freeze
     CONVERTED = [ "first down", "touchdown" ].freeze
@@ -173,7 +173,7 @@ module GameScoring
       { time: event["time"].to_f, lead: LEAD, tail: held + after_whistle(event["time"].to_f + held), label: label }
     end
 
-    # How much of the second after the whistle to keep: up to the first sampled frame showing a play-call or stats menu.
+    # How much of the AFTER_WHISTLE seconds to keep: up to the first sampled frame showing a play-call or stats menu.
     def after_whistle(whistle)
       return AFTER_WHISTLE unless @video&.file?
 
