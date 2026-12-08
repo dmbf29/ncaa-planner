@@ -150,10 +150,11 @@ namespace :youtube do
 end
 
 namespace :highlights do
-  desc "Cut a highlights video from a game's recording (every scoring play, ~18s before to ~6s after, plus any turnovers " \
-       "found by tools/scouting/key_plays.py) into " \
-       "streams/highlights/game-<id>.mp4: rake highlights:build[GAME_ID]. UPLOAD=1 also uploads it to YouTube as the game's highlights. " \
-       "LEAD=<seconds> and TAIL=<seconds> change the padding around scoring plays; TURNOVERS=0 leaves turnovers out."
+  desc "Cut a highlights video from a game's recording into streams/highlights/game-<id>.mp4: rake highlights:build[GAME_ID]. " \
+       "A summary attached from a play-by-play log (GameScoring::PlayLog) gives one clip per play, snap to whistle: every score, " \
+       "turnover, 4th-down conversion or stop and big gain. Older summaries: every scoring play (~18s before to ~6s after) plus " \
+       "any turnovers found by tools/scouting/key_plays.py; LEAD=<seconds> and TAIL=<seconds> change the padding around their " \
+       "scoring plays and TURNOVERS=0 leaves turnovers out. UPLOAD=1 also uploads it to YouTube as the game's highlights."
   task :build, %i[game_id] => :environment do |_task, args|
     game = Game.includes(:home_college, :away_college, week: :season).find(args.fetch(:game_id))
     output = Highlights::Builder::OUTPUT_DIR.join("game-#{game.id}.mp4")
