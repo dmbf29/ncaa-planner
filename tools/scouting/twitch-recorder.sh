@@ -26,11 +26,19 @@ POLL_EVERY=60                      # seconds between checks while a channel is o
 SKIP_WAIT=300                      # seconds before re-checking a channel that's live with another category
 
 # The live stream's Twitch category, or nothing when the channel is offline (or Twitch didn't answer).
+# Live is decided by streamlink finding streams, not by the category: Twitch sometimes sends no metadata for a live
+# channel (every field null), and treating that as offline meant whole games went unrecorded. A live channel with no
+# category reads as UNKNOWN_CATEGORY.
+UNKNOWN_CATEGORY="(category unknown)"
 category() {
-  streamlink --json "https://www.twitch.tv/$1" 2>/dev/null | jq -r '.metadata.category // empty' 2>/dev/null
+  streamlink --json "https://www.twitch.tv/$1" 2>/dev/null |
+    jq -r --arg unknown "$UNKNOWN_CATEGORY" \
+      'if (.streams // {}) | length > 0 then (.metadata.category // $unknown) else empty end' 2>/dev/null
 }
 
+# A channel whose category Twitch didn't say is recorded: better a stray recording than a missed game.
 allowed() {
+  [ "$1" = "$UNKNOWN_CATEGORY" ] && return 0
   printf '%s' "$1" | grep -qiE "$ALLOWED_CATEGORY"
 }
 
