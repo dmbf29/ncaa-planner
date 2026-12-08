@@ -29,7 +29,8 @@ import os
 import subprocess
 import sys
 import warnings
-from multiprocessing import Pool, TimeoutError
+import queue
+from multiprocessing import Pool
 
 warnings.filterwarnings("ignore")
 
@@ -144,6 +145,10 @@ def work(job):
     return frame
 
 
+def work_chunk(jobs):
+    return [work(job) for job in jobs]
+
+
 def frames(path):
     """(index, crops, thumbnail) for every frame at FPS."""
     proc = subprocess.Popen(["ffmpeg", "-nostdin", "-v", "fatal", "-i", path, "-vf", f"fps={FPS},scale={W}:{H}:flags=bicubic",
@@ -181,14 +186,19 @@ def tape(path):
     while len(out) < len(jobs) and stuck < MAX_TRIES:
         todo = [j for j in jobs if j[0] not in out]
         before = len(out)
-        pool = Pool(8)
+        pool, done = Pool(8), queue.Queue()
         try:
-            results = pool.imap_unordered(work, todo, chunksize=4)
-            for _ in todo:
-                frame = results.next(timeout=FRAME_TIMEOUT)
+            chunks = [todo[k:k + 4] for k in range(0, len(todo), 4)]
+            for chunk in chunks:
+                pool.apply_async(work_chunk, (chunk,), callback=done.put, error_callback=done.put)
+            for _ in chunks:
+                got = done.get(timeout=FRAME_TIMEOUT)
+                if isinstance(got, BaseException):
+                    raise got
                 heartbeat.beat()
-                out[round(frame["t"] * FPS)] = frame
-        except TimeoutError:
+                for frame in got:
+                    out[round(frame["t"] * FPS)] = frame
+        except queue.Empty:
             print(f"Vision stalled with {len(jobs) - len(out)} frames left, restarting the readers", file=sys.stderr, flush=True)
         finally:
             pool.terminate()
