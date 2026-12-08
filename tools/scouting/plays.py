@@ -378,22 +378,61 @@ def fill_quarters(plays):
             p["qtr"] = (prev or nxt)["qtr"]
 
 
+FLIP_COST = 8  # what it costs to overrule the arrow as read
+
+
 def fix_arrows(plays):
-    """A misread arrow puts the ball on the wrong half (own 12 instead of the opponent's 12). Within a possession the
-    ball rarely moves 40+ yards in a play, so a spot that only makes sense the other way round is flipped."""
-    last = None  # (side, ytg) of the previous scrimmage play
-    for p in plays:
-        if p.get("down") is None or p.get("spot") is None:
-            last = None if p.get("down") is None else last
-            continue
-        here = p["ytg"]
-        if last and last[0] == p["side"] and last[1] is not None:
-            options = [p["spot"], 100 - p["spot"]]
-            best = min(options, key=lambda y: abs(y - last[1]))
-            if here is None or (abs(here - last[1]) > 40 and abs(best - last[1]) <= 40):
-                p["ytg"] = best
-                p["arrow_fixed"] = True
-        last = (p["side"], p["ytg"])
+    """A misread arrow puts the ball on the wrong half (own 25 read as the opponent's 25), often on the first snap after a
+    kick-off, before there's an earlier spot to compare with. Each possession (one team's run of snaps) is solved as a
+    whole: every spot is either its yard line or 100 minus it, and the down & distance say how far the ball should have
+    moved (3rd & 7 then 4th & 2 is 5 yards; a first down is at least the distance), so the reading of the whole possession
+    that agrees best with the downs wins, at FLIP_COST a play for overruling an arrow. Goal to go is never flipped."""
+    run = []
+    for p in plays + [None]:
+        scrimmage = p is not None and p.get("down") is not None and p.get("spot") is not None
+        if run and (not scrimmage or p["side"] != run[-1]["side"]):
+            _fix_possession(run)
+            run = []
+        if scrimmage:
+            run.append(p)
+
+
+def _options(p):
+    if p["spot"] == 50 or p.get("dist") == "goal":
+        return [p["ytg"] if p.get("ytg") is not None else p["spot"]]
+    return sorted({p["spot"], 100 - p["spot"]})
+
+
+def _move_cost(p, q, a, b):
+    """How badly a gain of a - b fits p's down & distance and the next snap's (q)."""
+    gain = a - b
+    dist, next_dist = _yards(p.get("dist")), _yards(q.get("dist"))
+    if q["down"] == 1:
+        return 2 * max(0, (dist or 1) - gain) if p.get("dist") != "goal" else 0
+    if q["down"] == p["down"] + 1 and dist is not None and next_dist is not None:
+        return 2 * abs(gain - (dist - next_dist))
+    return abs(gain) / 5
+
+
+def _yards(dist):
+    return dist if isinstance(dist, int) else 0.5 if dist == "inches" else None
+
+
+def _fix_possession(run):
+    # Viterbi over the two readings of each spot
+    best = [{y: (0 if p.get("ytg") in (None, y) else FLIP_COST, [y]) for y in _options(p)} for p in run[:1]]
+    for p, q in zip(run, run[1:]):
+        layer = {}
+        for b in _options(q):
+            node = 0 if q.get("ytg") in (None, b) else FLIP_COST
+            layer[b] = min(((cost + _move_cost(p, q, a, b) + node, path + [b]) for a, (cost, path) in best[-1].items()),
+                           key=lambda option: option[0])
+        best.append(layer)
+    _, path = min(best[-1].values(), key=lambda option: option[0])
+    for p, y in zip(run, path):
+        if p.get("ytg") != y:
+            p["ytg"] = y
+            p["arrow_fixed"] = True
 
 
 def drop_repeats(plays):

@@ -69,12 +69,13 @@ module GameStats
 
     def prompt(college_stats, player_stats, additional_context = nil, scoring_summary = nil)
       progression = scoring_progression(college_stats)
+      drives = GameScoring::DriveChart.new(scoring_summary, college_stats, player_stats).text if scoring_summary
 
       <<~PROMPT
         #{matchup_line}
 
         #{progression}
-        #{scoring_plays_section(scoring_summary)}Team totals:
+        #{scoring_plays_section(scoring_summary)}#{"#{drives}\n\n" if drives}Team totals:
         #{college_stats.map { |row| team_line(row) }.join("\n")}
 
         Player stat lines:
@@ -83,12 +84,26 @@ module GameStats
         #{context_section(additional_context)}Pick the offense and defense players of the game from either team. If the standout player has no
         student_season_id listed above, you may still mention them by name in the narrative summary, but
         leave the corresponding *_student_season_id field unset rather than guessing an id.
-        There is no drive or possession data: never count possessions or drives ("four straight possessions",
-        "every drive of the second half"). A lead is the margin written next to the running score — use it as is.
+        #{drives ? drive_rules : NO_DRIVES} A lead is the margin written next to the running score — use it as is.
         Do not describe any quarter or half as "scoreless" or a team as "shut out" over a span unless the
         running score line above shows no change for that team across that exact span — check it, don't
         infer it from the final margin.
       PROMPT
+    end
+
+    NO_DRIVES = 'There is no drive or possession data: never count possessions or drives ("four straight possessions", ' \
+                '"every drive of the second half").'
+
+    # The drive chart says who had the ball, from where, for how many snaps and how it ended — not who carried, threw or
+    # caught anything, or whether a play was a run or a pass.
+    def drive_rules
+      <<~RULES.squish
+        Use the drive chart for the game's flow: long drives, quick stops, field position, fourth-down decisions, how
+        each half ended. Count drives only from the chart. It doesn't say who ran, threw or caught anything, or whether
+        a play was a run or a pass: don't attach a player or a play type to a drive or a notable play unless the player
+        stat lines leave no other possibility (say, a 76-yard touchdown and the only 76-yard long in the stat lines).
+        An ending marked "?" couldn't be confirmed against the box score: don't state it as fact.
+      RULES
     end
 
     def matchup_line

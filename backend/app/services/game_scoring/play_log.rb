@@ -101,7 +101,111 @@ module GameScoring
       picked.values.sort_by { |event| event[:time] }
     end
 
+    # Every possession in order, for the recap prompt (GameScoring::DriveChart checks the results against the box score):
+    #   { "team", "quarter", "clock", "start", "end" (yards to the goal), "plays" (snaps, not counting ones a penalty wiped
+    #     out), "result", "home_score"/"away_score" (as the drive began), "notable" (gains of NOTABLE_GAIN+ yards, losses of
+    #     NOTABLE_LOSS+, and every 4th-down try) }
+    # A result is one of DRIVE_RESULTS, "end of half", "end of game", or nil when the ball changed hands without the log
+    # seeing how.
+    def drives
+      @drives ||= begin
+        out = []
+        current = nil
+        plays.each_with_index do |play, index|
+          if play["kind"] == "kickoff" || play["kind"] == "pat"
+            if current
+              current["result"] ||= "end of half" if play["quarter"].to_i > current["quarter"].to_i && current["quarter"].to_i.even?
+              out << current
+            end
+            current = nil
+            next
+          end
+          next unless play["kind"] == "scrimmage" && play["side"]
+
+          if current && (current["side"] != play["side"] || new_half?(current, play))
+            current["result"] ||= "end of half" if new_half?(current, play)
+            out << current
+            current = nil
+          end
+          current ||= new_drive(play)
+          add_to_drive(current, play, plays[index + 1])
+          if DRIVE_RESULTS.include?(play["result"])
+            out << current
+            current = nil
+          end
+        end
+        if current
+          current["result"] ||= "end of game" if current["quarter"].to_i >= 4
+          out << current
+        end
+        out.map { |drive| drive.except("side", "half") }
+      end
+    end
+
+    # Whether the log runs from the opening kickoff to the final whistle, so counting its punts or turnovers means something.
+    def complete?
+      first = plays.find { |play| %w[kickoff scrimmage].include?(play["kind"]) }
+      last = plays.reverse.find { |play| play["kind"] == "scrimmage" }
+      first && first["kind"] == "kickoff" && first["quarter"].to_i == 1 && first["score_before"] == [ 0, 0 ] &&
+        last && last["quarter"].to_i >= 4 && last["score_after"] == final_score
+    end
+
     private
+
+    DRIVE_RESULTS = [ "touchdown", "field goal", "punt", "turnover on downs", "interception", "fumble lost",
+                      "defensive touchdown", "punt return touchdown", "safety" ].freeze
+    NOTABLE_GAIN = 20
+    NOTABLE_LOSS = -10
+
+    def new_half?(drive, play)
+      half(play) != drive["half"]
+    end
+
+    def half(play)
+      quarter = play["quarter"].to_i
+      quarter <= 2 ? 1 : (quarter <= 4 ? 2 : quarter) # each overtime period is its own
+    end
+
+    def new_drive(play)
+      before = play["score_before"]
+      { "team" => offense(play), "side" => play["side"], "half" => half(play), "quarter" => play["quarter"],
+        "clock" => play["clock"], "start" => play["ytg"], "end" => play["ytg"], "plays" => 0, "result" => nil,
+        "home_score" => before[home_index], "away_score" => before[1 - home_index], "notable" => [] }
+    end
+
+    def add_to_drive(drive, play, following)
+      drive["plays"] += 1 unless play["result"] == "penalty"
+      yards = play["yards"]
+      drive["end"] = play["ytg"] && yards ? play["ytg"] - yards : play["ytg"] || drive["end"]
+      drive["end"] = 0 if play["result"] == "touchdown"
+      drive["result"] = play["result"] if DRIVE_RESULTS.include?(play["result"])
+      drive["result"] = "fumble lost" if play["result"] == "interception" && Array(play["flags"]).include?("fumble")
+
+      yards = nil unless yards_fit?(play, following)
+      fourth = play["down"] == 4 && (CONVERTED.include?(play["result"]) || play["result"] == "turnover on downs")
+      return unless fourth || (yards && (yards >= NOTABLE_GAIN || yards <= NOTABLE_LOSS))
+
+      drive["notable"] << { "quarter" => play["quarter"], "clock" => play["clock"], "down" => play["down"],
+                            "dist" => play["dist"], "yards" => yards, "result" => play["result"] }.compact
+    end
+
+    # Whether a play's yards (the change in the ball's spot) agree with the downs: the next snap's distance (3rd & 7 then
+    # 4th & 2 is 5 yards), or a first down being at least the distance. A misread yard-line number ("13" for 43) fails
+    # this; a touchdown's yards are its distance to the goal, so they stand.
+    def yards_fit?(play, following)
+      return true if play["result"] == "touchdown" || play["yards"].nil?
+      return false unless following && following["kind"] == "scrimmage" && following["side"] == play["side"]
+
+      yards = play["yards"]
+      dist, next_dist = [ play["dist"], following["dist"] ].map { |d| d.is_a?(Integer) ? d : (d == "inches" ? 0.5 : nil) }
+      if following["down"] == 1
+        dist.nil? || (yards >= dist - 1 && !(following["dist"].is_a?(Integer) && following["ytg"].to_i < following["dist"]))
+      elsif following["down"] == play["down"].to_i + 1 && dist && next_dist
+        (yards - (dist - next_dist)).abs <= 3
+      else
+        false
+      end
+    end
 
     def plays
       @log["plays"]

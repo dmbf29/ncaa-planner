@@ -70,7 +70,8 @@ module GameScoring
       log = play_log(recording_id, home_is_left)
       if log
         plays = log.scoring.map { |play| play.except("end") }
-        summary.merge("play_log" => true, "verified" => log_verified?(plays), "plays" => plays, "turnovers" => log.turnovers.map { |event| event.except("end") })
+        summary.merge("play_log" => true, "verified" => log_verified?(plays), "plays" => plays, "turnovers" => log.turnovers.map { |event| event.except("end") },
+                      "drives" => log.drives, "drives_complete" => log.complete?)
       else
         summary.merge("plays" => report["scoring"].map { |play| play_json(play, home_is_left) },
                       "turnovers" => Turnovers.new(@game, report, STREAMS_DIR.join("#{recording_id}.keyplays.json"), home_is_left).call)
