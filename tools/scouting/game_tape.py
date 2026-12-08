@@ -29,7 +29,7 @@ import os
 import subprocess
 import sys
 import warnings
-from multiprocessing import Pool
+from multiprocessing import Pool, TimeoutError
 
 warnings.filterwarnings("ignore")
 
@@ -54,6 +54,8 @@ VERSION = 2
 DIGITS = np.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), "score_digits.npz"))
 DIGIT_MAX_DIST = 0.12  # a real digit matches its template within ~0.08 (99th percentile); overlays don't
 DIGIT_MIN_MARGIN = 0.02
+FRAME_TIMEOUT = 45  # seconds with no reading back before the readers are restarted
+MAX_TRIES = 4
 
 
 def glyphs(box):
@@ -166,21 +168,37 @@ def frames(path):
 
 
 def tape(path):
-    thumbs = []
-
-    def jobs():
-        for i, crops, thumb in frames(path):
-            thumbs.append(thumb)
-            yield i, crops
-
-    out = []
-    with Pool(8) as pool:
-        # the pool reads frames far ahead of the OCR, so progress is reported as readings come back, not only as frames
-        # are decoded (scout_watch.py kills a step whose heartbeat goes quiet)
-        for frame in pool.imap(work, jobs(), chunksize=16):
-            heartbeat.beat()
-            out.append(frame)
-    return out, np.stack(thumbs) if thumbs else np.zeros((0, THUMB[1], THUMB[0]), np.uint8)
+    """Every frame's readings, in order, and the thumbnails. Apple Vision now and then deadlocks inside a worker (a text
+    request waits forever on the Neural Engine, more often while other apps use the media hardware) and that frame never
+    comes back. So the whole video is decoded first, and whenever no reading arrives for FRAME_TIMEOUT seconds the pool is
+    replaced and only the frames still missing are read again; after MAX_TRIES restarts in a row
+    without a single new reading, whatever is still missing is left blank."""
+    jobs, thumbs = [], []
+    for i, crops, thumb in frames(path):
+        jobs.append((i, crops))
+        thumbs.append(thumb)
+    out, stuck = {}, 0
+    while len(out) < len(jobs) and stuck < MAX_TRIES:
+        todo = [j for j in jobs if j[0] not in out]
+        before = len(out)
+        pool = Pool(8)
+        try:
+            results = pool.imap_unordered(work, todo, chunksize=4)
+            for _ in todo:
+                frame = results.next(timeout=FRAME_TIMEOUT)
+                heartbeat.beat()
+                out[round(frame["t"] * FPS)] = frame
+        except TimeoutError:
+            print(f"Vision stalled with {len(jobs) - len(out)} frames left, restarting the readers", file=sys.stderr, flush=True)
+        finally:
+            pool.terminate()
+            pool.join()
+        stuck = stuck + 1 if len(out) == before else 0
+    blank = [i for i, _ in jobs if i not in out]
+    if blank:
+        print(f"{len(blank)} frames left blank after {MAX_TRIES} stalls in a row", file=sys.stderr)
+    frames_ = [out.get(i) or {"t": i / FPS, "c": [], "s": [None, None], "a": [None, None]} for i, _ in jobs]
+    return frames_, np.stack(thumbs) if thumbs else np.zeros((0, THUMB[1], THUMB[0]), np.uint8)
 
 
 def tape_file(path, force=False):

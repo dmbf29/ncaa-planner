@@ -80,8 +80,13 @@ def read_frame(f):
             if c and 590 < x < 680:
                 s["clock"] = int(c.group(1)) * 60 + int(c.group(2))
                 s["board"] = True
+                # Vision sometimes reads the play clock into the same item: "2:52 11", "2:54 | 15"
+                rest = re.fullmatch(r"[\s|]+(\d{1,2})\s*", text[c.end():])
+                if rest and int(rest.group(1)) <= 40:
+                    s["pc"] = int(rest.group(1))
                 continue
             if x >= 672:
+                text = text.replace("₴", "2").lstrip("| ")
                 if re.fullmatch(r"\d{1,2}", text) and int(text) <= 40:
                     s["pc"] = int(text)
                 elif re.fullmatch(r"[-–—_\s]+", text):
@@ -97,21 +102,30 @@ def read_frame(f):
                 if pattern.search(text):
                     s.setdefault("labels", []).append(name)
                     break
+    shapes = f.get("a") or [None, None]
     if "side" in s:  # the arrow read from its shape beats Vision's guess at the glyph
-        shape = (f.get("a") or [None, None])[0 if s["side"] == "L" else 1]
+        shape = shapes[0 if s["side"] == "L" else 1]
         if shape:
             s["arrow"] = shape
+    elif s.get("board") and (shapes[0] is None) != (shapes[1] is None):
+        # Vision missed the yard line (common on low-bitrate streams), but only one side has an arrow: that's the ball
+        s["side"] = "L" if shapes[0] else "R"
+        s["arrow"] = shapes[0] or shapes[1]
     return s
 
 
 def read_spot(text):
     """(yard line, arrow) from "12 ▲" / "▼25" / "50", arrow "up" (opponent's half), "down" or None."""
+    text = text.replace("₴", "2")  # Vision's reading of a blurry 2
     m = SPOT.match(text)
     if not m:
-        # an arrow read as a digit: "124" for "12▲", "127" for "12▼"
-        m3 = re.fullmatch(r"(\d{1,2})([47])", text)
-        if m3 and 1 <= int(m3.group(1)) <= 50:
-            return int(m3.group(1)), "up" if m3.group(2) == "4" else "down"
+        # an arrow read as a digit, after the yard line ("124" for "12▲", "127" for "12▼") or before it ("4 49", "449")
+        after = re.fullmatch(r"(\d{1,2})\s*([47])", text)
+        before = re.fullmatch(r"([47])\s*(\d{1,2})", text)
+        if after and 1 <= int(after.group(1)) <= 50:
+            return int(after.group(1)), "up" if after.group(2) == "4" else "down"
+        if before and 1 <= int(before.group(2)) <= 50:
+            return int(before.group(2)), "up" if before.group(1) == "4" else "down"
         return None
     n = int(m.group(2))
     if not 1 <= n <= 50:
@@ -149,8 +163,8 @@ def snaps(frames):
         start = i
         while start > floor and frames[start - 1].get("pc") == v:
             start -= 1
-        prev = next((frames[k].get("pc") for k in range(start - 1, max(start - 2 * FPS - 1, -1), -1) if frames[k].get("pc") is not None), None)
-        counted = prev == v + 1
+        prev = next((frames[k].get("pc") for k in range(start - 1, max(start - 3 * FPS - 1, -1), -1) if frames[k].get("pc") is not None), None)
+        counted = prev in (v + 1, v + 2)  # v + 2 when the read of v + 1 was lost
         # how long does it hold (unreadable frames in between don't break it)
         j, last_seen = i, i
         while j + 1 < n and frames[j + 1].get("pc") in (v, None):
@@ -323,6 +337,9 @@ def build(tape):
 
     fix_arrows(plays)
     plays = drop_repeats(plays)
+    # a hold the board said nothing about (no down, no team, no label, gone at once) is noise between two real plays;
+    # left in, it hides the next play from the one before it (a punt then can't be told from a turnover on downs)
+    plays = [p for p in plays if not (p.get("down") is None and not p.get("side") and not p.get("labels") and p["held"] < 1)]
 
     # what happened: the next play's situation, labels and score changes in between
     for k, p in enumerate(plays):

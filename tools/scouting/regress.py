@@ -15,6 +15,10 @@ from the tape; without it an existing .plays.json is used) and each team's line 
   TO        turnovers lost (interceptions + fumbles)
 
 A play nullified by a penalty still shows on the video, so `plays` runs a little high; the rest should match exactly.
+
+Some recordings start after kick-off. A game whose first snap isn't in the 1st quarter's opening minute at 0-0 is marked
+"late" and its counting stats (plays, punts, 3rd, 4th, TO) are shown but left out of the totals; only its final score
+is scored.
 """
 import json
 import os
@@ -45,6 +49,16 @@ def tally(log, side):
     }
 
 
+def late_start(log):
+    """True when the recording joined the game after the opening snaps."""
+    first = next((p for p in log["plays"] if p["kind"] in ("kickoff", "scrimmage")), None)
+    if not first:
+        return True
+    clock = first.get("clock") or "0:00"
+    secs = int(clock.split(":")[0]) * 60 + int(clock.split(":")[1]) if ":" in str(clock) else 0
+    return first.get("quarter") != 1 or first.get("score_before") not in ([0, 0], None) or secs < 5 * 60 + 30
+
+
 def expected(box):
     return {
         "score": box["final_score"],
@@ -64,6 +78,7 @@ def main():
     keys = ("score", "plays", "punts", "3rd", "4th", "TO")
     exact = {k: 0 for k in keys}
     err = {k: 0 for k in keys}
+    checked = {k: 0 for k in keys}
     sides_checked = 0
     print(f"{'game':>5} {'recording':<36} side      " + "  ".join(f"{k:>11}" for k in keys))
     for game in games:
@@ -76,24 +91,29 @@ def main():
             _out, log = plays_mod.plays_file(base + ".ts")
         else:
             log = json.load(open(base + ".plays.json"))
+        late = late_start(log)
         for side, box in zip(("L", "R"), game["sides"]):
             got, want = tally(log, side), expected(box)
             sides_checked += 1
             cells = []
             for k in keys:
                 g, w = got[k], want[k]
+                if late and k != "score":
+                    cells.append(f"{fmt(g) + ('' if g == w else '≠' + fmt(w)):>11}")
+                    continue
+                checked[k] += 1
                 if g == w:
                     exact[k] += 1
                     cells.append(f"{fmt(g):>11}")
                 else:
                     err[k] += sum(abs(a - b) for a, b in zip(g, w)) if isinstance(g, tuple) else abs((g or 0) - (w or 0))
                     cells.append(f"{fmt(g) + '≠' + fmt(w):>11}")
-            print(f"{game['game_id']:>5} {game['recording']:<36} {side} {box['team'][:7]:<7} " + "  ".join(cells))
+            print(f"{game['game_id']:>5} {game['recording']:<36} {side} {box['team'][:7]:<7} " + "  ".join(cells) + ("  (late start)" if late else ""))
         if verbose:
             for p in log["plays"]:
                 print("      " + plays_mod.describe(p))
     print()
-    print(f"{sides_checked} team lines.  exact:  " + "  ".join(f"{k} {exact[k]}/{sides_checked}" for k in keys))
+    print(f"{sides_checked} team lines.  exact:  " + "  ".join(f"{k} {exact[k]}/{checked[k]}" for k in keys))
     print("total abs error:  " + "  ".join(f"{k} {err[k]}" for k in keys))
 
 
