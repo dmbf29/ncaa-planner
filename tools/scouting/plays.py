@@ -74,7 +74,7 @@ def read_frame(f):
         elif y < 651:  # quarter, game clock, play clock
             q = QUARTER.match(text)
             if q and x < 600:
-                s["qtr"] = 4 + int(q.group(3) or 1) if q.group(3) is not None or text.upper().startswith("OT") else (1 if q.group(1) in "1I" else int(q.group(1)))
+                s["qtr"] = 4 + int(q.group(3) or 1) if q.group(3) is not None or text.upper().startswith("OT") else (1 if q.group(1) in "1Ii" else int(q.group(1)))
                 continue
             c = CLOCK.search(text)
             if c and 590 < x < 680:
@@ -94,7 +94,7 @@ def read_frame(f):
         else:  # the down & distance slot, which also carries the event labels
             dd = DOWN_DIST.search(text)
             if dd:
-                s["down"] = 1 if dd.group(1) in "1I" else int(dd.group(1))
+                s["down"] = 1 if dd.group(1) in "1Ii" else int(dd.group(1))
                 d = dd.group(2).lower()
                 s["dist"] = "goal" if d in ("goal", "gl") else "inches" if d.startswith("in") else int(d)
                 continue
@@ -278,6 +278,8 @@ def yards_to_goal(s):
         return None
     if s["spot"] == 50:
         return 50
+    if s.get("dist") == "goal":
+        return s["spot"]  # goal to go is always in the opponent's half, whatever the arrow looked like
     if s.get("arrow") is None:
         return None
     return s["spot"] if s["arrow"] == "up" else 100 - s["spot"]
@@ -347,7 +349,7 @@ def build(tape):
         until = nxt["snap"] if nxt else frames[-1]["t"]
         p["after_labels"] = sorted({lb for f in frames if p["snap"] <= f["t"] < until for lb in f.get("labels", [])})
         p["score_after"] = [score_at(tr, until - 0.5) for tr in tracks]
-        p["next"] = {key: nxt.get(key) for key in ("snap", "side", "down", "dist", "ytg", "labels")} if nxt else None
+        p["next"] = {key: nxt.get(key) for key in ("snap", "side", "down", "dist", "ytg", "spot", "labels")} if nxt else None
     for p in plays:
         classify(p)
     plays = [p for p in plays if p["kind"] != "none"]
@@ -442,6 +444,10 @@ def classify(p):
         result = "punt return touchdown" if p["down"] == 4 and p["held"] >= PUNT_HOLD else "defensive touchdown"
     elif defn is not None and gained[defn] == 2:
         result = "safety"
+    elif p["down"] == 4 and next_is_kick and p["held"] >= PUNT_HOLD:
+        # a kick-off next with no score from this play: a punt as the half ran out (or a return touchdown whose score was
+        # misread; it isn't called one without seeing the points)
+        result = "punt"
     elif same_side is False and not next_is_kick:
         if p["down"] == 4:
             ytg, nytg = p.get("ytg"), nxt.get("ytg")
@@ -449,7 +455,19 @@ def classify(p):
             # a punt: the ball flies (15+ yards of field position), or ends in a touchback, or the clock holds as long as a
             # kick and return take; a turnover on downs (or a missed field goal) hands the ball over where it was
             touchback = ytg is not None and ytg >= 35 and nytg is not None and nytg >= 75
-            if (moved is not None and moved >= 15) or touchback or p["held"] >= PUNT_HOLD or (ytg is not None and ytg > 45 and moved is None):
+            # the other team starting at its 20 far from where the ball was: a touchback, even when the arrow was misread
+            # and the 20 was taken for the opponent's
+            touchback = touchback or (ytg is not None and nxt.get("spot") == 20 and abs((100 - ytg) - 80) > 10 and abs((100 - ytg) - 20) > 10)
+            # the other team starting on the same yard line: the ball changed hands where it was. Checked on the yard line's
+            # number, so a misread arrow can't hide it, and before the hold time: a slow 4th-down play can hold like a punt.
+            same_spot = p.get("spot") is not None and nxt.get("spot") is not None and abs(p["spot"] - nxt["spot"]) <= 2 and not touchback
+            # but a ~40-yard punt from one 30 lands on the other 30, the same number: not when the arrows say the ball was
+            # mirrored across midfield
+            mirrored = ytg is not None and nytg is not None and abs(nytg - ytg) <= 4 and abs(ytg - 50) > 4
+            same_spot = same_spot and not mirrored
+            if same_spot:
+                result = "turnover on downs"
+            elif (moved is not None and moved >= 15) or touchback or p["held"] >= PUNT_HOLD or (ytg is not None and ytg > 45 and moved is None):
                 result = "punt"
             else:
                 result = "turnover on downs"  # or a missed field goal: the ball changes hands close to where it was
@@ -461,8 +479,8 @@ def classify(p):
         result = "first down"
     elif same_side:
         result = "no gain" if nxt.get("down") == p["down"] else "short"
-    if p["down"] == 4 and off is not None and gained[off] == 3:
-        result = "field goal"
+    if p["down"] == 4 and off is not None and 1 <= gained[off] <= 3 and (defn is None or gained[defn] == 0):
+        result = "field goal"  # 1 or 2 is a score misread on the way to 3; there's no other way to get them on 4th down
     p["result"] = result
     p["flags"] = flags
     if same_side and p.get("ytg") is not None and nxt.get("ytg") is not None:
