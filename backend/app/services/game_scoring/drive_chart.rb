@@ -145,7 +145,8 @@ module GameScoring
     def row(drive, ending)
       team = drive["team"]
       reached = spot(team, drive["end"]) if drive["end"] && drive["end"] != drive["start"] && drive["end"].positive?
-      { quarter: drive["quarter"], clock: drive["clock"] || "?", team: team, score: score(drive), start: spot(team, drive["start"]),
+      # overtime has no game clock
+      { quarter: drive["quarter"], clock: drive["clock"] || (drive["quarter"].to_i > 4 ? nil : "?"), team: team, score: score(drive), start: spot(team, drive["start"]),
         reached: reached, plays: drive["plays"], ending: ending || "lost the ball (the broadcast doesn't show how)",
         notable: drive["notable"].filter_map { |play| notable(play) } }
     end
@@ -153,7 +154,8 @@ module GameScoring
     def line(row)
       reached = ", to the #{row[:reached]}" if row[:reached]
       extra = " Notable: #{row[:notable].join('; ')}." if row[:notable].any?
-      "- Q#{row[:quarter]} #{row[:clock]} (#{row[:score]}) #{row[:team]} ball at the #{row[:start]}: #{row[:plays]} " \
+      period = row[:quarter].to_i > 4 ? "OT#{row[:quarter].to_i - 4}" : "Q#{row[:quarter]} #{row[:clock]}"
+      "- #{period} (#{row[:score]}) #{row[:team]} ball at the #{row[:start]}: #{row[:plays]} " \
         "play#{'s' unless row[:plays] == 1}#{reached} -> #{row[:ending]}#{'.' unless row[:ending].end_with?('?')}#{extra}"
     end
 

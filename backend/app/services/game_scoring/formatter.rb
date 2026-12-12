@@ -25,12 +25,12 @@ module GameScoring
 
     def line(summary, play)
       case play["kind"]
-      when "Turnover" then "#{prefix(play)} #{play['team']} turnover#{score_suffix(summary, play)}"
-      when "Fumble" then "#{prefix(play)} #{play['team']} fumble (#{play['lost'] ? 'lost' : 'recovered'})#{score_suffix(summary, play)}"
+      when "Turnover" then "#{lead(play)}#{play['team']} turnover#{score_suffix(summary, play)}"
+      when "Fumble" then "#{lead(play)}#{play['team']} fumble (#{play['lost'] ? 'lost' : 'recovered'})#{score_suffix(summary, play)}"
       else
         extra = " (#{play['extra']})" if play["extra"]
         approx = " [approximate]" if play["approx"]
-        "#{prefix(play)} #{play['team']} #{play['kind'].downcase}#{extra}#{approx}#{score_suffix(summary, play)}"
+        "#{lead(play)}#{play['team']} #{play['kind'].downcase}#{extra}#{approx}#{score_suffix(summary, play)}"
       end
     end
 
@@ -38,8 +38,14 @@ module GameScoring
       quarters(summary).map { |heading, lines| "#{heading}:\n#{lines.map { |l| "- #{l}" }.join("\n")}" }.join("\n")
     end
 
+    # The game clock, or "?" when it wasn't read. Overtime has no game clock, so nothing there.
     def prefix(play)
-      play["clock"] || "?"
+      play["clock"] || (play["quarter"].to_i > 4 ? nil : "?")
+    end
+
+    def lead(play)
+      clock = prefix(play)
+      clock ? "#{clock} " : ""
     end
 
     def score_suffix(summary, play)

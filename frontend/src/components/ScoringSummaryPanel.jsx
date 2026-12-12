@@ -8,11 +8,14 @@ const clockSeconds = (clock) => {
   return (minutes || 0) * 60 + (seconds || 0);
 };
 
+// Overtime has no game clock, so nothing is shown there; elsewhere "?" means the clock wasn't read.
+const clockLead = (play) => (play.clock ? `${play.clock} ` : play.quarter > 4 ? "" : "? ");
+
 const playLine = (play) => {
-  const clock = play.clock || "?";
-  if (play.kind === "Turnover") return `${clock} ${play.team} turnover`;
-  if (play.kind === "Fumble") return `${clock} ${play.team} fumble (${play.lost ? "lost" : "recovered"})`;
-  return `${clock} ${play.team} ${play.kind.toLowerCase()}${play.extra ? ` (${play.extra})` : ""}${play.approx ? " [approximate]" : ""}`;
+  const clock = clockLead(play);
+  if (play.kind === "Turnover") return `${clock}${play.team} turnover`;
+  if (play.kind === "Fumble") return `${clock}${play.team} fumble (${play.lost ? "lost" : "recovered"})`;
+  return `${clock}${play.team} ${play.kind.toLowerCase()}${play.extra ? ` (${play.extra})` : ""}${play.approx ? " [approximate]" : ""}`;
 };
 
 // Scores and turnovers in the order they happened. Summaries attached before turnovers were read have no video times.
@@ -77,7 +80,7 @@ function DriveChart({ chart }) {
                 <div className="flex justify-between gap-3">
                   <span>
                     <span className="text-textSecondary">
-                      Q{drive.quarter} {drive.clock}
+                      {drive.quarter > 4 ? `OT${drive.quarter - 4}` : `Q${drive.quarter} ${drive.clock}`}
                     </span>{" "}
                     <span className="font-semibold">{drive.team}</span> from the {drive.start}: {drive.plays} play{drive.plays === 1 ? "" : "s"}
                     {drive.reached ? `, to the ${drive.reached}` : ""} →{" "}

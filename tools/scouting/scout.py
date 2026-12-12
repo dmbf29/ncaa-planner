@@ -29,6 +29,7 @@ from PIL import Image  # noqa: E402
 import heartbeat  # noqa: E402
 
 BOARD_CROP = (250, 612, 1030, 685)
+OVERTIME = r"(\d)?\s*(?:st|nd|rd|th)?\s*(?:OT|OVER\s?TIME)\s*(\d)?\s*\|?"
 
 def ocr(img, level):
     from ocrmac import ocrmac
@@ -64,6 +65,11 @@ def parse_board(items):
     q = [i["t"] for i in b if re.fullmatch(r"(1st|2nd|3rd|4th)\s*\|?", i["t"].strip(), re.I) and i["x"] < 600]
     if q:
         s["qtr"] = int(q[0][0])
+    # overtime prints OVERTIME in the quarter slot and has no game clock (later periods may read 2OT / OT2)
+    ot = [re.fullmatch(OVERTIME, i["t"].strip(), re.I) for i in b if i["x"] < 600]
+    ot = next((m for m in ot if m), None)
+    if ot:
+        s["qtr"] = 4 + int(ot.group(1) or ot.group(2) or 1)
     clock = [i["t"] for i in b if re.fullmatch(r"\d{1,2}:\d\d", i["t"])]
     if clock:
         s["clock"] = clock[0]
@@ -89,9 +95,10 @@ def parse_board(items):
         merged = [m for m in merged if m]
         if merged:
             s["right_score"] = int(merged[0].group(1))
-    # a real scoreboard always shows the clock: digits read without it come from an overlay or a replay graphic
-    # (Vision sometimes merges it with a neighbour, e.g. "4:55 | 21", so look for it anywhere in the bar's centre)
-    if "clock" not in s and not any(re.search(r"\b\d{1,2}:\d\d\b", i["t"]) for i in b if 560 < i["x"] < 680):
+    # a real scoreboard always shows the clock, or OVERTIME in its place: digits read without either come from an overlay
+    # or a replay graphic (Vision sometimes merges the clock with a neighbour, e.g. "4:55 | 21", so look for it anywhere in
+    # the bar's centre)
+    if "clock" not in s and not ot and not any(re.search(r"\b\d{1,2}:\d\d\b", i["t"]) for i in b if 560 < i["x"] < 680):
         s.pop("left_score", None)
         s.pop("right_score", None)
     # a ranked team prints as "22 GA SOUTHERN" (or "4USC"); the rank is dropped. Short names (LSU, USC, BYU) count too.

@@ -105,7 +105,7 @@ module GameScoring
     #   { "team", "quarter", "clock", "start", "end" (yards to the goal), "plays" (snaps, not counting ones a penalty wiped
     #     out), "result", "home_score"/"away_score" (as the drive began), "notable" (gains of NOTABLE_GAIN+ yards, losses of
     #     NOTABLE_LOSS+, and every 4th-down try) }
-    # A result is one of DRIVE_RESULTS, "end of half", "end of game", or nil when the ball changed hands without the log
+    # A result is one of DRIVE_RESULTS, "end of half", "end of regulation" (overtime next), "end of game", or nil when the ball changed hands without the log
     # seeing how.
     def drives
       @drives ||= begin
@@ -114,7 +114,7 @@ module GameScoring
         plays.each_with_index do |play, index|
           if play["kind"] == "kickoff" || play["kind"] == "pat"
             if current
-              current["result"] ||= "end of half" if play["quarter"].to_i > current["quarter"].to_i && current["quarter"].to_i.even?
+              current["result"] ||= period_end(current) if play["quarter"].to_i > current["quarter"].to_i && current["quarter"].to_i.even?
               out << current
             end
             current = nil
@@ -123,7 +123,7 @@ module GameScoring
           next unless play["kind"] == "scrimmage" && play["side"]
 
           if current && (current["side"] != play["side"] || new_half?(current, play))
-            current["result"] ||= "end of half" if new_half?(current, play)
+            current["result"] ||= period_end(current) if new_half?(current, play)
             out << current
             current = nil
           end
@@ -156,6 +156,12 @@ module GameScoring
                       "defensive touchdown", "punt return touchdown", "safety" ].freeze
     NOTABLE_GAIN = 20
     NOTABLE_LOSS = -10
+
+    # Why a drive stopped when the half did: the 4th quarter running out means overtime is next (a game tied at the end
+    # of regulation; one that wasn't tied has no plays after it).
+    def period_end(drive)
+      drive["quarter"].to_i == 4 ? "end of regulation" : "end of half"
+    end
 
     def new_half?(drive, play)
       half(play) != drive["half"]

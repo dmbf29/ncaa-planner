@@ -34,7 +34,8 @@ KICKOFF = re.compile(r"KICK\s?OFF|CKOFF|ICKOF|KOFF", re.I)
 FINAL = re.compile(r"\bFinal\b", re.I)
 # The Final card replaces the game clock. While a game is on, the same crop also catches the play-call menu ("FINAL DEFENSE
 # AUTO-FLIPPED") and arena signs that Vision reads as "Final", always next to a running clock, so a read with a clock isn't the card.
-GAME_CLOCK = re.compile(r"\b\d{1,2}:\d\d\b")
+# Overtime has no clock: the bar shows OVERTIME in its place, which the card doesn't either.
+GAME_CLOCK = re.compile(r"\b\d{1,2}:\d\d\b|OVER\s?TIME", re.I)
 POST_GAME = re.compile(r"POST\s?GAME|OF THE GAME|RETURN TO HUB|VIEW HIGHLIGHTS", re.I)  # Vision reads "PLAYER" as "PLAVEII" at times
 TOP_CROP = (0, 0, 1280, 130)  # where those screens print their title, at 1280x720
 LABEL_GAP = 4  # seconds the label may flicker out of the read before it counts as gone

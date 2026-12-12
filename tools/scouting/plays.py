@@ -48,11 +48,16 @@ LABELS = (
     ("TWO MINUTE", re.compile(r"TWO.?MIN", re.I)),
 )
 DOWN_DIST = re.compile(r"\b([1-4I])\s?(?:st|nd|rd|th|s|n|r)\w*\s*&\s*(\d{1,2}|Goal|GL|Inches|In)", re.I)
-QUARTER = re.compile(r"^\s*([1-4I])\s?(st|nd|rd|th)\s*\|?\s*$|^\s*OT\s?(\d?)\s*$", re.I)
+QUARTER = re.compile(r"^\s*([1-4I])\s?(st|nd|rd|th)\s*\|?\s*$", re.I)
+# Overtime prints OVERTIME in the quarter slot, with no game clock beside it (seen 2026-12-12; later periods may number it,
+# so "2OT" / "OT2" count too). Quarter 5 is the first overtime period.
+OVERTIME = re.compile(r"^\s*(\d)?\s*(?:st|nd|rd|th)?\s*(?:OT|OVER\s?TIME)\s*(\d)?\s*\|?\s*$", re.I)
+RESULT_LABELS = {"TOUCHDOWN", "FUMBLE", "INTERCEPTION", "SAFETY"}  # shown only when a play happened
 CLOCK = re.compile(r"(\d{1,2})[:.](\d\d)")
 SPOT = re.compile(r"^([^\d\s]?)\s*(\d{1,2})\s*([^\d\s]?)$")
 MAX_PLAY = 20  # seconds a play clock may hold before it's a timeout, injury or review rather than a play
 CONTEXT = 8  # seconds before a snap the situation is read from
+GAP_LOOKBACK = 60  # seconds a snap may look back across a board-less gap (pause, timeout) for the countdown before it
 PUNT_HOLD = 8  # seconds: a punt holds the play clock 7.5-10.5 s (flight and return); a 4th-down run or pass 3.5-7 s
 
 
@@ -74,7 +79,11 @@ def read_frame(f):
         elif y < 651:  # quarter, game clock, play clock
             q = QUARTER.match(text)
             if q and x < 600:
-                s["qtr"] = 4 + int(q.group(3) or 1) if q.group(3) is not None or text.upper().startswith("OT") else (1 if q.group(1) in "1Ii" else int(q.group(1)))
+                s["qtr"] = 1 if q.group(1) in "1Ii" else int(q.group(1))
+                continue
+            ot = OVERTIME.match(text)
+            if ot and x < 600:
+                s["qtr"] = 4 + int(ot.group(1) or ot.group(2) or 1)
                 continue
             c = CLOCK.search(text)
             if c and 590 < x < 680:
@@ -165,6 +174,15 @@ def snaps(frames):
             start -= 1
         prev = next((frames[k].get("pc") for k in range(start - 1, max(start - 3 * FPS - 1, -1), -1) if frames[k].get("pc") is not None), None)
         counted = prev in (v + 1, v + 2)  # v + 2 when the read of v + 1 was lost
+        if prev is None:
+            # the board was gone right before (a pause or timeout screen mid-countdown) and came back already frozen: the
+            # clock counted down to v before the gap if the last reading before it was v (or one above) on the same down &
+            # distance. (After a score banner the board also comes back frozen, but on PAT: no down, so it doesn't count.)
+            k = start - 1
+            while k > floor and start - k <= GAP_LOOKBACK * FPS and frames[k].get("pc") is None and not frames[k].get("board"):
+                k -= 1
+            same_down = frames[k].get("down") is not None and all(frames[k].get(key) == frames[start].get(key) for key in ("down", "dist", "side"))
+            counted = k >= floor and start - k > 3 * FPS and frames[k].get("pc") in (v, v + 1, v + 2) and same_down
         # how long does it hold (unreadable frames in between don't break it)
         j, last_seen = i, i
         while j + 1 < n and frames[j + 1].get("pc") in (v, None):
@@ -193,7 +211,10 @@ def snaps(frames):
                     end = frames[min(k, n - 1)]["t"]
                     gone = False
             after = frames[k].get("pc") if k < n else None
-            counted_on = isinstance(after, int) and v - 3 <= after < v
+            # a hold that shows a play's result (FUMBLE, TOUCHDOWN, ...) was a play, even when the clock then reads like it
+            # counted on (28 held, then reset to 25 as the game ended on a fumble in overtime, with no next down to compare)
+            result_shown = any(RESULT_LABELS & set(frames[m].get("labels", [])) for m in range(start, min(k + 1, n)))
+            counted_on = not result_shown and isinstance(after, int) and v - 3 <= after < v
             if counted_on:
                 post = next((down_state(frames, m, m + 2 * FPS) for m in range(k, min(k + 20 * FPS, n)) if frames[m].get("down")), None)
                 counted_on = post is None or pre is None or post == pre
@@ -352,6 +373,11 @@ def build(tape):
         p["after_labels"] = sorted({lb for f in frames if p["snap"] <= f["t"] < until for lb in f.get("labels", [])})
         p["score_after"] = [score_at(tr, until - 0.5) for tr in tracks]
         p["next"] = {key: nxt.get(key) for key in ("snap", "side", "down", "dist", "ytg", "spot", "labels")} if nxt else None
+        if not nxt and {"FUMBLE", "INTERCEPTION"} & set(p["after_labels"]):
+            # the game's last play (an overtime fumble) has no next snap to say who has the ball: the board's ball spot
+            # right after the play does
+            side = majority([f.get("side") for f in frames if p["end"] <= f["t"] < p["end"] + 5 and f.get("board")])
+            p["next"] = {"side": side} if side else None
     for p in plays:
         classify(p)
     plays = [p for p in plays if p["kind"] != "none"]
@@ -473,7 +499,8 @@ def classify(p):
     if "KICKOFF" in labels and p.get("down") is None:
         p["kind"] = "kickoff"
         return
-    if ("PAT" in labels or "2PT" in labels) and p.get("down") is None:
+    # the PAT label isn't always read before the kick (an overtime extra point showed only PAT GOOD, after it)
+    if p.get("down") is None and ({"PAT", "2PT"} & labels or {"PAT GOOD", "NO GOOD"} & set(p["after_labels"])):
         p["kind"] = "pat"
         p["result"] = "good" if sum(gained) else "no good"
         return
