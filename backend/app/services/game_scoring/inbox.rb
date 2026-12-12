@@ -6,7 +6,9 @@ module GameScoring
   # The final score can't match a recording to a game yet, so the match is the streamer: each channel is one coach's
   # team: the college of the coach whose Twitch channel it is (coaches.twitch_name) this season, or else learned from the
   # games already attached (the one college every game of that channel has in common). The
-  # suggestion is that college's earliest game with no box score and no recording. A channel with fewer than two attached
+  # suggestion is that college's earliest game with no box score and no recording, unless one of its games this season
+  # already has a box score (but no recording) whose final score matches the recording's (Recordings#matches?): then
+  # it's that game, since a recording can reach the inbox after its game's box score was saved. A channel with fewer than two attached
   # games can't be learned and gets no suggestion, only the list of open games. Recordings are attached in the order they
   # were made, so one older than the channel's newest attached recording is a game that was skipped on purpose and stays out. A recording
   # shows up once its key-plays and edges scans exist (scout_watch.py runs them right after scouting).
@@ -21,11 +23,16 @@ module GameScoring
     def call
       attached = attached_games
       colleges = channel_colleges(attached)
-      open_games = open_games(attached, colleges.values.compact.uniq)
+      streamer_college_ids = colleges.values.compact.uniq
+      open_games = open_games(attached, streamer_college_ids)
+      scored_games = scored_games(streamer_college_ids)
       recordings(attached.filter_map { |game| game.scoring_summary["source"] }).map do |recording|
         college_id = colleges[recording[:channel]]
-        suggested = college_id && open_games.find { |game| [ game.home_college_id, game.away_college_id ].include?(college_id) }
-        recording.merge(suggestion: suggested && game_json(suggested), open_games: open_games.first(OPEN_GAMES_LIMIT).map { |game| game_json(game) })
+        report = recording.delete(:report)
+        matched = college_id && scored_games.find { |game| involves?(game, college_id) && Recordings.new(game).matches?(report) }
+        suggested = matched || (college_id && open_games.find { |game| involves?(game, college_id) })
+        choices = ([ matched ].compact + open_games).first(OPEN_GAMES_LIMIT)
+        recording.merge(suggestion: suggested && game_json(suggested), open_games: choices.map { |game| game_json(game) })
       end
     end
 
@@ -80,6 +87,20 @@ module GameScoring
            .sort_by { |game| [ game.week.season.year, game.week.number, game.id ] }
     end
 
+    # This season's games of the streamers' colleges that have a box score but no recording, newest first.
+    def scored_games(streamer_college_ids)
+      season = @dynasty.seasons.order(:year).last
+      return [] unless season
+
+      games.where(weeks: { season_id: season.id }, scoring_summary: nil)
+           .select { |game| game.played? && (streamer_college_ids & [ game.home_college_id, game.away_college_id ]).any? }
+           .sort_by { |game| [ -game.week.number, -game.id ] }
+    end
+
+    def involves?(game, college_id)
+      [ game.home_college_id, game.away_college_id ].include?(college_id)
+    end
+
     def recordings(attached_sources)
       cutoff = RECENT_DAYS.days.ago
       newest_attached = attached_sources.group_by { |source| source.split("/").first }.transform_values { |sources| sources.filter_map { |source| started_at(source) }.max }
@@ -97,7 +118,7 @@ module GameScoring
         next if report["scoring"].blank?
 
         { id: id, channel: id.split("/").first, started_at: started_at.iso8601, teams: report["teams"], plays: report["scoring"].size,
-          final_score: report["scoring"].last["score"] }
+          final_score: report["scoring"].last["score"], report: report }
       end
     end
 

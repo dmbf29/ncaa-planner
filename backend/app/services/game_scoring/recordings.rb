@@ -9,7 +9,8 @@ module GameScoring
   #
   # A game with no box score yet (a recording attached the day it was played, see Inbox) has no final score to match, so
   # the broadcast's usual layout is assumed (away team on the left) and the summary is marked `provisional` until the box
-  # score is saved and it is built again (see refresh).
+  # score is saved and it is built again (see refresh). A provisional attach is refused when the recording's final score
+  # matches another game of the same college this season that has a box score but no recording: that's its game.
   #
   # When the recording also has a play-by-play log (PlayLog) that ends on the same score, the scores and turnovers come
   # from it (`play_log` is set) instead of the report's scoring list and the key-plays file.
@@ -59,6 +60,9 @@ module GameScoring
       home_is_left = final_scores ? orientation(report) : PROVISIONAL_HOME_IS_LEFT
       raise Error, "That recording's final score doesn't match this game." if home_is_left.nil?
 
+      other = final_scores ? nil : matching_scored_game(report)
+      raise Error, "That recording's final score matches week #{other.week.number}: #{other.away_college.name} at #{other.home_college.name}." if other
+
       summary = {
         "source" => recording_id,
         "verified" => verified?(report),
@@ -88,6 +92,11 @@ module GameScoring
       log if scoreboard_pairs(report).include?(log.final_score)
     end
 
+    # Whether the recording's final score is this game's (needs the box score).
+    def matches?(report)
+      !orientation(report).nil?
+    end
+
     # Builds the game's summary again from its own recording, once the box score is in (a provisional one assumed the layout).
     # Keeps the old summary when the recording doesn't match the box score.
     def refresh
@@ -100,6 +109,14 @@ module GameScoring
     end
 
     private
+
+    # Another game this season of either college with a box score, no recording, and the recording's final score.
+    def matching_scored_game(report)
+      Game.joins(:week).where(weeks: { season_id: @game.week.season_id }, scoring_summary: nil).where.not(id: @game.id)
+          .where("home_college_id IN (:ids) OR away_college_id IN (:ids)", ids: [ @game.home_college_id, @game.away_college_id ])
+          .includes(:home_college, :away_college, :college_game_stats, :week)
+          .find { |game| game.played? && Recordings.new(game).matches?(report) }
+    end
 
     def final_scores
       @final_scores ||= begin
