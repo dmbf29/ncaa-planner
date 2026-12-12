@@ -16,6 +16,9 @@ module HeismanCandidates
   # Each row commits in its own transaction and a validation failure is
   # caught and reported as a warning rather than aborting the rest of the
   # batch, mirroring the other CommitServices.
+  #
+  # A row with a student_season_id (manual entry, picked from the season's
+  # players) is saved as that player directly, skipping name resolution.
   class CommitService
     def initialize(week)
       @week = week
@@ -27,14 +30,16 @@ module HeismanCandidates
         symbolized = row.deep_symbolize_keys
         commit_row(symbolized)
         nil
-      rescue ActiveRecord::RecordInvalid => e
-        { player: "#{symbolized[:first_name]} #{symbolized[:last_name]}".strip, error: e.message }
+      rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound => e
+        { player: symbolized[:name].presence || "#{symbolized[:first_name]} #{symbolized[:last_name]}".strip, error: e.message }
       end
     end
 
     private
 
     def commit_row(row)
+      return commit_existing(row[:student_season_id]) if row[:student_season_id].present?
+
       college = College.find_by(id: row[:college_id])
       return if college.blank? || row[:first_name].blank? || row[:last_name].blank?
 
@@ -48,6 +53,15 @@ module HeismanCandidates
 
         HeismanCandidate.find_or_create_by!(week: @week, student_season: student_season)
       end
+    end
+
+    # Manual entry picks a player straight from this season's roster, so
+    # there's nothing to resolve: just make sure it is this season's player.
+    def commit_existing(student_season_id)
+      student_season = StudentSeason.joins(:college_season)
+                                    .where(college_seasons: { season_id: @season.id })
+                                    .find(student_season_id)
+      HeismanCandidate.find_or_create_by!(week: @week, student_season: student_season)
     end
   end
 end

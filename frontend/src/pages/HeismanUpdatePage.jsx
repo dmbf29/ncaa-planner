@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import PageHeader from "../components/PageHeader";
 import Card from "../components/Card";
 import FileDropZone from "../components/FileDropZone";
 import HeismanWatch from "../components/HeismanWatch";
-import { fetchDynasties, fetchSeason, analyzeHeismanCandidates, commitHeismanCandidates } from "../lib/apiClient";
+import { fetchDynasties, fetchSeason, fetchSeasonStudentSeasons, analyzeHeismanCandidates, commitHeismanCandidates } from "../lib/apiClient";
 
 // The week after the most recent one with candidates entered — that's the
 // watch list you'd logically be uploading next. Falls back to the first
@@ -14,6 +14,167 @@ function nextWeekId(weeks, lastEnteredWeekNumber) {
   if (lastEnteredWeekNumber == null) return weeks[0].id;
   const next = weeks.find((week) => week.number === lastEnteredWeekNumber + 1);
   return (next || weeks[weeks.length - 1]).id;
+}
+
+const blankRow = () => ({ firstName: "", lastName: "", position: "", collegeId: null, classYear: "" });
+
+// Manual entry starts from the most recent saved watch list (it rarely
+// changes much week to week). Candidate ids are student season ids, the
+// same ids the season's player pool uses.
+function manualPicks(heismanWatch, playersById) {
+  const latest = heismanWatch?.weeks?.[0]?.candidates || [];
+  return latest.map((candidate) => playersById.get(candidate.id)).filter(Boolean);
+}
+
+const normalize = (text) => (text || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+// Search the season's whole player pool by name, team or position
+// ("smith georgia", "qb byu"); best players first, since a Heisman
+// candidate is almost always near the top of their roster.
+function searchPlayers(players, query, excludedIds) {
+  const terms = normalize(query).split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return [];
+  return players
+    .filter((player) => !excludedIds.has(player.id) && terms.every((term) => player.searchText.includes(term)))
+    .sort((a, b) => (b.overall || 0) - (a.overall || 0))
+    .slice(0, 12);
+}
+
+function PlayerPicker({ players, excludedIds, onPick }) {
+  const [query, setQuery] = useState("");
+  const [highlight, setHighlight] = useState(0);
+  const results = useMemo(() => searchPlayers(players, query, excludedIds), [players, query, excludedIds]);
+
+  const pick = (player) => {
+    onPick(player);
+    setQuery("");
+    setHighlight(0);
+  };
+
+  const onKeyDown = (e) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setHighlight((h) => Math.min(h + 1, results.length - 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setHighlight((h) => Math.max(h - 1, 0));
+    } else if (e.key === "Enter" && results[highlight]) {
+      e.preventDefault();
+      pick(results[highlight]);
+    } else if (e.key === "Escape") {
+      setQuery("");
+    }
+  };
+
+  return (
+    <div className="relative max-w-md">
+      <input
+        type="text"
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setHighlight(0);
+        }}
+        onKeyDown={onKeyDown}
+        placeholder="Search players: name, school or position"
+        className={inputClass}
+      />
+      {query.trim() && (
+        <ul className="absolute z-10 mt-1 max-h-80 w-full overflow-y-auto rounded-md border border-border bg-white shadow-card dark:border-darkborder dark:bg-darksurface">
+          {results.length === 0 ? (
+            <li className="px-3 py-2 text-sm text-textSecondary">No players match.</li>
+          ) : (
+            results.map((player, index) => (
+              <li key={player.id}>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => pick(player)}
+                  onMouseEnter={() => setHighlight(index)}
+                  className={`flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm ${
+                    index === highlight ? "bg-burnt/10" : ""
+                  }`}
+                >
+                  <span className="text-textPrimary dark:text-white">
+                    <span className="mr-2 text-xs text-textSecondary">{player.position}</span>
+                    {player.name}
+                  </span>
+                  <span className="text-xs text-textSecondary">
+                    {player.team} · {player.classYear} · {player.overall} OVR
+                  </span>
+                </button>
+              </li>
+            ))
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function ManualCandidates({ players, picks, onChange, onCommit, onCancel, committing, error, weekName }) {
+  const pickedIds = useMemo(() => new Set(picks.map((player) => player.id)), [picks]);
+
+  return (
+    <Card>
+      <div className="p-5 space-y-4">
+        <h3 className="font-varsity text-lg uppercase tracking-[0.06em] text-charcoal dark:text-white">Pick Candidates</h3>
+        <p className="text-sm text-textSecondary">
+          The watch list for {weekName}. It starts from the last saved list, so just swap out whoever moved on or off.
+        </p>
+
+        {picks.length === 0 ? (
+          <p className="text-sm text-textSecondary">No candidates picked yet.</p>
+        ) : (
+          <ul className="divide-y divide-border rounded-md border border-border dark:divide-darkborder dark:border-darkborder">
+            {picks.map((player) => (
+              <li key={player.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                <span className="text-textPrimary dark:text-white">
+                  <span className="mr-2 text-xs text-textSecondary">{player.position}</span>
+                  {player.name}
+                </span>
+                <span className="flex items-center gap-4">
+                  <span className="text-xs text-textSecondary">
+                    {player.team} · {player.classYear} · {player.overall} OVR
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onChange(picks.filter((p) => p.id !== player.id))}
+                    className="text-xs text-danger hover:underline"
+                  >
+                    Remove
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <PlayerPicker players={players} excludedIds={pickedIds} onPick={(player) => onChange([...picks, player])} />
+
+        {error && <p className="text-sm text-danger">{error}</p>}
+
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={onCommit}
+            disabled={committing || picks.length === 0}
+            className="rounded-md bg-burnt px-4 py-2 text-sm font-semibold text-white shadow-card transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {committing ? "Saving..." : "Save Candidates"}
+          </button>
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={committing}
+            className="rounded-md border border-border px-4 py-2 text-sm text-charcoal transition hover:bg-border/30 dark:border-darkborder dark:text-white dark:hover:bg-white/10"
+          >
+            Cancel
+          </button>
+        </div>
+      </div>
+    </Card>
+  );
 }
 
 const inputClass =
@@ -79,7 +240,7 @@ function CandidateRow({ row, colleges, onChange }) {
   );
 }
 
-function CandidatesReview({ rows, colleges, onChange, onCommit, committing, error, readerWarnings }) {
+function CandidatesReview({ rows, colleges, onChange, onCommit, onCancel, committing, error, readerWarnings, weekName }) {
   const updateRow = (index, nextRow) => {
     const next = nextRow === null ? rows.filter((_, i) => i !== index) : rows.map((row, i) => (i === index ? nextRow : row));
     onChange(next);
@@ -89,7 +250,7 @@ function CandidatesReview({ rows, colleges, onChange, onCommit, committing, erro
     <Card>
       <div className="p-5 space-y-4">
         <h3 className="font-varsity text-lg uppercase tracking-[0.06em] text-charcoal dark:text-white">Review Candidates</h3>
-        <p className="text-sm text-textSecondary">Fix any unmatched colleges below, then save.</p>
+        <p className="text-sm text-textSecondary">Fix any unmatched colleges below, then save to {weekName}.</p>
         {readerWarnings.length > 0 && (
           <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-textPrimary dark:text-white">
             <p className="font-semibold">Check these before saving:</p>
@@ -120,16 +281,30 @@ function CandidatesReview({ rows, colleges, onChange, onCommit, committing, erro
           </table>
         </div>
 
+        <button type="button" onClick={() => onChange([...rows, blankRow()])} className="text-sm text-burnt hover:underline">
+          + Add candidate
+        </button>
+
         {error && <p className="text-sm text-danger">{error}</p>}
 
-        <button
-          type="button"
-          onClick={onCommit}
-          disabled={committing}
-          className="rounded-md bg-burnt px-4 py-2 text-sm font-semibold text-white shadow-card transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {committing ? "Saving..." : "Save Candidates"}
-        </button>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={onCommit}
+            disabled={committing}
+            className="rounded-md bg-burnt px-4 py-2 text-sm font-semibold text-white shadow-card transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {committing ? "Saving..." : "Save Candidates"}
+          </button>
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={committing}
+            className="rounded-md border border-border px-4 py-2 text-sm text-charcoal transition hover:bg-border/30 dark:border-darkborder dark:text-white dark:hover:bg-white/10"
+          >
+            Cancel
+          </button>
+        </div>
       </div>
     </Card>
   );
@@ -155,6 +330,10 @@ function HeismanUpdatePage() {
   const [saved, setSaved] = useState(false);
   const [warnings, setWarnings] = useState([]);
   const [readerWarnings, setReaderWarnings] = useState([]);
+  const [seasonRef, setSeasonRef] = useState(null);
+  const [players, setPlayers] = useState(null);
+  const [picks, setPicks] = useState(null);
+  const [startingManual, setStartingManual] = useState(false);
 
   useEffect(() => {
     const load = async () => {
@@ -172,6 +351,7 @@ function HeismanUpdatePage() {
           return;
         }
         const season = await fetchSeason(dynasty.id, latestSeason.id);
+        setSeasonRef({ dynastyId: dynasty.id, seasonId: latestSeason.id });
         const seasonWeeks = season.teams?.[0]?.weeks || [];
         setWeeks(seasonWeeks);
         setHeismanWatch(season.heismanWatch);
@@ -203,7 +383,56 @@ function HeismanUpdatePage() {
     }
   };
 
+  const handleManual = async () => {
+    setStartingManual(true);
+    setAnalyzeError(null);
+    try {
+      let pool = players;
+      if (!pool) {
+        const result = await fetchSeasonStudentSeasons(seasonRef.dynastyId, seasonRef.seasonId);
+        pool = result.players.map((player) => ({
+          ...player,
+          searchText: normalize(`${player.name} ${player.team} ${player.position}`),
+        }));
+        setPlayers(pool);
+      }
+      setPicks(manualPicks(heismanWatch, new Map(pool.map((player) => [player.id, player]))));
+    } catch (err) {
+      setAnalyzeError(err.message);
+    } finally {
+      setStartingManual(false);
+    }
+  };
+
+  const handleCancel = () => {
+    setRows(null);
+    setPicks(null);
+    setCommitError(null);
+  };
+
+  const handleCommitPicks = async () => {
+    setCommitting(true);
+    setCommitError(null);
+    try {
+      const result = await commitHeismanCandidates(
+        selectedWeekId,
+        picks.map((player) => ({ studentSeasonId: player.id, name: player.name })),
+      );
+      setWarnings(result.warnings || []);
+      setSaved(true);
+    } catch (err) {
+      setCommitError(err.message);
+    } finally {
+      setCommitting(false);
+    }
+  };
+
   const handleCommit = async () => {
+    const incomplete = rows.filter((row) => !row.firstName?.trim() || !row.lastName?.trim() || !row.collegeId);
+    if (incomplete.length > 0) {
+      setCommitError("Every candidate needs a first name, last name and college (remove empty rows).");
+      return;
+    }
     setCommitting(true);
     setCommitError(null);
     try {
@@ -269,6 +498,17 @@ function HeismanUpdatePage() {
             </Link>
           </div>
         </Card>
+      ) : picks ? (
+        <ManualCandidates
+          players={players}
+          picks={picks}
+          onChange={setPicks}
+          onCommit={handleCommitPicks}
+          onCancel={handleCancel}
+          weekName={weekLabel(weeks.find((week) => week.id === selectedWeekId) || {})}
+          committing={committing}
+          error={commitError}
+        />
       ) : !rows ? (
         <div className="space-y-4">
           <Card>
@@ -302,14 +542,25 @@ function HeismanUpdatePage() {
 
               {analyzeError && <p className="text-sm text-danger">{analyzeError}</p>}
 
-              <button
-                type="button"
-                onClick={handleAnalyze}
-                disabled={files.length === 0 || !selectedWeekId || analyzing}
-                className="rounded-md bg-burnt px-4 py-2 text-sm font-semibold text-white shadow-card transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {analyzing ? "Analyzing... this can take a minute" : `Analyze ${files.length || ""} Photo${files.length === 1 ? "" : "s"}`}
-              </button>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleAnalyze}
+                  disabled={files.length === 0 || !selectedWeekId || analyzing}
+                  className="rounded-md bg-burnt px-4 py-2 text-sm font-semibold text-white shadow-card transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {analyzing ? "Analyzing... this can take a minute" : `Analyze ${files.length || ""} Photo${files.length === 1 ? "" : "s"}`}
+                </button>
+                <span className="text-xs uppercase tracking-wide text-textSecondary">or</span>
+                <button
+                  type="button"
+                  onClick={handleManual}
+                  disabled={!selectedWeekId || !seasonRef || analyzing || startingManual}
+                  className="rounded-md border border-border px-4 py-2 text-sm text-charcoal transition hover:bg-border/30 disabled:cursor-not-allowed disabled:opacity-60 dark:border-darkborder dark:text-white dark:hover:bg-white/10"
+                >
+                  {startingManual ? "Loading players..." : "Pick Players Manually"}
+                </button>
+              </div>
             </div>
           </Card>
           {heismanWatch && (heismanWatch.winner || heismanWatch.weeks?.length > 0) && (
@@ -328,6 +579,8 @@ function HeismanUpdatePage() {
           colleges={colleges}
           onChange={setRows}
           onCommit={handleCommit}
+          onCancel={handleCancel}
+          weekName={weekLabel(weeks.find((week) => week.id === selectedWeekId) || {})}
           committing={committing}
           error={commitError}
         />
