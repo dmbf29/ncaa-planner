@@ -98,6 +98,7 @@ class CollegeSeasonRosterSerializer
       archetype: student_season.archetype,
       height_inches: student_season.height_inches,
       weight_lbs: student_season.weight_lbs,
+      jersey: student_season.jersey,
       ratings: student_season.named_ratings,
       nil_amount: student_season.nil_amount,
       injuries: student_season.injuries.map { |injury| injury_json(injury) }

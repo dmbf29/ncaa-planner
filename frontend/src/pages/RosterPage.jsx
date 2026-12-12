@@ -319,10 +319,51 @@ function PlayerOverallCell({ player }) {
   );
 }
 
+// Click a rating header to sort highest first, again for lowest first, a third time to go back to
+// the roster order. Players without that rating stay at the bottom either way.
+function SortHeader({ field, sort, onSort, title, className = "", children }) {
+  const active = sort?.field === field;
+  return (
+    <th className={`px-2 py-2 font-semibold ${className}`} title={title}>
+      <button
+        type="button"
+        onClick={() => onSort(field)}
+        className={`inline-flex items-center gap-1 uppercase tracking-wide transition hover:text-textPrimary dark:hover:text-white ${
+          active ? "text-textPrimary dark:text-white" : ""
+        }`}
+      >
+        {children}
+        {active && <i className={`fa-solid ${sort.dir === "desc" ? "fa-caret-down" : "fa-caret-up"} text-[10px]`}></i>}
+      </button>
+    </th>
+  );
+}
+
+const sortValue = (player, field) => (field === "overall" ? player.overall : ratingValue(player, field));
+
 function PositionGroupTable({ group, authed, onReportInjury }) {
   const [expandedId, setExpandedId] = useState(null);
+  const [sort, setSort] = useState(null);
 
   if (group.players.length === 0) return null;
+
+  const toggleSort = (field) =>
+    setSort((prev) => {
+      if (prev?.field !== field) return { field, dir: "desc" };
+      if (prev.dir === "desc") return { field, dir: "asc" };
+      return null;
+    });
+
+  const players = sort
+    ? [...group.players].sort((a, b) => {
+        const av = sortValue(a, sort.field);
+        const bv = sortValue(b, sort.field);
+        if (av == null && bv == null) return 0;
+        if (av == null) return 1;
+        if (bv == null) return -1;
+        return sort.dir === "desc" ? bv - av : av - bv;
+      })
+    : group.players;
 
   const positionColumns = POSITION_RATING_COLUMNS[group.positionGroup] || [];
   const columnCount = 4 + STAT_COLUMNS.length + positionColumns.length + (authed ? 1 : 0);
@@ -342,29 +383,39 @@ function PositionGroupTable({ group, authed, onReportInjury }) {
             <tr className="border-b border-border text-xs uppercase tracking-wide text-textSecondary dark:border-darkborder">
               <th className="w-6 py-2 pl-2"></th>
               <th className="px-3 py-2 text-left font-semibold">Player</th>
-              <th className="px-3 py-2 text-center font-semibold">OVR</th>
+              <SortHeader field="overall" sort={sort} onSort={toggleSort} title="Overall" className="px-3 text-center">
+                OVR
+              </SortHeader>
               <th className="px-3 py-2 text-left font-semibold">Dev</th>
               {STAT_COLUMNS.map((col) => (
-                <th key={col.field} className="px-2 py-2 text-right font-semibold" title={RATINGS[col.field].name}>
+                <SortHeader
+                  key={col.field}
+                  field={col.field}
+                  sort={sort}
+                  onSort={toggleSort}
+                  title={RATINGS[col.field].name}
+                  className="text-right"
+                >
                   {RATINGS[col.field].abbr}
-                </th>
+                </SortHeader>
               ))}
               {positionColumns.map((key, index) => (
-                <th
+                <SortHeader
                   key={key}
+                  field={key}
+                  sort={sort}
+                  onSort={toggleSort}
                   title={RATINGS[key].name}
-                  className={`px-2 py-2 text-right font-semibold text-burnt ${
-                    index === 0 ? "border-l border-border dark:border-darkborder" : ""
-                  }`}
+                  className={`text-right text-burnt ${index === 0 ? "border-l border-border dark:border-darkborder" : ""}`}
                 >
                   {RATINGS[key].abbr}
-                </th>
+                </SortHeader>
               ))}
               {authed && <th className="px-3 py-2 text-center font-semibold">Injury</th>}
             </tr>
           </thead>
           <tbody>
-            {group.players.map((player) => {
+            {players.map((player) => {
               const currentInjury = latestInjury(player.injuries);
               const expanded = expandedId === player.id;
               return (
@@ -390,8 +441,16 @@ function PositionGroupTable({ group, authed, onReportInjury }) {
                       ) : (
                         <div className="font-semibold text-textPrimary dark:text-white">{player.name}</div>
                       )}
-                      <div className="text-xs font-normal text-textSecondary">
-                        {player.position} &middot; {player.classYear}
+                      <div className="text-xs font-normal whitespace-nowrap text-textSecondary">
+                        {[
+                          player.jersey != null && `#${player.jersey}`,
+                          player.position,
+                          player.classYear,
+                          formatHeight(player.heightInches),
+                          player.weightLbs && `${player.weightLbs} lbs`,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </div>
                     </td>
                     <td className="px-3 py-2 text-center">
