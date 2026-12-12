@@ -3,6 +3,60 @@ require "securerandom"
 require "uri"
 
 namespace :youtube do
+  desc "Make every game video on YouTube public (they used to be uploaded unlisted). Skips ones already public, so " \
+       "it's safe to re-run. DRY_RUN=1 lists only. Each change costs 50 of the 10,000 daily quota units."
+  task make_public: :environment do
+    require "google/apis/youtube_v3"
+    service = Google::Apis::YoutubeV3::YouTubeService.new
+    service.authorization = Youtube::Credentials.authorized_client
+    titles = GameVideo.where(provider: "youtube").pluck(:source, :title).to_h
+    found = titles.keys.each_slice(50).flat_map { |ids| service.list_videos("status", id: ids.join(",")).items || [] }
+    (titles.keys - found.map(&:id)).each { |id| puts "MISSING #{id} #{titles[id]}: not on YouTube any more" }
+
+    found.each do |video|
+      if video.status.privacy_status == "public"
+        puts "OK      #{video.id} #{titles[video.id]}"
+        next
+      end
+      puts "#{ENV["DRY_RUN"].present? ? "WOULD   " : "PUBLIC  "}#{video.id} #{titles[video.id]} (was #{video.status.privacy_status})"
+      next if ENV["DRY_RUN"].present?
+
+      # The fetched status is sent back with only the privacy changed: an update replaces the whole part.
+      video.status.privacy_status = "public"
+      service.update_video("status", Google::Apis::YoutubeV3::Video.new(id: video.id, status: video.status))
+    rescue Google::Apis::ClientError => e
+      abort "Stopped at #{video.id}: #{e.message.lines.first&.strip} (re-run tomorrow if the daily quota ran out)"
+    end
+  end
+
+  desc "Put every uploaded game video and podcast episode in its yearly playlist (\"2029 Full Games\", \"2029 Highlights\", " \
+       "\"2029 Podcasts\"), making playlists as needed. Skips videos already in theirs, so it's safe to re-run. DRY_RUN=1 lists only. " \
+       "Each add costs 50 of the 10,000 daily quota units."
+  task playlists: :environment do
+    require "google/apis/youtube_v3"
+    videos = GameVideo.where(provider: "youtube").includes(game: { week: :season }).to_a
+                      .sort_by { |video| [ video.game.week.season.year, video.game.week.number, video.game_id, video.kind ] }
+                      .map { |video| [ video.source, video.game.week.season.year, video.kind, video.title ] }
+    episodes = JSON.parse(File.read(Podcast::Publisher::MANIFEST)).select { |entry| entry["youtube_id"].present? }
+                   .sort_by { |entry| entry["published_at"] }
+                   .map { |entry| [ entry["youtube_id"], Podcast::Show.year_for(entry["season"]), "podcast", entry["title"] ] }
+
+    if ENV["DRY_RUN"].present?
+      (videos + episodes).each { |id, year, kind, title| puts "#{Youtube::Playlists.title_for(year, kind).ljust(18)} #{id} #{title}" }
+      next
+    end
+
+    service = Google::Apis::YoutubeV3::YouTubeService.new
+    service.authorization = Youtube::Credentials.authorized_client
+    playlists = Youtube::Playlists.new(service)
+    (videos + episodes).each do |id, year, kind, title|
+      playlists.add(id, year: year, kind: kind)
+      puts "#{Youtube::Playlists.title_for(year, kind).ljust(18)} #{id} #{title}"
+    rescue Google::Apis::ClientError => e
+      abort "Stopped at #{id}: #{e.message.lines.first&.strip} (re-run tomorrow if the daily quota ran out)"
+    end
+  end
+
   desc "One-time sign-in: opens Google's consent page, catches the redirect on a local port, and prints " \
        "the refresh token to put in backend/.env as YOUTUBE_REFRESH_TOKEN. Needs YOUTUBE_CLIENT_ID and YOUTUBE_CLIENT_SECRET."
   task authorize: :environment do
@@ -35,7 +89,7 @@ namespace :youtube do
     puts "Add this line to backend/.env:\n\nYOUTUBE_REFRESH_TOKEN=#{client.refresh_token}\n"
   end
 
-  desc "Upload a video file for a game as unlisted: rake youtube:upload[GAME_ID,/path/to/game.mp4,Optional title]. TWITCH_VOD=<id> is optional."
+  desc "Upload a video file for a game as public: rake youtube:upload[GAME_ID,/path/to/game.mp4,Optional title]. TWITCH_VOD=<id> is optional."
   task :upload, %i[game_id path title] => :environment do |_task, args|
     game = Game.find(args.fetch(:game_id))
     video = Youtube::Uploader.new(game, File.expand_path(args.fetch(:path)), title: args[:title], twitch_vod_id: ENV["TWITCH_VOD"]).call

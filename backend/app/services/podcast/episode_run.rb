@@ -76,6 +76,7 @@ module Podcast
         previewed_game_ids: (previewed_game_ids if @spec.weekly?)
       )
       announce(info.title, season, episode) if new_episode
+      PodcastYoutubeJob.perform_later(@spec.key) if @live && YoutubeEpisode.configured?
       feed
     end
 

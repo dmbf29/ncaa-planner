@@ -28,5 +28,9 @@ module Podcast
     def self.season_for(year)
       year.to_i - 2025
     end
+
+    def self.year_for(season)
+      season.to_i + 2025
+    end
   end
 end

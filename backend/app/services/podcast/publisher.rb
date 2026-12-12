@@ -25,11 +25,25 @@ module Podcast
       entry["previewed_game_ids"] = previewed_game_ids unless previewed_game_ids.nil? # so later episodes don't preview these games again
       entry["audio_url"] = upload(audio_path, :video, "#{Show::CLOUD_FOLDER}/episodes/#{key}")
       entry["art_url"] = upload(art_path, :image, "#{Show::CLOUD_FOLDER}/art/#{key}")
+      # Publishing again keeps the YouTube video it already has instead of uploading a second copy.
+      youtube_id = entry(key)&.dig("youtube_id")
+      entry["youtube_id"] = youtube_id if youtube_id
       commit(manifest.reject { |existing| existing["key"] == key } + [ entry ])
     end
 
     def published?(key)
       manifest.any? { |existing| existing["key"] == key }
+    end
+
+    def entry(key)
+      manifest.find { |existing| existing["key"] == key }
+    end
+
+    # Saves an episode's YouTube video id in the episode list. The feed doesn't use it, so it isn't rebuilt.
+    def record_youtube_id(key, video_id)
+      episodes = manifest
+      episodes.find { |existing| existing["key"] == key }&.store("youtube_id", video_id) or raise ArgumentError, "No published episode #{key}"
+      File.write(MANIFEST, JSON.pretty_generate(episodes))
     end
 
     # Moves the episodes of the existing Spotify-hosted show (read by Podcast::SpotifyImporter into

@@ -136,3 +136,35 @@ namespace :podcast do
     ).call(approve: ENV["APPROVE"] == "1")
   end
 end
+
+namespace :podcast do
+  desc "Upload a published episode to YouTube as its cover art over the audio: rake \"podcast:youtube[KEY]\" " \
+       "(KEY as in pod/feed/episodes.json, e.g. rising-in-the-sun-belt-2029-week-0). Skips one already uploaded. " \
+       "RENDER_ONLY=1 writes the video to tmp/ instead of uploading it."
+  task :youtube, %i[key] => :environment do |_task, args|
+    log = ->(message) { puts message }
+    key = args.fetch(:key)
+    if ENV["RENDER_ONLY"].present?
+      entry = Podcast::Publisher.new.entry(key) or abort "No published episode #{key}"
+      dir = Rails.root.join("tmp", "podcast_youtube", key).to_s
+      FileUtils.mkdir_p(dir)
+      puts "Wrote #{Podcast::YoutubeEpisode.new(key, log: log).render(entry, dir)}"
+    else
+      Podcast::YoutubeEpisode.new(key, log: log).call
+    end
+  end
+
+  desc "Upload published episodes that aren't on YouTube yet, oldest first: rake podcast:youtube_backfill. " \
+       "LIMIT=n (default 4) caps how many per run, since each upload costs 1600 of the 10,000 daily API quota " \
+       "units shared with the game videos."
+  task youtube_backfill: :environment do
+    episodes = JSON.parse(File.read(Podcast::Publisher::MANIFEST))
+    waiting = episodes.select { |entry| entry["youtube_id"].blank? }.sort_by { |entry| entry["published_at"] }
+    puts "#{waiting.size} episode(s) not on YouTube yet"
+    waiting.first(ENV.fetch("LIMIT", "4").to_i).each do |entry|
+      Podcast::YoutubeEpisode.new(entry["key"], log: ->(message) { puts message }).call
+    rescue Google::Apis::ClientError => e
+      abort "Stopped at #{entry['key']}: #{e.message.lines.first&.strip} (quota runs out after about six uploads a day)"
+    end
+  end
+end
