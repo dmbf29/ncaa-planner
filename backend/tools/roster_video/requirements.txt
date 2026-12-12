@@ -2,3 +2,4 @@ opencv-python-headless
 ocrmac
 numpy
 pillow
+websocket-client  # tools/scouting/twitch_events.py (Twitch EventSub)
