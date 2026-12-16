@@ -150,7 +150,8 @@ class SeasonWeeksMarkdownPresenter
     [
       "#{current_label} Kickoff & Headlines",
       *game_segments,
-      "Around the #{conference_label} — Quick hits on other conference games.",
+      "Around the #{conference_label} — Quick hits on other conference games: the score, and a standout's name " \
+        "and line when one is listed. A sentence or two a game, not a breakdown.",
       injury_report_segment,
       recruitment_trail_segment(next_number),
       "#{poll_watch_label} — Discuss rankings and national standing shifts (if focused teams are included)",
@@ -560,9 +561,15 @@ class SeasonWeeksMarkdownPresenter
     "#{points_for || 0}-#{points_against || 0}"
   end
 
+  # Each score with the game's standouts (either side), so a rival's result has a name attached ("Troy's quarterback
+  # threw for 340 in the upset").
   def conference_scoreboard_lines(results)
-    lines = results.map do |game|
-      "- #{game[:away][:name]} #{game[:result][:away_score]} @ #{game[:home][:name]} #{game[:result][:home_score]}"
+    lines = []
+    results.each do |game|
+      lines << "- #{game[:away][:name]} #{game[:result][:away_score]} @ #{game[:home][:name]} #{game[:result][:home_score]}"
+      Array(game[:standouts]).each do |player|
+        lines << "  - Standout: #{player[:name]} (#{player[:position]}, #{player[:college]}) — #{PodcastShow.stat_text(player[:stats])}"
+      end
     end
     lines << ""
     lines
@@ -807,8 +814,12 @@ class SeasonWeeksMarkdownPresenter
 
     lines = [ "### 📊 Team Stats", "", "| Stat | #{team_name} | #{opponent_name} |", "| --- | --- | --- |" ]
     team_stats_rows.each do |label, formatter|
-      lines << "| #{label} | #{formatter.call(stats[:team])} | #{formatter.call(stats[:opponent])} |"
+      cells = [ stats[:team], stats[:opponent] ].map { |side| side ? formatter.call(side) : "n/a" }
+      lines << "| #{label} | #{cells.join(' | ')} |"
     end
+    missing = [ (team_name unless stats[:team]), (opponent_name unless stats[:opponent]) ].compact
+    lines << "" << "No box score for #{missing.join(' or ')}'s side (an FCS team): don't describe its yardage or how " \
+                     "the other side's defense held it, beyond the final score." if missing.any?
     lines << ""
     lines
   end

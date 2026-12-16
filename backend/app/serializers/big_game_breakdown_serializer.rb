@@ -761,20 +761,15 @@ class BigGameBreakdownSerializer
     game = all_games.find { |candidate| candidate.id == latest[:game_id] }
     own = game.college_game_stats.find { |stat| stat.college_id == college_season.college_id }
     opponent = game.college_game_stats.find { |stat| stat.college_id != college_season.college_id }
-    opponent = nil unless box_score?(opponent)
+    opponent = nil unless opponent&.box_score?
     {
       result: latest.except(:game_id, :conference_game),
-      total_yards: box_score?(own) ? own.total_offense : nil,
+      total_yards: own.box_score? ? own.total_offense : nil,
       yards_allowed: opponent&.total_offense,
-      turnovers: box_score?(own) ? own.turnovers : nil,
+      turnovers: own.box_score? ? own.turnovers : nil,
       takeaways: opponent&.turnovers,
       standouts: standouts_json(college_season, game)
     }.compact
-  end
-
-  # FCS teams come through the league sync with their points but an all-zero box score: no data, not zero yards.
-  def box_score?(stat)
-    stat.present? && (stat.total_offense.to_i.positive? || stat.first_downs.to_i.positive?)
   end
 
   def standouts_json(college_season, game)
@@ -782,23 +777,13 @@ class BigGameBreakdownSerializer
 
     rows = season_rows_by_student_season(college_season).values.flatten.select { |row| row.game_id == game.id }
     roster = college_season.student_seasons.includes(:student).index_by(&:id)
-    rows.sort_by { |row| -performance_score(row) }.first(LAST_GAME_STANDOUTS).filter_map do |row|
+    rows.sort_by { |row| -row.performance_score }.first(LAST_GAME_STANDOUTS).filter_map do |row|
       player = roster[row.student_season_id]
       line = PlayerSeasonStats.from_rows([ row ])
-      next unless player && line && performance_score(row).positive?
+      next unless player && line && row.performance_score.positive?
 
       { name: player.student.name, position: player.position, stats: line.except(:games_played) }
     end
-  end
-
-  # A rough "who had the biggest day" score: a touchdown is worth about 60 yards, a turnover given up costs 45.
-  def performance_score(row)
-    n = ->(value) { value.to_f }
-    n.(row.passing_yards) / 25 + n.(row.passing_tds) * 4 - n.(row.passing_interceptions) * 3 +
-      n.(row.rushing_yards) / 10 + n.(row.rushing_tds) * 6 - n.(row.rushing_fumbles) * 3 +
-      n.(row.receiving_yards) / 10 + n.(row.receiving_tds) * 6 +
-      n.(row.defense_tackles) * 0.5 + n.(row.defense_tfl) + n.(row.defense_sacks) * 4 +
-      n.(row.defense_interceptions) * 5 + n.(row.defense_forced_fumbles) * 3 + n.(row.defense_touchdowns) * 6
   end
 
   # Where a team ranks nationally (every FBS team, from the league sync's Team Stats) in the stats a broadcast quotes,

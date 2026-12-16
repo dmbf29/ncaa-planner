@@ -50,8 +50,8 @@ class TeamSeasonStats
     {
       passing_offense: avg_stat { |g| g[:team_stat].passing_yards },
       rushing_offense: avg_stat { |g| g[:team_stat].rushing_yards },
-      passing_defense: avg_stat { |g| g[:opponent_stat].passing_yards },
-      rushing_defense: avg_stat { |g| g[:opponent_stat].rushing_yards },
+      passing_defense: avg_stat { |g| g[:opponent_stat].passing_yards if g[:opponent_stat].box_score? },
+      rushing_defense: avg_stat { |g| g[:opponent_stat].rushing_yards if g[:opponent_stat].box_score? },
       points_per_game: avg_stat { |g| g[:team_stat].final_score },
       points_against_per_game: avg_stat { |g| g[:opponent_stat].final_score }
     }

@@ -69,4 +69,24 @@ module PodcastShow
     lines << ""
     lines
   end
+
+  # A PlayerSeasonStats line ("17/28, 184 yds, 1 TD, 0 INT; 15 carries for 35 yds (2.3), 1 TD in 2 games"). Without
+  # games_played (one game's line) it stops before the "in N games".
+  def stat_text(stats)
+    return nil unless stats
+
+    parts = []
+    passing = stats[:passing]
+    parts << "#{passing[:completions]}/#{passing[:attempts]}, #{passing[:yards]} yds, #{passing[:tds]} TD, #{passing[:interceptions]} INT" if passing
+    rushing = stats[:rushing]
+    parts << "#{rushing[:carries]} carries for #{rushing[:yards]} yds (#{rushing[:avg]}), #{rushing[:tds]} TD" if rushing
+    receiving = stats[:receiving]
+    parts << "#{receiving[:receptions]} catches for #{receiving[:yards]} yds, #{receiving[:tds]} TD" if receiving
+    defense = stats[:defense]
+    parts << "#{defense[:tackles].to_i} tackles, #{defense[:tfl].to_f} TFL, #{defense[:sacks].to_f} sacks, #{defense[:interceptions].to_i} INT" if defense
+    return nil if parts.empty?
+
+    games = stats[:games_played]
+    games ? "#{parts.join('; ')} in #{games} #{games == 1 ? 'game' : 'games'}" : parts.join("; ")
+  end
 end

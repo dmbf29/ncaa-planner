@@ -724,7 +724,7 @@ class BigGameBreakdownMarkdownPresenter
 
   # One game's line, without the "in N games".
   def game_stat_text(stats)
-    stat_text(stats.merge(games_played: 1))&.delete_suffix(" in 1 game")
+    PodcastShow.stat_text(stats.except(:games_played))
   end
 
   VERDICT_TAGS = { "big_game" => "BIG GAME", "rough_game" => "ROUGH GAME" }.freeze
@@ -742,18 +742,7 @@ class BigGameBreakdownMarkdownPresenter
   end
 
   def stat_text(stats)
-    return nil unless stats
-
-    parts = []
-    passing = stats[:passing]
-    parts << "#{passing[:completions]}/#{passing[:attempts]}, #{passing[:yards]} yds, #{passing[:tds]} TD, #{passing[:interceptions]} INT" if passing
-    rushing = stats[:rushing]
-    parts << "#{rushing[:carries]} carries for #{rushing[:yards]} yds (#{rushing[:avg]}), #{rushing[:tds]} TD" if rushing
-    receiving = stats[:receiving]
-    parts << "#{receiving[:receptions]} catches for #{receiving[:yards]} yds, #{receiving[:tds]} TD" if receiving
-    defense = stats[:defense]
-    parts << "#{defense[:tackles].to_i} tackles, #{defense[:tfl].to_f} TFL, #{defense[:sacks].to_f} sacks, #{defense[:interceptions].to_i} INT" if defense
-    parts.empty? ? nil : "#{parts.join('; ')} in #{stats[:games_played]} #{stats[:games_played] == 1 ? 'game' : 'games'}"
+    PodcastShow.stat_text(stats)
   end
 
   def injury_lines(game)

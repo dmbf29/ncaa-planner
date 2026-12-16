@@ -789,9 +789,11 @@ class SeasonWeeksSerializer
     opponent_stat = stats[opponent_id]
     return nil unless team_stat && opponent_stat
     # A result synced on its own saves only the final score; that isn't a box score.
-    return nil if team_stat.total_offense.nil? && opponent_stat.total_offense.nil?
+    return nil unless team_stat.box_score? || opponent_stat.box_score?
 
-    { team: box_score_json(team_stat), opponent: box_score_json(opponent_stat) }
+    # An FCS opponent's side comes through all zeros: no data for that column, not a shutout.
+    { team: team_stat.box_score? ? box_score_json(team_stat) : nil,
+      opponent: opponent_stat.box_score? ? box_score_json(opponent_stat) : nil }
   end
 
   def box_score_json(stat)
@@ -971,8 +973,26 @@ class SeasonWeeksSerializer
     {
       home: { id: game.home_college.id, name: game.home_college.name },
       away: { id: game.away_college.id, name: game.away_college.name },
-      result: { home_score: home_stat.final_score, away_score: away_stat.final_score }
+      result: { home_score: home_stat.final_score, away_score: away_stat.final_score },
+      standouts: conference_game_standouts(game)
     }
+  end
+
+  # The game's best individual days, either side (see StudentGameStat#performance_score), now that the league sync
+  # brings in every game's box score. Empty for a game without player stats (seasons before the Dynasty API).
+  CONFERENCE_GAME_STANDOUTS = 2
+
+  def conference_game_standouts(game)
+    StudentGameStat.where(game_id: game.id).includes(student_season: [ :student, { college_season: :college } ]).to_a
+                   .select { |row| row.performance_score.positive? }
+                   .max_by(CONFERENCE_GAME_STANDOUTS, &:performance_score)
+                   .filter_map do |row|
+      stats = PlayerSeasonStats.from_rows([ row ])&.except(:games_played)
+      next unless stats
+
+      player = row.student_season
+      { name: player.student.name, position: player.position, college: player.college_season.college.name, stats: stats }
+    end
   end
 
   # The conference-championship matchup for each conference our coached

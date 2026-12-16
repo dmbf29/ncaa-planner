@@ -9,6 +9,12 @@ class CollegeGameStat < ApplicationRecord
   after_save :refresh_standings, if: :saved_change_to_final_score?
   after_destroy :refresh_standings, unless: :destroyed_by_association
 
+  # Whether this side has an actual box score. FCS teams come through the league sync with their points but every
+  # other column zero, which is no data, not zero yards; a result synced on its own has only the final score.
+  def box_score?
+    total_offense.to_i.positive? || first_downs.to_i.positive?
+  end
+
   private
 
   def refresh_standings
