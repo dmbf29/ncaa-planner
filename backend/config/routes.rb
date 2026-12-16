@@ -122,6 +122,9 @@ Rails.application.routes.draw do
               post :publish
               post :regenerate_art
               post :reset
+              post :game_previews
+              post :share_game_previews
+              get "game_previews/:game_id", action: :game_preview, as: :game_preview
               get :art
               get :audio
               get :script

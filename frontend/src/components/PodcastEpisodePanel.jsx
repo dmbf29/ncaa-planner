@@ -332,6 +332,145 @@ function SourceDocuments({ dynastyId, seasonId, slug, filePrefix }) {
   );
 }
 
+// The weekly episode's Game Preview cards: a portrait TV scouting graphic of every game it previews, for the group
+// chat. Drawing them is free (no API calls); publishing draws them on its own when they're missing and attaches them
+// to the Discord announcement, and "Send to Discord" puts re-drawn cards on that same message.
+function GamePreviews({ dynastyId, seasonId, slug, previews, published, job, busy, version, onStart }) {
+  const [urls, setUrls] = useState({});
+  const [shareError, setShareError] = useState(null);
+  const cards = previews.cards || [];
+  const cardKey = `${previews.madeAt}-${version}`;
+  const drawing = job.state === "running" && job.name === "game_previews";
+  const sharing = job.state === "running" && job.name === "share_game_previews";
+
+  useEffect(() => {
+    if (!cards.length) {
+      setUrls({});
+      return undefined;
+    }
+    let cancelled = false;
+    const created = [];
+    Promise.all(
+      cards.map((card) =>
+        fetchPodcastFileUrl(dynastyId, seasonId, slug, `game_previews/${card.gameId}`)
+          .then((url) => {
+            if (cancelled) URL.revokeObjectURL(url);
+            else created.push(url);
+            return [card.gameId, url];
+          })
+          .catch(() => [card.gameId, null]),
+      ),
+    ).then((entries) => {
+      if (!cancelled) setUrls(Object.fromEntries(entries));
+    });
+    return () => {
+      cancelled = true;
+      created.forEach((url) => URL.revokeObjectURL(url));
+    };
+    // cardKey changes whenever the cards are drawn again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dynastyId, seasonId, slug, cardKey]);
+
+  const fileName = (card) => `${slug}_${card.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png`;
+
+  const download = (card) => {
+    const link = document.createElement("a");
+    link.href = urls[card.gameId];
+    link.download = fileName(card);
+    link.click();
+  };
+
+  // On a phone, hands every card to the share sheet (Messages, WhatsApp, ...) in one go.
+  const canShareFiles = typeof navigator !== "undefined" && typeof navigator.canShare === "function";
+  const share = async () => {
+    setShareError(null);
+    try {
+      const files = await Promise.all(
+        cards.map(async (card) => new File([await (await fetch(urls[card.gameId])).blob()], fileName(card), { type: "image/png" })),
+      );
+      if (!navigator.canShare({ files })) throw new Error("This browser can't share images.");
+      await navigator.share({ files, title: "Game previews" });
+    } catch (err) {
+      if (err.name !== "AbortError") setShareError(err.message);
+    }
+  };
+
+  const discordNote = !previews.discordConfigured
+    ? "Discord isn't set up (DISCORD_WEBHOOK_URL), so these are for downloading only."
+    : previews.onDiscord
+      ? previews.announcementPosted
+        ? "On Discord, attached to the episode announcement. Sending again swaps in the cards as they are now."
+        : "On Discord in their own message. Sending again swaps in the cards as they are now."
+      : published
+        ? previews.announcementPosted
+          ? "Not on Discord yet: sending attaches them to the episode announcement."
+          : "Not on Discord yet: sending posts them in a message of their own."
+        : "Publishing attaches them to the Discord announcement (and draws them first if you haven't).";
+
+  return (
+    <div className="space-y-3 border-t border-border pt-5 dark:border-darkborder">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h4 className="font-varsity text-base uppercase tracking-[0.06em] text-charcoal dark:text-white">Game previews</h4>
+          <p className="mt-1 max-w-2xl text-xs text-textSecondary">
+            A phone-sized scouting card for each game this episode previews: the line, how each offense plays, the tale of the tape
+            with national ranks, players to watch, best win and worst loss, and the injury report. Made from your data, no API
+            credits. {discordNote}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={busy} onClick={() => onStart("game_previews")} className={cards.length ? buttonSecondary : buttonPrimary}>
+            {drawing ? "Drawing..." : cards.length ? "Draw again" : "Make game previews"}
+          </button>
+          {cards.length > 0 && previews.discordConfigured && (
+            <button type="button" disabled={busy} onClick={() => onStart("share_game_previews")} className={buttonPrimary}>
+              {sharing ? "Sending..." : previews.onDiscord ? "Update on Discord" : "Send to Discord"}
+            </button>
+          )}
+          {cards.length > 0 && canShareFiles && (
+            <button type="button" disabled={busy || !cards.every((card) => urls[card.gameId])} onClick={share} className={buttonSecondary}>
+              Share...
+            </button>
+          )}
+        </div>
+      </div>
+      {drawing && job.message && <p className="text-xs text-textSecondary">{job.message}</p>}
+      {shareError && <p className="text-sm text-danger">{shareError}</p>}
+      {cards.length > 0 && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          {cards.map((card) => (
+            <figure key={card.gameId} className="space-y-1.5">
+              <a
+                href={urls[card.gameId] || undefined}
+                target="_blank"
+                rel="noreferrer"
+                className="block aspect-[1080/2200] overflow-hidden rounded-lg border border-border bg-charcoal/5 dark:border-darkborder dark:bg-white/5"
+              >
+                {urls[card.gameId] ? (
+                  <img src={urls[card.gameId]} alt={`Game preview: ${card.title}`} className="h-full w-full object-cover object-top" />
+                ) : (
+                  <span className="flex h-full items-center justify-center text-xs text-textSecondary">Loading...</span>
+                )}
+              </a>
+              <figcaption className="flex items-center justify-between gap-2 text-xs text-textSecondary">
+                <span className="truncate">{card.title}</span>
+                <button
+                  type="button"
+                  disabled={!urls[card.gameId]}
+                  onClick={() => download(card)}
+                  className="shrink-0 font-semibold text-burnt hover:underline disabled:opacity-50"
+                >
+                  Download
+                </button>
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AudioPlayer({ dynastyId, seasonId, slug, version }) {
   const [url, setUrl] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -811,7 +950,7 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
               {failed && (
                 <div className="rounded-md border border-danger/40 bg-danger/5 p-3 text-sm text-danger">
                   <p className="font-semibold">
-                    {job.state === "interrupted" ? "The last step was interrupted" : `The ${job.name?.replace("_", " ")} step failed`}
+                    {job.state === "interrupted" ? "The last step was interrupted" : `The ${job.name?.replaceAll("_", " ")} step failed`}
                   </p>
                   <p className="mt-1 break-words text-xs">{job.error || job.message}</p>
                   <p className="mt-1 text-xs">Run the step again: finished work is kept, so it picks up where it stopped.</p>
@@ -947,6 +1086,20 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
               )}
             </div>
           </div>
+        )}
+
+        {slug !== null && episode?.gamePreviews?.available && (
+          <GamePreviews
+            dynastyId={dynastyId}
+            seasonId={seasonId}
+            slug={slug}
+            previews={episode.gamePreviews}
+            published={Boolean(steps.published)}
+            job={job}
+            busy={busy}
+            version={mediaVersion}
+            onStart={start}
+          />
         )}
       </div>
     </Card>

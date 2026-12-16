@@ -82,7 +82,23 @@ module Podcast
         season_number: Show.season_for(@spec.year),
         suggested_episode: suggested_episode,
         published: published && published.slice("episode", "season", "title", "published_at"),
-        feed_url: Show::FEED_URL
+        feed_url: Show::FEED_URL,
+        game_previews: game_previews_json
+      }
+    end
+
+    # The weekly episode's Game Preview cards (GamePreviews::Run) and whether they're on Discord. nil for other shows.
+    def game_previews_json
+      return nil unless @spec.weekly?
+
+      cards = GamePreviews::Run.list(@spec)
+      {
+        available: Array(@spec.preview_weeks).any?,
+        cards: cards.map { |card| { game_id: card["game_id"], title: card["title"], week_number: card["week_number"] } },
+        made_at: cards.any? ? File.mtime(File.join(GamePreviews::Run.dir(@spec), GamePreviews::Run::MANIFEST)).iso8601 : nil,
+        on_discord: GamePreviews::DiscordShare.record(@spec)["card_message_ids"].present?,
+        announcement_posted: GamePreviews::DiscordShare.record(@spec)["podcast_message_id"].present?,
+        discord_configured: Discord::Webhook.configured?
       }
     end
 

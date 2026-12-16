@@ -135,10 +135,13 @@ module Podcast
 
     def h(text) = ERB::Util.h(text)
 
+    # "width,height" of the screenshot; covers are square, other graphics (GamePreviews::Card) aren't.
+    def window_size = "#{SIZE},#{SIZE}"
+
     def screenshot(html_path)
       _out, err, status = Open3.capture3(CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars",
                                          "--force-device-scale-factor=1", "--allow-file-access-from-files",
-                                         "--window-size=#{SIZE},#{SIZE}", "--virtual-time-budget=3000",
+                                         "--window-size=#{window_size}", "--virtual-time-budget=3000",
                                          "--screenshot=#{@out_path}", "file://#{html_path}")
       raise "Chrome failed to render the cover: #{err}" unless status.success? && File.exist?(@out_path)
     end

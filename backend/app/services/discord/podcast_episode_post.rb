@@ -17,11 +17,12 @@ module Discord
       @webhook = webhook
     end
 
-    # Posts the announcement and returns the Discord message id, or nil when no webhook is configured.
-    def call
+    # Posts the announcement and returns the Discord message id, or nil when no webhook is configured. `files`: images
+    # to attach (the episode's Game Preview cards).
+    def call(files: [])
       return unless Webhook.configured?
 
-      @webhook.post(self.class.message(**@args))
+      @webhook.post(self.class.message(**@args), files: files)
     end
 
     # Replaces the show link with the episode's own link.

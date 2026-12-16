@@ -1,5 +1,6 @@
 # Runs one step of a podcast episode (see Podcast::EpisodeRun) in the background: make (prepare + produce in one go),
-# sources (only the source markdown), prepare (source markdown, art, script, fact-check), produce (voices, mix, description), publish or regenerate_art. These take minutes, so the
+# sources (only the source markdown), prepare (source markdown, art, script, fact-check), produce (voices, mix, description), publish, regenerate_art,
+# game_previews (the Game Preview cards) or share_game_previews (those cards to Discord). These take minutes, so the
 # Export page polls Podcast::EpisodeStatus for progress. The controller marks the job as started before enqueueing it;
 # the job marks it finished or failed. Steps skip work that's already on disk, so a failure can simply be retried.
 class PodcastEpisodeJob < ApplicationJob
@@ -16,6 +17,8 @@ class PodcastEpisodeJob < ApplicationJob
     when "produce" then run.produce(redo_audio: redo_audio)
     when "publish" then run.publish
     when "regenerate_art" then run.regenerate_art
+    when "game_previews" then run.game_previews
+    when "share_game_previews" then run.share_game_previews
     else raise ArgumentError, "unknown podcast step #{step.inspect}"
     end
     status.finish_job!

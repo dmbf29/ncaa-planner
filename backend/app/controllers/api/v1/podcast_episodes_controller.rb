@@ -58,6 +58,33 @@ module Api
         start("regenerate_art", "Starting")
       end
 
+      # Draws the Game Preview card of every game the weekly episode previews (GamePreviews::Run). Free to run again.
+      def game_previews
+        authorize @season, :manage_podcast_episode?
+        return render_error("Only the weekly episode has game previews.") unless @spec.weekly?
+        return render_error("#{@spec.recap_label}'s episode previews no games.") if Array(@spec.preview_weeks).empty?
+
+        start("game_previews", "Drawing the game previews")
+      end
+
+      # Puts the cards on Discord: on the episode's announcement if publishing posted one, else in their own message.
+      def share_game_previews
+        authorize @season, :manage_podcast_episode?
+        return render_error("Discord isn't set up (DISCORD_WEBHOOK_URL).") unless Discord::Webhook.configured?
+        return render_error("Make the game previews first.") if GamePreviews::Run.paths(@spec).empty?
+
+        start("share_game_previews", "Putting the game previews on Discord")
+      end
+
+      # One card's PNG.
+      def game_preview
+        authorize @season, :show_podcast_episode?
+        card = GamePreviews::Run.list(@spec).find { |entry| entry["game_id"].to_s == params[:game_id].to_s }
+        return render_error("Not generated yet.", :not_found) unless card
+
+        send_episode_file(File.join(GamePreviews::Run.dir(@spec), card["file"]), "image/png")
+      end
+
       # Throws away an episode's working files and cover so it can be made again from scratch (for example after the
       # source data was fixed). `keep_art: true` keeps the cover (the art step skips a cover that's already there), for
       # when the games and picks it shows haven't changed. A published episode stays live in the feed until publishing
@@ -66,7 +93,11 @@ module Api
         authorize @season, :manage_podcast_episode?
         return render_error("A step is running; wait for it to finish.", :conflict) if @status.running?
 
-        FileUtils.rm_rf(@status.dir)
+        # discord.json stays: it says which Discord messages carry the game previews, so sharing them again edits
+        # those instead of posting duplicates (see GamePreviews::DiscordShare).
+        Dir.glob(File.join(@status.dir, "*"), File::FNM_DOTMATCH).each do |path|
+          FileUtils.rm_rf(path) unless %w[. ..].include?(File.basename(path)) || File.basename(path) == GamePreviews::DiscordShare::RECORD
+        end
         FileUtils.rm_f(@status.art_file) unless ActiveModel::Type::Boolean.new.cast(params[:keep_art])
         render json: @status.to_h
       end

@@ -10,6 +10,8 @@ require "json"
 #   produce       voices and mix, then the description. Costs real money, so it only runs once approved.
 #   publish       adds the episode to the feed (uploads when live: true, otherwise a dry run).
 #   regenerate_art
+#   game_previews       the Game Preview cards (GamePreviews::Run); publishing makes them too, for Discord
+#   share_game_previews those cards to Discord (GamePreviews::DiscordShare)
 #
 # Everything lands in pod/episodes/<year>_<slug>/ and each step skips work whose output is already there, so a
 # failed or interrupted run resumes where it stopped.
@@ -56,6 +58,17 @@ module Podcast
       make_art
     end
 
+    # The Game Preview card of every game the episode previews (see GamePreviews::Run). Free: no API calls.
+    def game_previews
+      GamePreviews::Run.new(spec: @spec, season: @season, log: method(:log)).call
+    end
+
+    # Those cards on Discord: attached to the episode's announcement, or a message of their own (GamePreviews::DiscordShare).
+    def share_game_previews
+      log "Putting the game previews on Discord"
+      GamePreviews::DiscordShare.new(spec: @spec).call
+    end
+
     # Returns the feed address. Raises unless the audio has been produced.
     def publish
       raise "Voices haven't been produced yet" unless File.exist?(path("episode.mp3"))
@@ -94,14 +107,33 @@ module Podcast
 
     private
 
-    # Tells Discord about a first-time publish (not a "publish again" that replaces an episode). A Discord problem never fails the publish.
+    # Tells Discord about a first-time publish (not a "publish again" that replaces an episode), with the episode's Game
+    # Preview cards attached (more than Discord's 10 go in a follow-up message). A Discord problem never fails the publish.
     def announce(title, season, episode)
-      message_id = Discord::PodcastEpisodePost.new(title: title, season: season, episode: episode).call
-      return unless message_id && Spotify::Episodes.configured?
+      cards = announcement_cards
+      message_id = Discord::PodcastEpisodePost.new(title: title, season: season, episode: episode)
+                                              .call(files: cards.first(Discord::Webhook::MAX_FILES))
+      return unless message_id
 
-      PodcastEpisodeLinkJob.perform_later(message_id: message_id, title: title, season: season, episode: episode)
+      overflow = cards.drop(Discord::Webhook::MAX_FILES).each_slice(Discord::Webhook::MAX_FILES).map do |files|
+        Discord::Webhook.new.post("🏈 More game previews", files: files)
+      end
+      GamePreviews::DiscordShare.remember(@spec, podcast_message_id: message_id, card_message_ids: (cards.any? ? [ message_id, *overflow ] : nil))
+      PodcastEpisodeLinkJob.perform_later(message_id: message_id, title: title, season: season, episode: episode) if Spotify::Episodes.configured?
     rescue StandardError => e
       log "Discord post failed: #{e.message}"
+    end
+
+    # The cards for the games this episode previews, drawn now if they haven't been yet. None for a recap-only
+    # episode, and none (rather than no announcement) if drawing them fails.
+    def announcement_cards
+      return [] unless preview? && Discord::Webhook.configured?
+
+      GamePreviews::Run.new(spec: @spec, season: @season, log: method(:log)).call if GamePreviews::Run.paths(@spec).empty?
+      GamePreviews::Run.paths(@spec)
+    rescue StandardError => e
+      log "Game previews skipped: #{e.message}"
+      []
     end
 
     def path(name) = File.join(@dir, name)

@@ -1,0 +1,135 @@
+# One Game Preview card: a portrait (phone-shaped) TV scouting graphic of a game, from GamePreviews::Report, laid out
+# in card.html.erb and screenshotted with headless Chrome the same way as the podcast covers (Podcast::Cover gives the
+# team colors, the cached logos and the screenshot). Away team on the left, home on the right, all the way down.
+#
+# Like the covers, each render also writes <card>_cover.html next to the PNG, to open in a browser when tweaking.
+module GamePreviews
+  class Card < Podcast::Cover
+    WIDTH = 1080
+    HEIGHT = 2200
+    TEMPLATE = File.expand_path("card.html.erb", __dir__)
+    PANEL = "#101C38"
+
+    def initialize(report:, out_path:)
+      super(out_path: out_path)
+      @r = report
+    end
+
+    # The whole page comes from the card's own template (no shared cover frame).
+    def html
+      ERB.new(File.read(TEMPLATE), trim_mode: "-").result(binding)
+    end
+
+    private
+
+    def window_size = "#{WIDTH},#{HEIGHT}"
+
+    def sides = [ @r[:away], @r[:home] ]
+
+    def style(side)
+      @styles ||= {}
+      @styles[side[:side]] ||= begin
+        base = team(side[:college])
+        base.merge(accent: accent(base[:primary], base[:secondary]))
+      end
+    end
+
+    # The team color that shows up on the dark panels: its primary unless that is too dark (navy, black), then the
+    # secondary, then a lightened primary.
+    def accent(primary, secondary)
+      return primary if contrast(primary, PANEL) >= 2.4
+      return secondary if contrast(secondary, PANEL) >= 2.4 && secondary.upcase != "#FFFFFF"
+
+      lighten(primary, 0.45)
+    end
+
+    def lighten(hex, amount)
+      "#" + hex.delete("#").scan(/../).map { |c| format("%02X", (c.to_i(16) + (255 - c.to_i(16)) * amount).round) }.join
+    end
+
+    def record_text(record) = record ? "#{record[:wins]}-#{record[:losses]}" : "0-0"
+
+    def conference_short(name)
+      name.to_s.sub(/\A(Conference USA)\z/, "C-USA").upcase
+    end
+
+    def kickoff_text
+      return nil unless @r[:kickoff]
+
+      @r[:kickoff].strftime("%a %b %-d · %-l:%M %p ET").upcase
+    end
+
+    def favorite_abbrev
+      line = @r[:line] or return nil
+      style(@r[line[:favorite_side]])[:abbrev]
+    end
+
+    def win_probability(side)
+      probability = @r.dig(:line, :home_win_probability) or return nil
+      ((side[:side] == :home ? probability : 1 - probability) * 100).round
+    end
+
+    def pct(share) = share && "#{(share * 100).round}%"
+
+    # Rank text with a medal tint: top 25 nationally is gold, bottom 25 is red.
+    def rank_class(row, teams)
+      return "" unless row && row[:rank]
+      return "good" if row[:rank] <= Report::STANDOUT_RANK
+      return "bad" if row[:rank] > teams - Report::STANDOUT_RANK
+
+      ""
+    end
+
+    def ordinal(number)
+      suffix = (11..13).cover?(number % 100) ? "th" : { 1 => "st", 2 => "nd", 3 => "rd" }.fetch(number % 10, "th")
+      "#{number}#{suffix}"
+    end
+
+    # Which side of a tape row is better: :away, :home, or nil for a tie (or a side without the stat).
+    def better(key)
+      a = @r.dig(:away, :stats, :rows, key)
+      b = @r.dig(:home, :stats, :rows, key)
+      return nil unless a && b && a[:value] != b[:value]
+      # A counting stat isn't comparable between a coached team (short quarters) and a CPU team (see Report::VOLUME).
+      return nil if a[:volume] && @r.dig(:away, :user_coached) != @r.dig(:home, :user_coached)
+
+      better_away = a[:direction] == :desc ? a[:value] > b[:value] : a[:value] < b[:value]
+      better_away ? :away : :home
+    end
+
+    TAPE_ROWS = %i[points points_allowed yards_per_play passing rushing yards_allowed third_down red_zone turnover_margin].freeze
+
+    def tape_rows
+      TAPE_ROWS.filter_map do |key|
+        label = (@r.dig(:away, :stats, :rows, key) || @r.dig(:home, :stats, :rows, key))&.dig(:label)
+        label && [ key, label ]
+      end
+    end
+
+    def tape_teams = [ @r.dig(:away, :stats, :teams), @r.dig(:home, :stats, :teams) ].compact.max || 0
+
+    def series_text
+      series = @r[:series] or return nil
+      return "FIRST MEETING" if series[:first_meeting]
+
+      wins = series[:wins] || {}
+      leader, count = wins.max_by { |_name, w| w }
+      trailer = wins.except(leader).values.first.to_i
+      lead = count == trailer ? "SERIES TIED #{count}-#{trailer}" : "#{leader.upcase} LEADS #{count}-#{trailer}"
+      "#{lead} · LAST: #{series[:last].upcase}"
+    end
+
+    def position_label(position)
+      { "LEDG" => "EDGE", "REDG" => "EDGE", "HB" => "RB", "SAM" => "LB", "MIKE" => "LB", "WILL" => "LB" }.fetch(position, position)
+    end
+
+    def edge_text(edge)
+      edge[:label].to_s.gsub(/\bthe /, "").upcase
+    end
+
+    def resume_text(entry)
+      rank = entry[:opponent_rank] ? "##{entry[:opponent_rank]} " : ""
+      "#{entry[:score]} #{entry[:at]} #{rank}#{entry[:opponent]}"
+    end
+  end
+end
