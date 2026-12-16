@@ -214,6 +214,9 @@ def snaps(frames):
             # a hold that shows a play's result (FUMBLE, TOUCHDOWN, ...) was a play, even when the clock then reads like it
             # counted on (28 held, then reset to 25 as the game ended on a fumble in overtime, with no next down to compare)
             result_shown = any(RESULT_LABELS & set(frames[m].get("labels", [])) for m in range(start, min(k + 1, n)))
+            # or the score changes right after it: a touchdown banner can cover the board a frame after the clock ticked
+            # once (31 held, "30", banner), which otherwise reads like a pause
+            result_shown = result_shown or (pre is not None and scored_after(frames, start, k))
             counted_on = not result_shown and isinstance(after, int) and v - 3 <= after < v
             if counted_on:
                 post = next((down_state(frames, m, m + 2 * FPS) for m in range(k, min(k + 20 * FPS, n)) if frames[m].get("down")), None)
@@ -225,6 +228,24 @@ def snaps(frames):
                 continue
         i = j + 1
     return out
+
+
+SCORE_WINDOW = 10  # seconds after a hold in which a touchdown on the scoreboard means it was a play
+
+
+def scored_after(frames, start, k):
+    """True when a touchdown banner covered the board right after the hold (within 1.5 s of frame k) and the score then
+    went up by 6, read twice in a row within SCORE_WINDOW seconds (two reads, so one misread digit doesn't count). The
+    banner has to follow at once: a pause just before a scoring play is followed by that play, not by the banner."""
+    def full(f):
+        return all(isinstance(x, int) for x in f.get("score") or [None])
+    if not any(not frames[m].get("board") for m in range(k, min(k + 3 * FPS + 1, len(frames)))):
+        return False
+    before = next((tuple(frames[m]["score"]) for m in range(start, max(start - 4 * FPS, -1), -1) if full(frames[m])), None)
+    if before is None:
+        return False
+    reads = [tuple(f["score"]) for f in frames[k:k + SCORE_WINDOW * FPS] if full(f)]
+    return any(a == b and sum(a) - sum(before) == 6 for a, b in zip(reads, reads[1:]))
 
 
 def changed(pre, frame):
