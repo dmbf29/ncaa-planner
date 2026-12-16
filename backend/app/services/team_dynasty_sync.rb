@@ -267,14 +267,16 @@ class TeamDynastySync
 
   # --- dev traits ---
   #
-  # Dev traits come straight from Dynasty Rewired's roster for the linked school only, and are saved on planner
-  # players, never on StudentSeason: the dynasty pages read StudentSeason, and every school's dev traits there would
-  # make scouting other teams too easy. (In the game you only ever know your own players'.) The league has to have
-  # "Show dev traits" on in Dynasty Rewired's league settings, or the API leaves devTraitId out.
+  # Dev traits come straight from the league sync's roster (LeagueSync: Dynasty API's player card, or Dynasty Rewired's
+  # roster) for the linked school only, and are saved on planner players, never on StudentSeason: the dynasty pages read
+  # StudentSeason, and every school's dev traits there would make scouting other teams too easy. (In the game you only
+  # ever know your own players'.) With Dynasty Rewired the league has to have "Show dev traits" on in its league
+  # settings, or the API leaves devTraitId out.
 
   def dev_trait_for(ss)
     traits = dev_traits
-    traits[:by_id][ss.dynasty_rewired_player_id.to_s] || traits[:by_name][DynastyRewired::Rosters.normalize(ss.student.name)]
+    id = LeagueSync.source == "dynasty_api" ? ss.dynasty_api_player_key : ss.dynasty_rewired_player_id
+    traits[:by_id][id.to_s] || traits[:by_name][DynastyRewired::Rosters.normalize(ss.student.name)]
   end
 
   def dev_traits
@@ -283,7 +285,9 @@ class TeamDynastySync
 
   def fetch_dev_traits
     college_season = roster_college_season or return { by_id: {}, by_name: {} }
-    players = Rails.cache.fetch("team_dynasty_sync/dev_traits/#{college_season.id}", expires_in: DEV_TRAIT_CACHE_TTL) do
+    players = Rails.cache.fetch("team_dynasty_sync/dev_traits/#{LeagueSync.source}/#{college_season.id}", expires_in: DEV_TRAIT_CACHE_TTL) do
+      next dynasty_api_dev_traits(college_season) if LeagueSync.source == "dynasty_api"
+
       roster_players(college_season).filter_map do |player|
         trait = DEV_TRAITS[player["devTraitId"]] if player["devTraitId"].is_a?(Integer)
         [ player["playerId"].to_s, DynastyRewired::Rosters.normalize(player["name"]), trait ] if trait
@@ -295,6 +299,19 @@ class TeamDynastySync
     # No token, API down, school not captured: dev traits just aren't updated this time.
     Rails.logger.warn("TeamDynastySync: couldn't read dev traits for team #{@team.id}: #{e.class}: #{e.message}")
     { by_id: {}, by_name: {} }
+  end
+
+  # [[player_key, normalized name, trait]] for the school's players on Dynasty API's roster.
+  def dynasty_api_dev_traits(college_season)
+    rosters = DynastyApi::Rosters.new(college_season.season)
+    school = rosters.schools.find { |row| row[:college_season].id == college_season.id } or return []
+
+    DynastyApi::Client.new.rosters(college_season.season.year).filter_map do |player|
+      trait = player["dev_trait"].to_s.downcase.presence_in(DEV_TRAITS)
+      next unless trait && player["team_key"] == school[:team_id]
+
+      [ player["player_key"].to_s, DynastyRewired::Rosters.normalize(DynastyApi::Rosters.full_name(player)), trait ]
+    end
   end
 
   def roster_players(college_season)

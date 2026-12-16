@@ -1,17 +1,17 @@
 module RecruitmentTrail
-  # Fills in what the signing screen doesn't show ("G. Cushenberry" has no first name) from Dynasty
-  # Rewired's recruit pool, so the review screen needs no typing. Only recruits (not transfers, which
+  # Fills in what the signing screen doesn't show ("G. Cushenberry" has no first name) from the league
+  # sync's recruit pool (LeagueSync), so the review screen needs no typing. Only recruits (not transfers, which
   # link to a player on their old roster) that match exactly one pool recruit are filled in; anything
   # else is left for the reviewer as before. A pool that can't be read leaves the extract untouched,
   # since the upload must not fail over an optional lookup.
   class PoolDetails
-    def initialize(season, pool: DynastyRewired::RecruitPool.new(season))
+    def initialize(season, pool: LeagueSync.recruit_pool(season))
       @pool = pool
     end
 
     def call(result)
       result.merge(recruits: result[:recruits].map { |row| fill(row) })
-    rescue DynastyRewired::Client::Error => e
+    rescue *LeagueSync.errors => e
       Rails.logger.warn("RecruitmentTrail pool lookup skipped: #{e.message}")
       result
     end

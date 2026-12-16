@@ -13,7 +13,7 @@
 # Before the power conferences' title games are played, each one's highest-ranked team stands in for its champion, as
 # a projected bracket does.
 class CfpRankingsRevealSerializer
-  CFP_FIRST_WEEK = DynastyRewired::Sync::CFP_FIRST_WEEK
+  CFP_FIRST_WEEK = LeagueSync::CFP_FIRST_WEEK
   POWER_CONFERENCES = [ "ACC", "Big Ten", "Big 12", "SEC" ].freeze
   GROUP_CONFERENCES = [ "AAC", "Conference USA", "MAC", "Mountain West", "Pac 12", "Sun Belt" ].freeze
   CONFERENCE_NAMES = { "AAC" => "American", "Pac 12" => "Pac-12" }.freeze

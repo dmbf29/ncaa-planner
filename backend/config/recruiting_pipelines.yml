@@ -1,0 +1,580 @@
+# EA recruiting pipeline by home state (states with one pipeline) or by "STATE|Hometown" (states with several),
+# built from Dynasty Rewired's 2027-2029 recruit pools, which name each recruit's pipeline; Dynasty API doesn't.
+# Read by DynastyApi::RecruitPool.
+---
+states:
+  AK: Pacific Northwest
+  AL: Alabama
+  AR: Arkansas
+  AZ: Arizona
+  CO: Colorado
+  CT: New England
+  DE: Tidewater
+  HI: Hawaii
+  IA: Iowa
+  ID: Big Sky
+  IL: Illinois
+  IN: Indiana
+  KS: Kansas
+  KY: Kentucky
+  LA: Louisiana
+  MA: New England
+  MD: Tidewater
+  ME: New England
+  MI: Michigan
+  MN: Minnesota
+  MO: Missouri
+  MS: Mississippi
+  MT: Big Sky
+  NC: North Carolina
+  ND: Big Sky
+  NE: Nebraska
+  NH: New England
+  NJ: Big Apple
+  NM: New Mexico
+  NV: Nevada
+  NY: Big Apple
+  OH: Ohio
+  OK: Oklahoma
+  OR: Pacific Northwest
+  PA: Pennsylvania
+  RI: New England
+  SC: South Carolina
+  TN: Tennessee
+  UT: Utah
+  VA: Tidewater
+  VT: New England
+  WA: Pacific Northwest
+  WI: Wisconsin
+  WV: West Virginia
+  WY: Big Sky
+towns:
+  CA|Adelanto: Southern California
+  CA|Albany: Northern California
+  CA|Anaheim: Southern California
+  CA|Antioch: Northern California
+  CA|Apple Valley: Southern California
+  CA|Atwater: Northern California
+  CA|Bakersfield: Southern California
+  CA|Baldwin Park: Southern California
+  CA|Bellflower: Southern California
+  CA|Benicia: Northern California
+  CA|Brentwood: Northern California
+  CA|Calabasas: Southern California
+  CA|Carlsbad: Southern California
+  CA|Carmel: Northern California
+  CA|Carmichael: Northern California
+  CA|Carson: Southern California
+  CA|Cerritos: Southern California
+  CA|Chatsworth: Southern California
+  CA|Chino: Southern California
+  CA|Chula Vista: Southern California
+  CA|Clovis: Northern California
+  CA|Compton: Southern California
+  CA|Concord: Northern California
+  CA|Corona: Southern California
+  CA|Covina: Southern California
+  CA|Culver City: Southern California
+  CA|Danville: Northern California
+  CA|Downey: Southern California
+  CA|El Cerrito: Northern California
+  CA|El Dorado Hills: Northern California
+  CA|Elk Grove: Northern California
+  CA|Encinitas: Southern California
+  CA|Folsom: Northern California
+  CA|Fresno: Northern California
+  CA|Gardena: Southern California
+  CA|Granite Bay: Northern California
+  CA|Greenbrae: Northern California
+  CA|Harbor City: Southern California
+  CA|Hayward: Northern California
+  CA|Hercules: Northern California
+  CA|Hesperia: Southern California
+  CA|Huntington Beach: Southern California
+  CA|Indio: Southern California
+  CA|Inglewood: Southern California
+  CA|Kentfield: Northern California
+  CA|La Canada Flintridge: Southern California
+  CA|La Habra: Southern California
+  CA|La Jolla: Southern California
+  CA|La Mesa: Southern California
+  CA|La Puente: Southern California
+  CA|Lancaster: Southern California
+  CA|Lawndale: Southern California
+  CA|Livermore: Northern California
+  CA|Lompoc: Northern California
+  CA|Long Beach: Southern California
+  CA|Los Alamitos: Southern California
+  CA|Los Angeles: Southern California
+  CA|Los Gatos: Northern California
+  CA|Menifee: Southern California
+  CA|Menlo Park: Northern California
+  CA|Millbrae: Northern California
+  CA|Milpitas: Northern California
+  CA|Mission Hills: Northern California
+  CA|Mission Viejo: Southern California
+  CA|Modesto: Northern California
+  CA|Moraga: Northern California
+  CA|Moreno Valley: Southern California
+  CA|Mountain View: Northern California
+  CA|Murrieta: Southern California
+  CA|Newbury Park: Southern California
+  CA|Newport Beach: Southern California
+  CA|Norco: Southern California
+  CA|Oakland: Northern California
+  CA|Oakley: Northern California
+  CA|Oceanside: Southern California
+  CA|Orange: Southern California
+  CA|Oxnard: Southern California
+  CA|Palmdale: Southern California
+  CA|Palo Alto: Northern California
+  CA|Pasadena: Southern California
+  CA|Perris: Southern California
+  CA|Pittsburg: Northern California
+  CA|Playa Del Rey: Southern California
+  CA|Pleasanton: Northern California
+  CA|Rancho Cucamonga: Southern California
+  CA|Redlands: Southern California
+  CA|Reseda: Southern California
+  CA|Rialto: Southern California
+  CA|Sacramento: Northern California
+  CA|Salinas: Northern California
+  CA|San Bernardino: Southern California
+  CA|San Bruno: Northern California
+  CA|San Clemente: Southern California
+  CA|San Diego: Southern California
+  CA|San Francisco: Northern California
+  CA|San Jose: Northern California
+  CA|San Juan Capistrano: Southern California
+  CA|San Leandro: Northern California
+  CA|San Luis Obispo: Southern California
+  CA|San Marcos: Southern California
+  CA|San Mateo: Northern California
+  CA|Santa Ana: Southern California
+  CA|Santa Rosa: Northern California
+  CA|Sherman Oaks: Southern California
+  CA|Simi Valley: Southern California
+  CA|Spring Valley: Northern California
+  CA|Stevenson Ranch: Southern California
+  CA|Stockton: Northern California
+  CA|Studio City: Southern California
+  CA|Sunnyvale: Northern California
+  CA|Temecula: Southern California
+  CA|Thousand Oaks: Southern California
+  CA|Tracy: Northern California
+  CA|Tulare: Northern California
+  CA|Turlock: Northern California
+  CA|Upland: Southern California
+  CA|Vacaville: Northern California
+  CA|Valencia: Southern California
+  CA|Valley Village: Southern California
+  CA|Ventura: Southern California
+  CA|West Hills: Southern California
+  CA|Westlake Village: Southern California
+  CA|Yuba City: Northern California
+  CA|Yucaipa: Southern California
+  FL|Altamonte Springs: Central Florida
+  FL|Apopka: Central Florida
+  FL|Auburndale: Central Florida
+  FL|Aventura: South Florida
+  FL|Baker: North Florida
+  FL|Belle Glade: South Florida
+  FL|Boca Raton: South Florida
+  FL|Boynton Beach: South Florida
+  FL|Bradenton: Central Florida
+  FL|Bunnell: Central Florida
+  FL|Chiefland: Central Florida
+  FL|Citra: Central Florida
+  FL|Clearwater: Central Florida
+  FL|Clermont: Central Florida
+  FL|Clewiston: Central Florida
+  FL|Cocoa: Central Florida
+  FL|Coral Springs: South Florida
+  FL|Crawfordville: North Florida
+  FL|Crestview: North Florida
+  FL|Davenport: Central Florida
+  FL|Daytona Beach: Central Florida
+  FL|Deerfield Beach: South Florida
+  FL|Deland: Central Florida
+  FL|Delray Beach: South Florida
+  FL|Deltona: Central Florida
+  FL|Dunnellon: Central Florida
+  FL|Fort Lauderdale: South Florida
+  FL|Fort Myers: Central Florida
+  FL|Fort Pierce: Central Florida
+  FL|Fort Walton Beach: North Florida
+  FL|Frostproof: Central Florida
+  FL|Gainesville: Central Florida
+  FL|Groveland: Central Florida
+  FL|Haines City: Central Florida
+  FL|Hallandale: South Florida
+  FL|Hialeah: South Florida
+  FL|Hollywood: South Florida
+  FL|Homestead: South Florida
+  FL|Immokalee: South Florida
+  FL|Jacksonville: North Florida
+  FL|Jensen Beach: Central Florida
+  FL|Key West: South Florida
+  FL|Kissimmee: Central Florida
+  FL|Lake City: North Florida
+  FL|Lake Minneola: Central Florida
+  FL|Lake Wales: Central Florida
+  FL|Lake Worth: South Florida
+  FL|Lakeland: Central Florida
+  FL|Largo: Central Florida
+  FL|Leesburg: Central Florida
+  FL|Lehigh Acres: Central Florida
+  FL|Live Oak: North Florida
+  FL|Loxahatchee: South Florida
+  FL|Madison: North Florida
+  FL|Melbourne: Central Florida
+  FL|Miami: South Florida
+  FL|Miami Gardens: South Florida
+  FL|Milton: North Florida
+  FL|Miramar: South Florida
+  FL|Monticello: North Florida
+  FL|Moore Haven: Central Florida
+  FL|Naples: South Florida
+  FL|Navarre: North Florida
+  FL|Neptune Beach: North Florida
+  FL|New Smyrna Beach: Central Florida
+  FL|Newberry: Central Florida
+  FL|Niceville: North Florida
+  FL|North Fort Myers: Central Florida
+  FL|North Palm Beach: South Florida
+  FL|Ocala: Central Florida
+  FL|Ocoee: Central Florida
+  FL|Opa Locka: South Florida
+  FL|Orange City: Central Florida
+  FL|Orange Park: Central Florida
+  FL|Orangetree: South Florida
+  FL|Orlando: Central Florida
+  FL|Oviedo: Central Florida
+  FL|Pahokee: South Florida
+  FL|Palm Beach Gardens: South Florida
+  FL|Palm Coast: Central Florida
+  FL|Palmetto: Central Florida
+  FL|Parkland: South Florida
+  FL|Pembroke Pines: South Florida
+  FL|Pensacola: North Florida
+  FL|Plant City: Central Florida
+  FL|Plantation: South Florida
+  FL|Pompano Beach: South Florida
+  FL|Ponte Vedra Beach: Central Florida
+  FL|Port Orange: Central Florida
+  FL|Port Saint Lucie: Central Florida
+  FL|Quincy: North Florida
+  FL|Rockledge: Central Florida
+  FL|Saint Augustine: Central Florida
+  FL|Saint Petersburg: Central Florida
+  FL|Sanford: Central Florida
+  FL|Santa Rosa Beach: North Florida
+  FL|Sarasota: Central Florida
+  FL|Sebring: Central Florida
+  FL|Seffner: Central Florida
+  FL|Starke: Central Florida
+  FL|Tallahassee: North Florida
+  FL|Tampa: Central Florida
+  FL|The Villages: Central Florida
+  FL|Titusville: Central Florida
+  FL|Venice: Central Florida
+  FL|Vero Beach: Central Florida
+  FL|West Palm Beach: South Florida
+  FL|Wewahitchka: North Florida
+  FL|Williston: Central Florida
+  FL|Winter Garden: Central Florida
+  FL|Winter Haven: Central Florida
+  FL|Winter Park: Central Florida
+  FL|Zephyrhills: Central Florida
+  GA|Albany: South Georgia
+  GA|Alpharetta: Metro Atlanta
+  GA|Ashburn: South Georgia
+  GA|Athens: South Georgia
+  GA|Atlanta: Metro Atlanta
+  GA|Avondale Estates: Metro Atlanta
+  GA|Bainbridge: South Georgia
+  GA|Blackshear: South Georgia
+  GA|Bloomingdale: South Georgia
+  GA|Blue Ridge: Metro Atlanta
+  GA|Bogart: South Georgia
+  GA|Bremen: Metro Atlanta
+  GA|Brunswick: South Georgia
+  GA|Buford: Metro Atlanta
+  GA|Calhoun: Metro Atlanta
+  GA|Camilla: South Georgia
+  GA|Canton: Metro Atlanta
+  GA|Carrollton: Metro Atlanta
+  GA|Cartersville: Metro Atlanta
+  GA|Cedartown: Metro Atlanta
+  GA|Chatsworth: Metro Atlanta
+  GA|Columbus: South Georgia
+  GA|Conyers: Metro Atlanta
+  GA|Cordele: South Georgia
+  GA|Covington: South Georgia
+  GA|Cumming: Metro Atlanta
+  GA|Dacula: Metro Atlanta
+  GA|Dallas: Metro Atlanta
+  GA|Dalton: Metro Atlanta
+  GA|Decatur: Metro Atlanta
+  GA|Douglas: South Georgia
+  GA|Douglasville: Metro Atlanta
+  GA|Dublin: South Georgia
+  GA|Duluth: Metro Atlanta
+  GA|Ellaville: South Georgia
+  GA|Ellenwood: Metro Atlanta
+  GA|Evans: South Georgia
+  GA|Fairburn: Metro Atlanta
+  GA|Fayetteville: South Georgia
+  GA|Fitzgerald: South Georgia
+  GA|Flowery Branch: Metro Atlanta
+  GA|Forsyth: South Georgia
+  GA|Fort Valley: South Georgia
+  GA|Franklin: Metro Atlanta
+  GA|Gainesville: Metro Atlanta
+  GA|Gray: South Georgia
+  GA|Griffin: Metro Atlanta
+  GA|Guyton: South Georgia
+  GA|Hamilton: South Georgia
+  GA|Hampton: Metro Atlanta
+  GA|Hartwell: South Georgia
+  GA|Hiram: Metro Atlanta
+  GA|Hogansville: Metro Atlanta
+  GA|Homerville: South Georgia
+  GA|Hoschton: Metro Atlanta
+  GA|Jackson: South Georgia
+  GA|Jefferson: Metro Atlanta
+  GA|Jesup: South Georgia
+  GA|Jonesboro: Metro Atlanta
+  GA|Kennesaw: Metro Atlanta
+  GA|Kingsland: South Georgia
+  GA|Lagrange: Metro Atlanta
+  GA|Lawrenceville: Metro Atlanta
+  GA|Leesburg: South Georgia
+  GA|Lilburn: Metro Atlanta
+  GA|Lincolnton: South Georgia
+  GA|Lithonia: Metro Atlanta
+  GA|Loganville: South Georgia
+  GA|Mableton: Metro Atlanta
+  GA|Macon: South Georgia
+  GA|Marietta: Metro Atlanta
+  GA|McDonough: Metro Atlanta
+  GA|Milledgeville: South Georgia
+  GA|Moultrie: South Georgia
+  GA|Mount Airy: Metro Atlanta
+  GA|Nashville: South Georgia
+  GA|Newnan: South Georgia
+  GA|Norcross: Metro Atlanta
+  GA|Pelham: South Georgia
+  GA|Powder Springs: Metro Atlanta
+  GA|Quitman: South Georgia
+  GA|Rabun Gap: Metro Atlanta
+  GA|Richmond Hill: South Georgia
+  GA|Ringgold: Metro Atlanta
+  GA|Riverdale: Metro Atlanta
+  GA|Rochelle: South Georgia
+  GA|Rome: Metro Atlanta
+  GA|Roswell: Metro Atlanta
+  GA|Savannah: South Georgia
+  GA|Sharpsburg: South Georgia
+  GA|Smyrna: Metro Atlanta
+  GA|Snellville: Metro Atlanta
+  GA|Statesboro: South Georgia
+  GA|Stockbridge: Metro Atlanta
+  GA|Stone Mountain: Metro Atlanta
+  GA|Summerville: Metro Atlanta
+  GA|Suwanee: Metro Atlanta
+  GA|Sylvania: South Georgia
+  GA|Temple: Metro Atlanta
+  GA|Thomasville: South Georgia
+  GA|Tifton: South Georgia
+  GA|Tucker: Metro Atlanta
+  GA|Tyrone: South Georgia
+  GA|Valdosta: South Georgia
+  GA|Villa Rica: Metro Atlanta
+  GA|Warner Robins: South Georgia
+  GA|Washington: South Georgia
+  GA|Watkinsville: South Georgia
+  GA|Woodstock: Metro Atlanta
+  GA|Zebulon: Metro Atlanta
+  TX|Abernathy: North Texas
+  TX|Abilene: East Texas
+  TX|Addison: North Texas
+  TX|Aledo: East Texas
+  TX|Allen: North Texas
+  TX|Amarillo: North Texas
+  TX|Andrews: Southwest Texas
+  TX|Anna: North Texas
+  TX|Argyle: North Texas
+  TX|Arlington: North Texas
+  TX|Arp: East Texas
+  TX|Athens: East Texas
+  TX|Aubrey: North Texas
+  TX|Austin: East Texas
+  TX|Azle: North Texas
+  TX|Baytown: East Texas
+  TX|Belton: East Texas
+  TX|Boerne: East Texas
+  TX|Bogata: North Texas
+  TX|Brenham: East Texas
+  TX|Brock: East Texas
+  TX|Brownwood: East Texas
+  TX|Bryan: East Texas
+  TX|Burleson: East Texas
+  TX|Burton: East Texas
+  TX|Canyon: North Texas
+  TX|Carrollton: North Texas
+  TX|Carthage: East Texas
+  TX|Cedar Hill: North Texas
+  TX|Cedar Park: East Texas
+  TX|Celina: North Texas
+  TX|Channelview: East Texas
+  TX|Cibolo: East Texas
+  TX|College Station: East Texas
+  TX|Colleyville: North Texas
+  TX|Conroe: East Texas
+  TX|Converse: Southwest Texas
+  TX|Coppell: North Texas
+  TX|Copperas Cove: East Texas
+  TX|Corpus Christi: Southwest Texas
+  TX|Crandall: North Texas
+  TX|Crockett: East Texas
+  TX|Crosby: East Texas
+  TX|Crowley: North Texas
+  TX|Cuero: Southwest Texas
+  TX|Cypress: East Texas
+  TX|Dallas: North Texas
+  TX|DeSoto: North Texas
+  TX|Decatur: North Texas
+  TX|Del Valle: East Texas
+  TX|Denton: North Texas
+  TX|Diboll: East Texas
+  TX|Dickinson: East Texas
+  TX|Duncanville: North Texas
+  TX|El Paso: Southwest Texas
+  TX|Elgin: East Texas
+  TX|Ennis: East Texas
+  TX|Euless: North Texas
+  TX|Flower Mound: North Texas
+  TX|Fort Worth: North Texas
+  TX|Franklin: East Texas
+  TX|Frisco: North Texas
+  TX|Garland: North Texas
+  TX|Georgetown: East Texas
+  TX|Gilmer: North Texas
+  TX|Gladewater: East Texas
+  TX|Grand Prairie: North Texas
+  TX|Grapevine: North Texas
+  TX|Gunter: North Texas
+  TX|Hallettsville: East Texas
+  TX|Hallsville: North Texas
+  TX|Harker Heights: East Texas
+  TX|Haslet: North Texas
+  TX|Helotes: Southwest Texas
+  TX|Henderson: East Texas
+  TX|Holland: East Texas
+  TX|Hooks: North Texas
+  TX|Houston: East Texas
+  TX|Humble: East Texas
+  TX|Huntsville: East Texas
+  TX|Hutto: East Texas
+  TX|Jacksonville: East Texas
+  TX|Jefferson: North Texas
+  TX|Justin: North Texas
+  TX|Katy: East Texas
+  TX|Keller: North Texas
+  TX|Kerrville: East Texas
+  TX|Kilgore: East Texas
+  TX|Killeen: East Texas
+  TX|Lake Dallas: North Texas
+  TX|Lampasas: East Texas
+  TX|Lancaster: North Texas
+  TX|Lewisville: North Texas
+  TX|Lexington: East Texas
+  TX|Liberty Hill: East Texas
+  TX|Lindale: East Texas
+  TX|Little Elm: North Texas
+  TX|Longview: East Texas
+  TX|Lubbock: East Texas
+  TX|Lucas: North Texas
+  TX|Lufkin: East Texas
+  TX|Luling: East Texas
+  TX|Magnolia: East Texas
+  TX|Manor: East Texas
+  TX|Mansfield: North Texas
+  TX|Manvel: East Texas
+  TX|Marshall: North Texas
+  TX|Mart: East Texas
+  TX|McKinney: North Texas
+  TX|Mcallen: Southwest Texas
+  TX|Mcgregor: East Texas
+  TX|Melissa: North Texas
+  TX|Merkel: East Texas
+  TX|Mesquite: North Texas
+  TX|Midland: Southwest Texas
+  TX|Midlothian: East Texas
+  TX|Mineral Wells: North Texas
+  TX|Mission: Southwest Texas
+  TX|Missouri City: East Texas
+  TX|Montgomery: East Texas
+  TX|Mount Pleasant: North Texas
+  TX|Nacogdoches: East Texas
+  TX|Navasota: East Texas
+  TX|New Braunfels: East Texas
+  TX|New Deal: East Texas
+  TX|New London: East Texas
+  TX|Newton: East Texas
+  TX|North Richland Hills: North Texas
+  TX|Odessa: Southwest Texas
+  TX|Pampa: North Texas
+  TX|Paradise: North Texas
+  TX|Pasadena: East Texas
+  TX|Pearland: East Texas
+  TX|Pflugerville: East Texas
+  TX|Pittsburg: North Texas
+  TX|Plano: North Texas
+  TX|Port Arthur: East Texas
+  TX|Pottsboro: North Texas
+  TX|Prosper: North Texas
+  TX|Red Oak: East Texas
+  TX|Refugio: East Texas
+  TX|Richmond: East Texas
+  TX|Rockdale: East Texas
+  TX|Rockwall: North Texas
+  TX|Round Rock: East Texas
+  TX|Rowlett: North Texas
+  TX|Sachse: North Texas
+  TX|San Angelo: East Texas
+  TX|San Antonio: Southwest Texas
+  TX|San Augustine: East Texas
+  TX|San Marcos: East Texas
+  TX|San Saba: East Texas
+  TX|Schertz: East Texas
+  TX|Shiner: East Texas
+  TX|Southlake: North Texas
+  TX|Spring: East Texas
+  TX|Spring Branch: East Texas
+  TX|Springtown: East Texas
+  TX|Stephenville: East Texas
+  TX|Sugar Land: East Texas
+  TX|Tatum: East Texas
+  TX|Teague: East Texas
+  TX|Temple: East Texas
+  TX|Tenaha: East Texas
+  TX|Texarkana: North Texas
+  TX|The Colony: North Texas
+  TX|Tomball: East Texas
+  TX|Trophy Club: North Texas
+  TX|Tyler: East Texas
+  TX|Waco: East Texas
+  TX|Wall: East Texas
+  TX|Waller: East Texas
+  TX|Waxahachie: East Texas
+  TX|Weatherford: East Texas
+  TX|Wellington: North Texas
+  TX|Wichita Falls: North Texas
+  TX|Willis: East Texas
+  TX|Wimberley: East Texas
+  TX|Wolfforth: East Texas
+  TX|Woodville: East Texas
+  TX|Wylie: North Texas
+  TX|Yoakum: Southwest Texas

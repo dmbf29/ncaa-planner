@@ -86,14 +86,14 @@ module Api
         render json: ::SeasonStudentSeasonsSerializer.new(set_season).as_json
       end
 
-      # The season's recruit pool from Dynasty Rewired (cached, see DynastyRewired::RecruitPool), each recruit
+      # The season's recruit pool from the league sync's source (cached, see LeagueSync / DynastyApi::RecruitPool), each recruit
       # with their current recruiting stage (`status`, school names as ours) and where they signed:
       #   signed_with    - the saved signing's school, else the school the latest status has them signed with
       #   signing_saved  - a signing is saved here (the owner's Sign button is offered only when not)
       #   signed_by_user - signed_with is a user-coached school (user_teams lists them, for the page's filter)
       def recruits
         season = set_season
-        pool = DynastyRewired::RecruitPool.new(season)
+        pool = LeagueSync.recruit_pool(season)
         saved = SignedRecruit.joins(college_season: :college)
                              .where(college_seasons: { season_id: season.id }, transfer: false)
                              .where.not(national_rank: nil)
@@ -112,8 +112,8 @@ module Api
           )
         end
         render json: { season: { id: season.id, year: season.year }, has_status: statuses.any?, user_teams: coached.sort, recruits: recruits }
-      rescue DynastyRewired::Client::Error => e
-        render json: { error: e.message, code: "dynasty_rewired_error" }, status: :bad_gateway
+      rescue *LeagueSync.errors => e
+        render json: { error: e.message, code: "league_sync_error" }, status: :bad_gateway
       end
 
       private

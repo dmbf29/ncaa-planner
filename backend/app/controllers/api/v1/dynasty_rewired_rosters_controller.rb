@@ -1,17 +1,17 @@
 module Api
   module V1
-    # Imports rosters from Dynasty Rewired's roster captures, one school per request since a school is one API
-    # call and a whole season would outlast a web request (see DynastyRewired::Rosters). #show lists the
-    # schools; #create checks the one named, or saves it when `apply` is true.
+    # Imports rosters from the league sync's source (LeagueSync: Dynasty API, or Dynasty Rewired), one school per
+    # request since a whole season would outlast a web request (see DynastyApi::Rosters / DynastyRewired::Rosters).
+    # #show lists the schools; #create checks the one named, or saves it when `apply` is true.
     class DynastyRewiredRostersController < BaseController
       skip_after_action :verify_policy_scoped
       skip_after_action :verify_authorized
       before_action :set_season
 
       def show
-        schools = DynastyRewired::Rosters.new(@season).schools
+        schools = LeagueSync.rosters(@season).schools
         render json: { schools: schools.map { |school| school.slice(:name, :team_id) } }
-      rescue DynastyRewired::Client::Error => e
+      rescue *LeagueSync.errors => e
         render_error(e)
       end
 
@@ -19,7 +19,7 @@ module Api
         return render json: { error: "team_id must be the numeric id from the school list" }, status: :unprocessable_entity unless params[:team_id].to_s.match?(/\A\d+\z/)
 
         apply = ActiveModel::Type::Boolean.new.cast(params[:apply])
-        school = DynastyRewired::Rosters.new(@season).refresh(name: params[:school], team_id: params[:team_id], apply: apply)
+        school = LeagueSync.rosters(@season).refresh(name: params[:school], team_id: params[:team_id], apply: apply)
         render json: {
           school: school.name,
           applied: apply,
@@ -29,7 +29,7 @@ module Api
           skipped: school.skipped,
           missing: school.missing
         }
-      rescue DynastyRewired::Client::Error => e
+      rescue *LeagueSync.errors => e
         render_error(e)
       end
 
@@ -42,7 +42,7 @@ module Api
       end
 
       def render_error(error)
-        render json: { error: error.message, code: "dynasty_rewired_error" }, status: :bad_gateway
+        render json: { error: error.message, code: "league_sync_error" }, status: :bad_gateway
       end
     end
   end

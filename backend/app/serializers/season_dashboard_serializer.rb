@@ -99,10 +99,18 @@ class SeasonDashboardSerializer
                           .where(week_id: @season.week_ids)
                           .includes(:week, :college_game_stats,
                                     home_college: { logo_attachment: :blob },
-                                    away_college: { logo_attachment: :blob },
-                                    student_game_stats: { student_season: %i[student college_season] })
+                                    away_college: { logo_attachment: :blob })
                           .order(:id)
                           .to_a
+  end
+
+  # game_id => the college ids with at least one player-stat row in that game, for #missing_stats?. One grouped query
+  # instead of preloading every stat line: with CPU box scores synced that's ~150 lines a game for every game.
+  def player_stat_college_ids_by_game
+    @player_stat_college_ids_by_game ||= StudentGameStat.joins(student_season: :college_season)
+                                                        .where(game_id: all_season_games.map(&:id))
+                                                        .distinct.pluck(:game_id, "college_seasons.college_id")
+                                                        .each_with_object(Hash.new { |h, k| h[k] = Set.new }) { |(game_id, college_id), ids| ids[game_id] << college_id }
   end
 
   # college_id => [Game, ...] for every game that college played in the
@@ -833,7 +841,7 @@ class SeasonDashboardSerializer
   # rows uploaded for either team. Only games that have actually been saved
   # (two CollegeGameStat rows, same bar as Game#played?) are checked; an
   # unplayed or not-yet-entered game isn't "missing", it's just not done.
-  # Reads only the already-preloaded associations, so it adds no queries.
+  # Reads the preloaded team stats and #player_stat_college_ids_by_game (one query for the season).
   def missing_stats?(game)
     return false unless game
 
@@ -841,9 +849,7 @@ class SeasonDashboardSerializer
     return false unless team_stats.size == 2
     return true if team_stats.any? { |stat| REQUIRED_COLLEGE_STAT_FIELDS.any? { |field| stat[field].nil? } }
 
-    player_college_ids = game.student_game_stats
-                             .map { |sgs| sgs.student_season.college_season.college_id }
-                             .to_set
+    player_college_ids = player_stat_college_ids_by_game[game.id]
     return true unless player_college_ids.include?(game.home_college_id)
     return true unless player_college_ids.include?(game.away_college_id)
 

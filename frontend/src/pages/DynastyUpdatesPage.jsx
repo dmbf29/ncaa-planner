@@ -5,11 +5,9 @@ import Card from "../components/Card";
 import { fetchDynasties, fetchSeason, fetchStandings, createSeason } from "../lib/apiClient";
 
 const WEEKLY_UPDATES = [
-  { key: "dynasty-rewired", label: "Sync from Dynasty Rewired", icon: "fa-solid fa-rotate", description: "Pull scores, box scores and the Top 25 straight from the game, no screenshots.", to: "/dynasty/updates/dynasty-rewired" },
-  { key: "heisman", label: "Heisman Candidates", icon: "fa-solid fa-trophy", description: "Upload the weekly Heisman Watch List screenshot.", to: "/dynasty/updates/heisman" },
+  { key: "dynasty-rewired", label: "League Sync", icon: "fa-solid fa-rotate", description: "Pull scores, every box score, the Top 25, Heisman Watch, injuries and more straight from the game, no screenshots.", to: "/dynasty/updates/dynasty-rewired" },
   { key: "coach-info", label: "Coach Info", icon: "fa-solid fa-user-tie", description: "Enter each user coach's NIL amount and job security.", to: "/dynasty/updates/coach-info" },
   { key: "recruitment-trail", label: "Recruitment Trail", icon: "fa-solid fa-file-signature", description: "Upload a team's weekly recruits.", to: "/dynasty/updates/recruitment-trail" },
-  { key: "register-injuries", label: "Register Injuries", icon: "fa-solid fa-user-injured", description: "Upload the injury report screenshots for each team.", to: "/dynasty/updates/injuries" },
 ];
 
 const MIDSEASON_UPDATES = [
@@ -32,9 +30,11 @@ const OFFSEASON_UPDATES = [
   { key: "preseason-all-americans", label: "Preseason All-Americans", icon: "fa-solid fa-people-line", description: "Upload the National/Conference All-American screenshots.", to: "/dynasty/updates/all-americans" },
 ];
 
-// Screenshot uploads that Dynasty Rewired sync and other automation now cover —
+// Screenshot uploads that the league sync and other automation now cover —
 // kept for backfills or when a sync misses something.
 const MANUAL_UPDATES = [
+  { key: "heisman", label: "Heisman Candidates", icon: "fa-solid fa-trophy", description: "Upload the weekly Heisman Watch List screenshot.", to: "/dynasty/updates/heisman" },
+  { key: "register-injuries", label: "Register Injuries", icon: "fa-solid fa-user-injured", description: "Upload the injury report screenshots for each team.", to: "/dynasty/updates/injuries" },
   { key: "games", label: "Games/Results", icon: "fa-solid fa-stopwatch", description: "Upload the weekly schedule screenshots.", to: "/dynasty/updates/schedule" },
   { key: "top25", label: "Top 25", icon: "fa-solid fa-arrow-up-right-dots", description: "Upload the weekly AP-style poll screenshots.", to: "/dynasty/updates/top25" },
   { key: "players-of-the-week", label: "Players of the Week", icon: "fa-solid fa-award", description: "Upload the weekly Players of the Week screenshots.", to: "/dynasty/updates/players-of-the-week" },

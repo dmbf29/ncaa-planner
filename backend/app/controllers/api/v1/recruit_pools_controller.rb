@@ -14,15 +14,15 @@ module Api
       end
 
       def sign
-        recruit = DynastyRewired::RecruitPool.new(@season).find(params[:rank]) or raise ActiveRecord::RecordNotFound, "No recruit with that rank"
+        recruit = LeagueSync.recruit_pool(@season).find(params[:rank]) or raise ActiveRecord::RecordNotFound, "No recruit with that rank"
         college_season = @season.college_seasons.where.not(coach_id: nil).find_by!(college_id: params[:college_id])
         week = @season.weeks.find_by!(number: params[:week_number])
 
         warnings = RecruitmentTrail::CommitService.new(college_season, week).call([ DynastyRewired::RecruitPool.signing_row(recruit) ])
         @season.touch # the dashboard payload is cached on season.updated_at
         render json: { warnings: warnings, signed_with: college_season.college.name }
-      rescue DynastyRewired::Client::Error => e
-        render json: { error: e.message, code: "dynasty_rewired_error" }, status: :bad_gateway
+      rescue *LeagueSync.errors => e
+        render json: { error: e.message, code: "league_sync_error" }, status: :bad_gateway
       end
 
       private
