@@ -319,8 +319,8 @@ class MidseasonReportCardSerializer
   end
 
   # Our teams' numbers come from their own box scores, so they're always complete and current. The conference ranks
-  # for points come from every team's final scores; the rest need the conference team-stats screenshots, and are
-  # only shown while those match the games played (see team_stats_staleness).
+  # for points come from every team's final scores; the rest from each team's latest TeamStatSnapshot (the league
+  # sync's Team Stats section), and are only shown while ours cover the games played (see team_stats_staleness).
   def team_stats_json(college_season, games_played)
     games = box_score_games(college_season)
     {
@@ -372,35 +372,35 @@ class MidseasonReportCardSerializer
 
   public
 
-  # The conference team-stats screenshots behind the non-points ranks are uploaded by hand, so they can be left from
-  # an earlier week. They're current when each coached team's saved points match its games (all of them, or the
-  # regular season and conference title game, in case the screen leaves bowls out). One entry per team that doesn't.
+  # The team stats behind the non-points ranks come from the league sync's Team Stats section, so they can be left from
+  # an earlier week if it wasn't run. They're current when each coached team's latest snapshot covers its games (all
+  # of them, or all but the postseason, for a season whose stats were taken before the bowls). One entry per team
+  # that isn't.
   def team_stats_staleness
     coached_college_seasons.filter_map do |cs|
-      played = scheduled_games(cs).select { |g| g[:played] }.sort_by { |g| g[:week].number }
-      totals = [ played, played.reject { |g| g[:week].post_season } ].map { |games| games.sum { |g| g[:result][:team_score] } }
-      next if cs.points_scored && totals.include?(cs.points_scored)
+      played = scheduled_games(cs).select { |g| g[:played] }
+      counts = [ played.size, played.reject { |g| g[:week].post_season }.size ]
+      snapshot = latest_snapshots[cs.id]
+      next if snapshot && counts.include?(snapshot.games_played)
 
-      running = 0
-      through = played.find { |g| (running += g[:result][:team_score]) == cs.points_scored }
-      { team: cs.college.name, saved_points: cs.points_scored, actual_points: totals.first,
-        through: through && week_label_for(through[:week]) }
+      { team: cs.college.name, saved_games: snapshot&.games_played, actual_games: counts.first,
+        through: snapshot&.week && week_label_for(snapshot.week) }
     end
   end
 
-  # What the podcast panel shows when the screenshots are stale: which screens to upload and why.
+  # What the podcast panel shows when the team stats are behind: what to run and why.
   def missing_inputs_message
     stale = team_stats_staleness
     return nil if stale.empty?
 
     example = stale.first
-    detail = if example[:saved_points].nil?
+    detail = if example[:saved_games].nil?
       "#{example[:team]} has none saved"
     else
       "the saved ones #{example[:through] ? "only run through #{example[:through]}" : "don't match the games played"} " \
-        "(#{example[:team]}: #{example[:saved_points]} points saved, #{example[:actual_points]} in its games)"
+        "(#{example[:team]}: #{example[:saved_games]} games saved, #{example[:actual_games]} played)"
     end
-    "Upload this season's conference team stats (offense and defense screens) first: #{detail}. " \
+    "Import this season's team stats first (Dynasty Updates → League Sync → Team Stats): #{detail}. " \
       "Every team's conference ranks for yards, touchdowns and sacks come from them."
   end
 
@@ -441,15 +441,13 @@ class MidseasonReportCardSerializer
 
   def stat_per_game_value(college_season, column)
     return score_per_game(college_season, column) if SCORE_STATS.include?(column)
-    return college_season.yards_per_play if column == :yards_per_play
 
-    total = college_season.public_send(column)
-    return nil if total.nil?
+    snapshot = latest_snapshots[college_season.id] or return nil
+    column == :yards_per_play ? snapshot.yards_per_play : snapshot.per_game(column)
+  end
 
-    played = games_played_count(college_season)
-    return nil if played.zero?
-
-    total.to_f / played
+  def latest_snapshots
+    @latest_snapshots ||= TeamStatSnapshot.latest_by_college_season(@season)
   end
 
   # Points scored or allowed a game from final scores, for any team in the conference.
@@ -476,23 +474,6 @@ class MidseasonReportCardSerializer
       end
       totals
     end
-  end
-
-  # Lightweight games-played count for conference-wide leaderboards (every
-  # team in the conference, not just ours) — deliberately mirrors the
-  # played/not-played definition in game_result above (both sides'
-  # final_score present) so this never disagrees with the
-  # games_played shown elsewhere in the same report.
-  def games_played_count(college_season)
-    @games_played_counts ||= {}
-    @games_played_counts[college_season.id] ||= college_season.games
-                                                                .includes(:college_game_stats, :week)
-                                                                .count { |g| played_game?(g) }
-  end
-
-  def played_game?(game)
-    stats = game.college_game_stats
-    stats.size == 2 && stats.all? { |s| s.final_score.present? }
   end
 
   def played_game_json(game)

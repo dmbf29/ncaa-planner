@@ -32,7 +32,6 @@ import CoachInfoUpdatePage from "./pages/CoachInfoUpdatePage";
 import CoachOutcomesUpdatePage from "./pages/CoachOutcomesUpdatePage";
 import NilSpendUpdatePage from "./pages/NilSpendUpdatePage";
 import InjuriesUpdatePage from "./pages/InjuriesUpdatePage";
-import TeamStatsUpdatePage from "./pages/TeamStatsUpdatePage";
 import DynastyRewiredSyncPage from "./pages/DynastyRewiredSyncPage";
 import SchedulingPage from "./pages/SchedulingPage";
 import SchedulingTeamPage from "./pages/SchedulingTeamPage";
@@ -96,7 +95,6 @@ function App() {
         <Route path="/dynasty/updates/players-of-the-week" element={<PlayersOfTheWeekUpdatePage />} />
         <Route path="/dynasty/updates/nil-spend" element={<NilSpendUpdatePage />} />
         <Route path="/dynasty/updates/injuries" element={<InjuriesUpdatePage />} />
-        <Route path="/dynasty/updates/team-stats" element={<TeamStatsUpdatePage />} />
         <Route path="/dynasty/updates/scheduling" element={<SchedulingPage />} />
         <Route path="/dynasty/updates/scheduling/links" element={<ScheduleLinksPage />} />
         <Route path="/schedule/:token" element={<CoachSchedulePage />} />

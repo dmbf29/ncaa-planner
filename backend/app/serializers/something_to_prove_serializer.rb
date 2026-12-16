@@ -2,8 +2,9 @@
 # last season actually went, built so the hosts can name the ONE thing each team has to fix or show. Every number
 # says what it was ranked against:
 #   - scoring ranks use the conference standings upload, which covers nearly every school, so they are national
-#   - yardage ranks use the Team Stats upload, which only some conferences have, so they are ranked only within the
-#     team's own conference that season, and only when most of that conference has them
+#   - yardage ranks use each team's latest TeamStatSnapshot of that season, ranked within the team's own conference,
+#     and only when most of that conference has them (from 2029 every team does; before that only the Sun Belt's
+#     hand-uploaded screenshots exist)
 # Facts only: the serializer picks no "weakness" itself, the hosts do.
 class SomethingToProveSerializer
   # Fewest teams with season totals that make a conference ranking worth quoting.
@@ -13,18 +14,19 @@ class SomethingToProveSerializer
   # A current roster with fewer players than this hasn't been imported yet, so nobody can be called gone.
   MIN_ROSTER = 40
 
+  # Each from a TeamStatSnapshot.
   OFFENSE = {
-    pass_yards_per_game: ->(cs, g) { cs.passing_yards.to_f / g },
-    rush_yards_per_game: ->(cs, g) { cs.rushing_yards.to_f / g },
-    total_yards_per_game: ->(cs, g) { cs.total_offensive_yards.to_f / g },
-    yards_per_play: ->(cs, _) { cs.yards_per_play.to_f },
-    pass_tds_per_game: ->(cs, g) { cs.passing_touchdowns.to_f / g }
+    pass_yards_per_game: ->(s) { s.per_game(:passing_yards) },
+    rush_yards_per_game: ->(s) { s.per_game(:rushing_yards) },
+    total_yards_per_game: ->(s) { s.per_game(:total_offensive_yards) },
+    yards_per_play: ->(s) { s.yards_per_play.to_f },
+    pass_tds_per_game: ->(s) { s.per_game(:passing_touchdowns) }
   }.freeze
   DEFENSE = {
-    total_yards_allowed_per_game: ->(cs, g) { cs.total_yards_allowed.to_f / g },
-    pass_yards_allowed_per_game: ->(cs, g) { cs.passing_yards_allowed.to_f / g },
-    rush_yards_allowed_per_game: ->(cs, g) { cs.rushing_yards_allowed.to_f / g },
-    sacks_per_game: ->(cs, g) { cs.defensive_sacks.to_f / g }
+    total_yards_allowed_per_game: ->(s) { s.per_game(:total_yards_allowed) },
+    pass_yards_allowed_per_game: ->(s) { s.per_game(:passing_yards_allowed) },
+    rush_yards_allowed_per_game: ->(s) { s.per_game(:rushing_yards_allowed) },
+    sacks_per_game: ->(s) { s.per_game(:defensive_sacks) }
   }.freeze
   LOWER_IS_BETTER = %i[total_yards_allowed_per_game pass_yards_allowed_per_game rush_yards_allowed_per_game].freeze
 
@@ -125,18 +127,26 @@ class SomethingToProveSerializer
   # Season-total ranks among the team's own conference that year, 1 = best. nil unless it has totals and enough of its
   # conference does too.
   def conference_stats(previous)
-    pool = @previous.college_seasons.select { |cs| cs.conference == previous.conference && cs.passing_yards && cs.passing_yards_allowed && played(cs).positive? }
-    return nil unless pool.include?(previous) && pool.size >= MIN_CONFERENCE_TEAMS
+    pool = @previous.college_seasons.select { |cs| cs.conference == previous.conference }.filter_map do |cs|
+      snapshot = previous_snapshots[cs.id]
+      snapshot if snapshot&.passing_yards && snapshot.passing_yards_allowed && snapshot.games_played.positive?
+    end
+    mine = pool.find { |snapshot| snapshot.college_season_id == previous.id }
+    return nil unless mine && pool.size >= MIN_CONFERENCE_TEAMS
 
     stats = OFFENSE.merge(DEFENSE).map do |name, fn|
-      value = fn.call(previous, played(previous))
-      better = pool.count do |cs|
-        other = fn.call(cs, played(cs))
+      value = fn.call(mine)
+      better = pool.count do |snapshot|
+        other = fn.call(snapshot)
         LOWER_IS_BETTER.include?(name) ? other < value : other > value
       end
       [ name, { value: value.round(name == :yards_per_play ? 1 : name == :pass_tds_per_game ? 2 : 1), rank: better + 1 } ]
     end
     { conference: previous.conference, of: pool.size, stats: stats.to_h }
+  end
+
+  def previous_snapshots
+    @previous_snapshots ||= TeamStatSnapshot.latest_by_college_season(@previous)
   end
 
   # The top rusher and passer from last season who are no longer on the roster (graduated or gone).

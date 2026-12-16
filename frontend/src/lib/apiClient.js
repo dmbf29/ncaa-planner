@@ -494,22 +494,6 @@ export const commitInjuries = (dynastyId, seasonId, rows) =>
     .post(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/commit_injuries`, { rows })
     .then((r) => r.data);
 
-export const analyzeTeamStats = (dynastyId, seasonId, files, statType) => {
-  const formData = new FormData();
-  files.forEach((file) => formData.append("images[]", file));
-  formData.append("stat_type", statType);
-  return api
-    .post(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/analyze_team_stats`, formData, {
-      headers: { "Content-Type": "multipart/form-data" },
-    })
-    .then((r) => r.data);
-};
-
-export const commitTeamStats = (dynastyId, seasonId, rows, statType) =>
-  api
-    .post(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/commit_team_stats`, { rows, statType })
-    .then((r) => r.data);
-
 export const analyzeRecruiting = (dynastyId, seasonId, files) => {
   const formData = new FormData();
   files.forEach((file) => formData.append("images[]", file));

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_16_120000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_17_120100) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -167,21 +167,6 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_16_120000) do
     t.integer "home_wins"
     t.integer "home_losses"
     t.jsonb "bye_week_ids", default: [], null: false
-    t.integer "points_scored"
-    t.integer "total_offensive_yards"
-    t.float "yards_per_play"
-    t.integer "passing_yards"
-    t.integer "passing_touchdowns"
-    t.integer "rushing_yards"
-    t.integer "rushing_touchdowns"
-    t.integer "first_downs"
-    t.integer "points_allowed"
-    t.integer "total_yards_allowed"
-    t.integer "passing_yards_allowed"
-    t.integer "rushing_yards_allowed"
-    t.integer "defensive_sacks"
-    t.integer "fumble_recoveries"
-    t.integer "defensive_interceptions"
     t.string "conference"
     t.integer "coach_outcome"
     t.bigint "offseason_coach_id"
@@ -772,6 +757,53 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_16_120000) do
     t.datetime "updated_at", null: false
   end
 
+  create_table "team_stat_snapshots", force: :cascade do |t|
+    t.bigint "college_season_id", null: false
+    t.bigint "week_id"
+    t.string "source", null: false
+    t.integer "dynasty_api_period_id"
+    t.integer "games_played", null: false
+    t.float "yards_per_play"
+    t.integer "points_scored"
+    t.integer "total_offensive_yards"
+    t.integer "passing_yards"
+    t.integer "passing_touchdowns"
+    t.integer "rushing_yards"
+    t.integer "rushing_touchdowns"
+    t.integer "first_downs"
+    t.integer "sacks_allowed"
+    t.integer "points_allowed"
+    t.integer "total_yards_allowed"
+    t.integer "passing_yards_allowed"
+    t.integer "rushing_yards_allowed"
+    t.integer "defensive_sacks"
+    t.integer "defensive_interceptions"
+    t.integer "fumble_recoveries"
+    t.integer "third_down_conversions"
+    t.integer "third_down_attempts"
+    t.integer "fourth_down_conversions"
+    t.integer "fourth_down_attempts"
+    t.integer "two_point_conversions"
+    t.integer "two_point_attempts"
+    t.integer "red_zone_trips"
+    t.integer "red_zone_touchdowns"
+    t.integer "red_zone_field_goals"
+    t.integer "red_zone_trips_allowed"
+    t.integer "red_zone_touchdowns_allowed"
+    t.integer "red_zone_field_goals_allowed"
+    t.integer "penalties"
+    t.integer "penalty_yards"
+    t.integer "giveaways"
+    t.integer "takeaways"
+    t.integer "fumbles_lost"
+    t.integer "interceptions_thrown"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["college_season_id", "week_id"], name: "index_team_stat_snapshots_on_college_season_id_and_week_id", unique: true
+    t.index ["college_season_id"], name: "index_team_stat_snapshots_on_college_season_id"
+    t.index ["week_id"], name: "index_team_stat_snapshots_on_week_id"
+  end
+
   create_table "teams", force: :cascade do |t|
     t.string "name", null: false
     t.bigint "user_id", null: false
@@ -882,6 +914,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_16_120000) do
   add_foreign_key "student_game_stats", "student_seasons"
   add_foreign_key "student_seasons", "college_seasons"
   add_foreign_key "student_seasons", "students"
+  add_foreign_key "team_stat_snapshots", "college_seasons"
+  add_foreign_key "team_stat_snapshots", "weeks"
   add_foreign_key "teams", "colleges"
   add_foreign_key "teams", "dynasties"
   add_foreign_key "teams", "users"

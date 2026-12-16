@@ -11,7 +11,6 @@ const WEEKLY_UPDATES = [
 ];
 
 const MIDSEASON_UPDATES = [
-  { key: "team-stats", label: "Team Stats", icon: "fa-solid fa-chart-gantt", description: "Upload the league-wide offense/defense stats screenshots.", to: "/dynasty/updates/team-stats" },
   { key: "bowl-projections", label: "Bowl Projections", icon: "fa-solid fa-football", description: "Track who's projected to play in each bowl/CFP game.", to: "/dynasty/updates/bowl-projections" },
 ];
 

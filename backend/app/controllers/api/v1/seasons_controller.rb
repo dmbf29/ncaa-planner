@@ -185,23 +185,6 @@ module Api
         render json: ::SeasonCoachInfoSerializer.new(@season).as_json
       end
 
-      def analyze_team_stats
-        authorize @season
-        extractor = params[:stat_type] == "defense" ? TeamStats::DefenseExtractor.new : TeamStats::OffenseExtractor.new
-        result = extractor.call(Array(params[:images]))
-        render json: result
-      rescue RubyLLM::Error => e
-        render json: { error: "AI extraction failed: #{e.message}", code: "extraction_failed" }, status: :unprocessable_entity
-      end
-
-      def commit_team_stats
-        authorize @season
-        warnings = TeamStats::CommitService.new(@season, params[:stat_type]).call(commit_rows)
-        render json: { season_id: @season.id, warnings: warnings }
-      rescue ActiveRecord::RecordInvalid => e
-        render json: { error: e.message, code: "unprocessable_entity" }, status: :unprocessable_entity
-      end
-
       def analyze_players_of_the_week
         authorize @season
         result = PlayersOfTheWeek::LocalReader.new.call(Array(params[:images]), season: @season)

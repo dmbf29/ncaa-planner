@@ -83,14 +83,6 @@ class SeasonPolicy < ApplicationPolicy
     owner?
   end
 
-  def analyze_team_stats?
-    owner?
-  end
-
-  def commit_team_stats?
-    owner?
-  end
-
   def analyze_recruiting?
     owner?
   end

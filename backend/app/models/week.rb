@@ -14,6 +14,7 @@ class Week < ApplicationRecord
   has_many :college_week_rankings, dependent: :destroy
   has_many :poll_rankings, dependent: :destroy
   has_many :heisman_candidates, dependent: :destroy
+  has_many :team_stat_snapshots, dependent: :destroy
   has_many :players_of_the_week, class_name: "PlayerOfTheWeek", dependent: :destroy
   has_many :bowl_projections, dependent: :destroy
   has_many :signed_recruits, dependent: :destroy

@@ -10,18 +10,20 @@ module DynastyApi
   #                poll before CFP_FIRST_WEEK and the CFP poll from then on.
   #   portal     - matched by name and the school left (DynastyApi::TransferPortal).
   #
-  # And three sections Dynasty Rewired didn't have:
+  # And four sections Dynasty Rewired didn't have:
   #
   #   heisman        - the Heisman Watch's top 4 for each week Dynasty API has seen (HeismanWatch)
   #   injuries       - every injured player league-wide, against the game he was hurt in (Injuries)
   #   all_americans  - national and coached conferences' All-American teams, preseason and final (AllAmericans)
+  #   team_stats     - every FBS team's season-to-date stats for each week Dynasty API has seen (TeamStats); unlike
+  #                    the rest, a week already saved is updated, since the current week's totals grow during the week
   class Sync < DynastyRewired::Sync
     BOX_SCORE_THREADS = 4
-    EXTRA_SECTIONS = %w[heisman injuries all_americans].freeze
+    EXTRA_SECTIONS = %w[heisman injuries all_americans team_stats].freeze
     SECTIONS = (DynastyRewired::Sync::SECTIONS + EXTRA_SECTIONS).freeze
 
     def preview
-      super.merge(heisman: heisman_json, injuries: injuries_json, all_americans: all_americans_json)
+      super.merge(heisman: heisman_json, injuries: injuries_json, all_americans: all_americans_json, team_stats: team_stats_json)
     end
 
     def initialize(season, client: Client.new)
@@ -40,6 +42,7 @@ module DynastyApi
       saved[:heisman] = HeismanWatch.commit(extra[:heisman]) if sections.include?("heisman")
       saved[:injuries] = Injuries.commit(extra[:injuries]) if sections.include?("injuries")
       saved[:all_americans] = AllAmericans.commit(extra[:all_americans][:rows]) if sections.include?("all_americans")
+      saved[:team_stats] = TeamStats.commit(extra[:team_stats]) if sections.include?("team_stats")
       @season.touch if (sections & EXTRA_SECTIONS).any?
       @plan = nil
       @extra = nil
@@ -78,7 +81,8 @@ module DynastyApi
       @extra ||= {
         heisman: HeismanWatch.new(@client, @season, datasets: @datasets).call,
         injuries: Injuries.new(@client, @season, datasets: @datasets).call,
-        all_americans: AllAmericans.new(@client, @season, datasets: @datasets).call
+        all_americans: AllAmericans.new(@client, @season, datasets: @datasets).call,
+        team_stats: TeamStats.new(@client, @season, datasets: @datasets).call
       }
     end
 
@@ -107,6 +111,13 @@ module DynastyApi
           { preseason: preseason, scope: scope, tier: tier, new: list.count { |row| row.status == :new } }
         end,
         unmatched: extra[:all_americans][:unmatched].size }
+    end
+
+    def team_stats_json
+      extra[:team_stats].map do |week|
+        { week_number: week.week.number, status: week.status, teams: week.rows.size,
+          new: week.new_rows.size, changed: week.changed_rows.size, unmatched: week.unmatched }
+      end
     end
 
     def player_label(student_season)
