@@ -870,10 +870,22 @@ class BigGameBreakdownMarkdownPresenter
               "A quick heads-up for listeners on other games worth knowing about, after the last pick and before the " \
               "Next Episode tease. These are NOT bets: no picks, no predictions, no analysis and no film room. For each " \
               "game: name it (with rankings), say when and where it's on, and mention the line casually if one is " \
-              "listed (\"favored by a field goal\"). About ten seconds a game, then move on.", "" ]
-    also_on.each { |entry| lines << also_on_line_text(entry) }
+              "listed (\"favored by a field goal\"). If a team's standout is listed, drop his name and one number at most " \
+              "(\"keep an eye on their back, who's already over 400 yards\"). About ten seconds a game, then move on.", "" ]
+    also_on.each do |entry|
+      lines << also_on_line_text(entry)
+      [ entry[:away], entry[:home] ].each do |team|
+        lines << "  - #{team[:name]} standout: #{also_on_standout_text(team[:standout])}" if team[:standout]
+      end
+    end
     lines << ""
     lines
+  end
+
+  # "Leon Scroggins (HB) — 38 carries for 245 yds (6.4), 3 TD in 2 games (BIG GAME last time out)"
+  def also_on_standout_text(standout)
+    tag = VERDICT_TAGS[standout[:last_game_verdict]]
+    "#{standout[:name]} (#{standout[:position]}) — #{stat_text(standout[:season_stats])}#{" (#{tag} last time out)" if tag}"
   end
 
   def also_on_line_text(entry)

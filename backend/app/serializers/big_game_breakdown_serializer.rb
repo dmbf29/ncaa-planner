@@ -962,8 +962,27 @@ class BigGameBreakdownSerializer
   end
 
   def also_on_team(college_id)
-    { name: college_seasons_by_college_id[college_id].college.name, ranking: ranking_for(college_id),
-      record: record_json(results_for(college_id)) }
+    college_season = college_seasons_by_college_id[college_id]
+    { name: college_season.college.name, ranking: ranking_for(college_id),
+      record: record_json(results_for(college_id)), standout: also_on_standout(college_season) }
+  end
+
+  # The one name to drop for a team we're not previewing: whoever has produced the most this season (the sum of his
+  # games' StudentGameStat#performance_score), with his season line and how his last game went. nil without full box
+  # scores on file (see full_stats?).
+  def also_on_standout(college_season)
+    return nil unless full_stats?(college_season.college_id)
+
+    id, _score = season_rows_by_student_season(college_season)
+                 .transform_values { |rows| rows.sum(&:performance_score) }
+                 .select { |_id, score| score.positive? }.max_by { |_id, score| score }
+    return nil unless id
+
+    player = college_season.student_seasons.includes(:student).find(id)
+    rows = season_rows_by_student_season(college_season)[id]
+    last = player_last_game_json(player)
+    { name: player.student.name, position: player.position,
+      season_stats: PlayerSeasonStats.from_rows(rows), last_game_verdict: last&.dig(:verdict) }
   end
 
   # The house line for a game we're not betting, or nil when a team can't be
