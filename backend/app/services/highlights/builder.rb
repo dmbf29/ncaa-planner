@@ -60,6 +60,17 @@ module Highlights
       moments(merged_windows)
     end
 
+    # The clips, in order: [{ start:, finish:, events: [{ time:, label:, ... }] }] in recording seconds (Highlights::Classic
+    # cuts and narrates them one by one).
+    def windows
+      @windows ||= merged_windows
+    end
+
+    # Cuts one clip of the recording (recording seconds) to `path`.
+    def cut_clip(window, path)
+      cut(window, path)
+    end
+
     private
 
     def source

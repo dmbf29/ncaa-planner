@@ -1,0 +1,78 @@
+<%# Highlights::Classic intro card: both teams stacked, away on top, in an early-2000s studio-graphics style. 1280x720. -%>
+<% away, home = data.values_at(:away, :home) -%>
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { width: 1280px; height: 720px; overflow: hidden; position: relative; font-family: Impact, "Arial Black", sans-serif;
+         background: radial-gradient(ellipse at 50% 38%, #ffcf6a 0%, #f39a2c 30%, #c9531c 62%, #5b1d14 100%); }
+  /* light rays fanning out from behind the bars */
+  .rays { position: absolute; inset: -200px; opacity: .35;
+          background: repeating-conic-gradient(from 0deg at 50% 45%, rgba(255,240,200,.55) 0deg 4deg, transparent 4deg 13deg); }
+  .glow { position: absolute; inset: 0; background: radial-gradient(circle at 50% 45%, rgba(255,255,220,.45), transparent 45%); }
+  /* chrome truss columns down each side */
+  .truss { position: absolute; top: 0; bottom: 44px; width: 120px;
+           background:
+             linear-gradient(90deg, #1b1f6b 0 8px, transparent 8px calc(100% - 8px), #1b1f6b calc(100% - 8px)),
+             repeating-linear-gradient(135deg, transparent 0 22px, rgba(120,220,255,.9) 22px 26px, transparent 26px 48px),
+             repeating-linear-gradient(45deg, transparent 0 22px, rgba(220,120,255,.85) 22px 26px, transparent 26px 48px),
+             linear-gradient(180deg, #3d2a9e, #c0377c 50%, #3d2a9e);
+           box-shadow: inset 0 0 18px rgba(0,0,0,.6), 0 0 24px rgba(0,0,0,.45); }
+  .truss.left { left: 18px; } .truss.right { right: 18px; }
+  .eyebrow { position: absolute; top: 38px; left: 0; right: 0; text-align: center; color: #fff; font-size: 30px; letter-spacing: 6px;
+             text-shadow: 0 3px 0 #000, 0 0 16px rgba(0,0,0,.6); font-style: italic; }
+  .row { position: absolute; left: 160px; right: 160px; height: 200px; }
+  .row.away { top: 96px; } .row.home { top: 372px; }
+  .bar { position: absolute; left: 0; right: 0; top: 0; height: 168px; background: linear-gradient(180deg, rgba(20,10,8,.92), rgba(45,20,12,.88));
+         border-top: 3px solid rgba(255,220,160,.5); box-shadow: 0 10px 30px rgba(0,0,0,.55); }
+  .rank { position: absolute; left: -22px; top: 52px; width: 82px; height: 92px; background: linear-gradient(180deg,#fff,#d8d8d8); color: #111;
+          font-size: 58px; line-height: 92px; text-align: center; border-radius: 8px 0 0 8px; box-shadow: 0 4px 0 #000; }
+  .name { position: absolute; left: 78px; top: 34px; right: 260px; color: #fff; font-size: 104px; line-height: 110px; letter-spacing: -1px;
+          white-space: nowrap; transform: skewX(-6deg); text-shadow: 4px 4px 0 #000, 0 0 2px #000; }
+  .record { position: absolute; left: 84px; top: 140px; color: #ffd27a; font-size: 24px; letter-spacing: 3px; font-family: "Arial Black", sans-serif; }
+  .pill { position: absolute; left: -22px; top: 182px; width: 460px; height: 30px; border-radius: 0 16px 16px 0;
+          background: linear-gradient(180deg, #fff, #cfcfcf); box-shadow: 0 3px 0 rgba(0,0,0,.6); }
+  .rail { position: absolute; left: 460px; right: 0; top: 188px; height: 16px;
+          background: repeating-linear-gradient(120deg, #111 0 10px, #e8e8e8 10px 14px, #111 14px 30px); opacity: .85; }
+  .tile { position: absolute; right: 18px; top: -6px; width: 236px; height: 180px; border-radius: 14px; display: flex; align-items: center;
+          justify-content: center; box-shadow: 0 6px 18px rgba(0,0,0,.6), inset 0 0 0 4px rgba(255,255,255,.25); overflow: hidden; }
+  .tile::after { content: ""; position: absolute; inset: 0; background: linear-gradient(135deg, rgba(255,255,255,.45), transparent 45%); }
+  .tile img { max-width: 78%; max-height: 80%; filter: drop-shadow(0 4px 4px rgba(0,0,0,.5)); position: relative; z-index: 1; }
+  .tile .abbrev { color: #fff; font-size: 64px; }
+  .at { position: absolute; top: 318px; left: 0; right: 0; text-align: center; color: #fff; font-size: 36px; font-style: italic;
+        text-shadow: 0 3px 0 #000; letter-spacing: 4px; }
+  .bug { position: absolute; right: 160px; bottom: 58px; width: 74px; height: 74px; border-radius: 50%; overflow: hidden;
+         border: 3px solid #fff; box-shadow: 0 4px 10px rgba(0,0,0,.6); }
+  .bug img { width: 100%; height: 100%; object-fit: cover; }
+  .ticker { position: absolute; left: 0; right: 0; bottom: 0; height: <%= TICKER_HEIGHT %>px; background: linear-gradient(180deg, #7d1010, #3c0606);
+            border-top: 2px solid #e0b070; }
+  .ticker .label { position: absolute; left: 0; top: 0; bottom: 0; width: <%= TICKER_LABEL_WIDTH %>px; background: linear-gradient(180deg, #2a0303, #120101);
+                   color: #fff; font-size: 24px; line-height: <%= TICKER_HEIGHT %>px; text-align: center; font-style: italic; letter-spacing: 2px;
+                   border-right: 3px solid #e0b070; }
+  .scan { position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(0,0,0,.07) 0 1px, transparent 1px 3px); }
+</style>
+</head>
+<body>
+  <div class="rays"></div><div class="glow"></div>
+  <div class="truss left"></div><div class="truss right"></div>
+  <div class="eyebrow"><%= h(data[:week_label].upcase) %> &middot; <%= @game.week.season.year %></div>
+  <% [ [away, "away"], [home, "home"] ].each do |team, side| -%>
+  <div class="row <%= side %>">
+    <div class="bar"></div>
+    <% if team[:rank] %><div class="rank"><%= team[:rank] %></div><% end %>
+    <div class="name" style="<%= 'font-size: 88px;' if team[:short].length > 12 %>"><%= h(team[:short].upcase) %></div>
+    <div class="record"><%= team[:record_before] %> &middot; <%= h(team[:conference].to_s.upcase) %></div>
+    <div class="pill"></div><div class="rail"></div>
+    <div class="tile" style="background: <%= team[:primary] %>;">
+      <% if team[:logo] %><img src="<%= file_url(team[:logo]) %>"><% else %><span class="abbrev"><%= h(team[:abbrev]) %></span><% end %>
+    </div>
+  </div>
+  <% end -%>
+  <div class="at">AT</div>
+  <div class="bug"><img src="<%= file_url(Podcast::Show::COVER_SOURCE) %>"></div>
+  <div class="ticker"><div class="label"><%= h(data[:week_label].upcase) %></div></div>
+  <div class="scan"></div>
+</body>
+</html>

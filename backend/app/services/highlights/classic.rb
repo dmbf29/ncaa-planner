@@ -1,0 +1,508 @@
+require "open3"
+
+module Highlights
+  # Local-only prototype: a game's highlights redone as a late-'90s/early-2000s TV highlight segment. An intro card with
+  # both teams, the same clips Highlights::Builder cuts (untouched) with an anchor's voice-over and the game audio ducked
+  # under it, then a final scoreboard card with each team's leaders, both with a scrolling ticker of the week's scores.
+  #
+  # The anchor is an original character in that style (no real broadcaster's voice or catchphrases): Gemini voice
+  # Umbriel, script by the default RubyLLM model from the play log's clip labels, the drive chart and the box score.
+  # Players are named only where the stats leave no doubt (a team's only kicker on a field goal, the one player whose
+  # longest run or catch matches a play's yards).
+  #
+  # Everything is cached in WORK_DIR/game-<id> (script.json, voice/*.wav, the cards, the cut clips), so a re-render
+  # after a tweak doesn't pay for the script or the voice again; delete a file to redo that step.
+  class Classic
+    WORK_DIR = Rails.root.join("tmp", "classic")
+    WIDTH = 1280
+    HEIGHT = 720
+    FPS = "30000/1001"
+    TICKER_HEIGHT = 44
+    TICKER_LABEL_WIDTH = 150
+    TICKER_SPEED = 150 # px per second
+    WORDS_PER_SECOND = 3.0 # Umbriel reading as an anchor
+    MAX_TEMPO = 1.25 # a line a little too long for its clip is sped up, never more than this
+    LINE_DELAY = 0.3 # earliest the anchor starts in a clip (seconds)
+    PAYOFF_AFTER_WHISTLE = 0.8 # a line ends this long after the clip's last play is over
+    MUSIC = Rails.root.join("..", "pod", "raw_audio", "podcast_intro_outro.mp3").expand_path
+    VOICE = {
+      "ANCHOR" => {
+        name: "Anchor", voice: "Umbriel",
+        style: "a fast, punchy late-1990s sports highlight-show anchor: playful, theatrical and a little cheesy, " \
+               "with big energy that builds to a shout on the payoff of a big play"
+      }
+    }.freeze
+
+    def initialize(game)
+      @game = game
+      @dir = WORK_DIR.join("game-#{game.id}")
+      FileUtils.mkdir_p(@dir.join("voice"))
+    end
+
+    def call(output = @dir.join("classic.mp4"))
+      segments = []
+      segments << card_segment("intro", script["open"], music: true, min_seconds: 6)
+      windows.each_with_index { |window, index| segments << clip_segment(window, index) }
+      segments << card_segment("final", script["close"], min_seconds: 11)
+      join(segments, output)
+      output
+    end
+
+    def script
+      @script ||= begin
+        path = @dir.join("script.json")
+        unless path.exist?
+          chat = RubyLLM.chat.with_schema(script_schema)
+          reply = parse(chat.ask(script_prompt).content)
+          problems = name_problems(reply)
+          if problems.any?
+            warn "Rewriting: #{problems.join('; ')}"
+            reply = parse(chat.ask("Fix these lines and return the whole script again: #{problems.join('; ')}").content)
+            leftover = name_problems(reply)
+            raise "The script still names players it can't: #{leftover.join('; ')}" if leftover.any?
+          end
+          path.write(JSON.pretty_generate(reply))
+        end
+        JSON.parse(path.read)
+      end
+    end
+
+    def script_prompt
+      clips = windows.each_with_index.map do |window, index|
+        seconds = window[:finish] - window[:start]
+        budget = [ ((seconds - 1.2) * WORDS_PER_SECOND).floor, 30 ].min
+        "#{index}. #{seconds.round(1)} s clip, at most #{budget} words: #{window[:events].map { |event| event[:label] }.join(' / ')}. " \
+          "#{clip_facts(window)}"
+      end
+      <<~PROMPT
+        You're writing the voice-over for a college football highlight segment in the style of a late-1990s / early-2000s
+        TV highlight show: one anchor, quick and punchy, playful, theatrical, fond of puns, nicknames and rhythm, with
+        big energy on the payoff. The anchor is an ORIGINAL character: don't use any real broadcaster's catchphrases or
+        signature calls (no "boo-yah", no "back, back, back", no "he could go all the way", no "cooler than the other
+        side of the pillow"); invent your own lines. Never name a real broadcaster or network.
+
+        The game: #{facts}
+
+        The segment, in order:
+        - "open": over an intro card showing both teams (about 7 seconds, 16-22 words): set the scene, tease the drama,
+          don't give away the final score.
+        - "clips": one line per highlight clip below, in order (exactly #{windows.size} strings). Each clip starts about
+          2.5 seconds before the snap, so the line should set up the play and land the payoff as it happens. Stay under
+          each clip's word limit; a shorter line that leaves room for the crowd is better than a crammed one, and an
+          empty string is fine for a clip that speaks for itself. A clip label like "Q2 4:55" is the quarter and clock;
+          scores after "-" are the score after the play (use them, don't recompute).
+        - "close": over the final scoreboard card (about 10 seconds, 24-30 words): the final, the hero, and a send-off.
+
+        Facts only from what's given here. Each clip says who may be named ("Name: ..."); in a clip that says "Name: nobody",
+        name no player at all, not even the quarterback, and don't say whether it was a run or a pass ("a thirty-six-yard
+        gain", "they rip off thirty-six", "the Eagles bust loose" are fine). Never invent: kick distances not given, hash
+        marks, crowd sizes, weather, timeouts, injuries, play types, formations or records. Talk about the team ("the
+        Eagles", "the Tide") and what happened. Every touchdown is followed by its extra point; you don't
+        need to mention kicks after touchdowns. Write numbers as words where a broadcaster would say them ("fourth and
+        inches", "thirty-six yards"). No stage directions, no sound effects, no emoji.
+
+        Highlight clips:
+        #{clips.join("\n")}
+      PROMPT
+    end
+
+    private
+
+    def parse(reply)
+      reply = JSON.parse(reply) if reply.is_a?(String)
+      raise "The script has #{reply['clips'].size} clip lines for #{windows.size} clips" unless reply["clips"].size == windows.size
+
+      reply
+    end
+
+    # "Name: ..." for one clip: who the stats say made the play, worked out here rather than left to the writer. A field
+    # goal is the team's only kicker's (with the distance when he made just one); a gain or touchdown is the one player on
+    # that team whose longest run or catch is exactly that many yards. Anyone else: nobody.
+    def clip_facts(window)
+      named = window[:events].filter_map { |event| play_credit(event) }
+      named.any? ? "Name: #{named.join('; ')}" : "Name: nobody"
+    end
+
+    def play_credit(event)
+      play = play_at(event[:time])
+      return nil unless play
+
+      team = data.values_at(:away, :home).find { |t| t[:name] == offense_team(play) }
+      return nil unless team
+
+      if play["result"] == "field goal" || event[:label].include?("field goal")
+        kicker = team[:kicker_rows].one? && team[:kicker_rows].first
+        return nil unless kicker
+
+        made = kicker.kicking_fgm.to_i
+        "#{kicker.student_season.student.name} kicked it#{" (#{kicker.kicking_fg_longest} yards)" if made == 1}"
+      elsif play["yards"].to_i >= 15
+        yards = play["yards"].to_i
+        # a second play by this team of the same length could be the longest instead: then it's nobody's
+        return nil if plays.count { |other| other["kind"] == "scrimmage" && other["side"] == play["side"] && other["yards"].to_i == yards } > 1
+
+        touchdown = play["result"] == "touchdown"
+        matches = team[:longest_rows].select { |row| row[:yards] == yards && (!touchdown || row[:tds].positive?) }
+        matches.one? ? "#{matches.first[:name]} (his #{yards}-yard #{matches.first[:kind]})" : nil
+      end
+    end
+
+    # Every player named in the script must be named in his own clip's facts (or in the open/close, where the box
+    # score leaders and kickers may be mentioned).
+    def name_problems(reply)
+      everyone = data.values_at(:away, :home).flat_map { |team| team[:roster_names] }
+      allowed_anywhere = data.values_at(:away, :home).flat_map { |team| team[:leaders].map { |l| l[:full_name] } + team[:kicker_rows].map { |r| r.student_season.student.name } }
+      problems = []
+      reply["clips"].each_with_index do |line, index|
+        allowed = clip_facts(windows[index])
+        everyone.each do |name|
+          last = name.split.reject { |part| part.match?(/\A(Jr\.?|Sr\.?|I{2,3}|IV)\z/) }.last
+          next unless last && line.match?(/\b#{Regexp.escape(last)}\b/i) && !allowed.include?(name)
+
+          problems << "clip #{index} names #{name}, but its facts say #{allowed}"
+        end
+      end
+      [ reply["open"], reply["close"] ].each do |line|
+        everyone.each do |name|
+          last = name.split.last
+          problems << "the open/close names #{name}, who isn't a leader or kicker" if line.match?(/\b#{Regexp.escape(last)}\b/i) && !allowed_anywhere.include?(name)
+        end
+      end
+      problems
+    end
+
+    def plays
+      @plays ||= begin
+        summary = @game.scoring_summary
+        JSON.parse(GameScoring::PlayLog.path(summary["source"]).read)["plays"]
+      end
+    end
+
+    def play_at(time)
+      plays.find { |play| play["snap"].to_f == time.to_f }
+    end
+
+    def offense_team(play)
+      home_is_left = @game.scoring_summary["home_is_left"]
+      (play["side"] == "L") == home_is_left ? @game.home_college.name : @game.away_college.name
+    end
+
+    def builder
+      @builder ||= Builder.new(@game)
+    end
+
+    # Builder's clips, cached in windows.json: working them out checks each clip's ending for menus, which is slow.
+    def windows
+      @windows ||= begin
+        path = @dir.join("windows.json")
+        path.write(JSON.generate(builder.windows)) unless path.exist?
+        JSON.parse(path.read, symbolize_names: true)
+      end
+    end
+
+    def script_schema
+      Class.new(RubyLLM::Schema) do
+        string :open, description: "Voice-over for the intro card"
+        array :clips, of: :string, description: "One voice-over line per highlight clip, in order (may be empty)"
+        string :close, description: "Voice-over for the final scoreboard card"
+      end
+    end
+
+    # Everything the writer may use, as plain text.
+    def facts
+      away, home = data.values_at(:away, :home)
+      lines = []
+      lines << "#{away[:name]} (#{away[:conference]}, #{away[:record_before]} coming in) at #{home[:name]} (#{home[:conference]}, " \
+               "#{home[:record_before]} coming in), #{data[:week_label]} of the #{@game.week.season.year} season." \
+               "#{" #{away[:name]} ranked No. #{away[:rank]}." if away[:rank]}#{" #{home[:name]} ranked No. #{home[:rank]}." if home[:rank]}"
+      lines << "Final: #{data[:winner][:name]} #{data[:winner][:score]}, #{data[:loser][:name]} #{data[:loser][:score]}."
+      [ away, home ].each do |team|
+        lines << "#{team[:name]}: #{team[:box]} Leaders: #{team[:leaders].map { |leader| "#{leader[:full_name]} #{leader[:line]}" }.join('; ')}."
+        lines << "#{team[:name]} field goals: #{team[:kickers].join(', ')}." if team[:kickers].any?
+      end
+      lines << data[:last_meeting]
+      chart = GameScoring::DriveChart.for_game(@game).text
+      lines << chart if chart
+      lines.compact.join("\n")
+    end
+
+    # ---- data ---------------------------------------------------------------------------------------------------------
+
+    def data
+      @data ||= begin
+        stats = @game.college_game_stats.index_by(&:college_id)
+        raise "Game #{@game.id} has no box score yet" unless stats.size == 2
+
+        away = team_data(@game.away_college, stats)
+        home = team_data(@game.home_college, stats)
+        winner, loser = away[:score] > home[:score] ? [ away, home ] : [ home, away ]
+        winner[:won] = true
+        week = @game.week
+        { away: away, home: home, winner: winner, loser: loser,
+          week_label: week.name.presence || "Week #{week.number}", ticker: ticker, last_meeting: last_meeting }
+      end
+    end
+
+    def team_data(college, stats)
+      mine = stats[college.id]
+      theirs = stats.values.find { |stat| stat.college_id != college.id }
+      players = @game.student_game_stats.includes(student_season: [ :student, { college_season: :college } ])
+                     .select { |row| row.student_season.college_season.college_id == college.id }
+      colors = Podcast::Cover.team_colors.fetch(college.name, Podcast::Cover::FALLBACK_COLORS)
+      wins, losses = record(college, before: true)
+      after_wins, after_losses = record(college, before: false)
+      {
+        name: college.name, short: college.alternate_name.presence || college.name, abbrev: college.abbrev.to_s.upcase,
+        conference: college.conference, rank: rank(college), score: mine.final_score.to_i,
+        record_before: "#{wins}-#{losses}", record_after: "#{after_wins}-#{after_losses}",
+        primary: colors["primary"], secondary: colors["secondary"], logo: logo(college),
+        total_yards: mine.total_offense.to_i, rush_yards: mine.rushing_yards.to_i, pass_yards: mine.passing_yards.to_i,
+        turnovers: mine.turnovers.to_i,
+        box: "#{mine.total_offense} total yards (#{mine.rushing_yards} rushing, #{mine.passing_yards} passing), " \
+             "#{mine.turnovers.to_i} turnovers, by quarter #{(1..4).map { |q| mine.public_send("points_in_quarter_#{q}").to_i }.join('-')}" \
+             "#{", allowed #{theirs.final_score}" if theirs}.",
+        leaders: leaders(players), kickers: kickers(players), next_game: next_game(college),
+        kicker_rows: players.select { |row| row.kicking_fga.to_i.positive? },
+        longest_rows: players.flat_map { |row| longest_rows(row) },
+        roster_names: players.map { |row| row.student_season.student.name }
+      }
+    end
+
+    def leaders(players)
+      passer = players.select { |row| row.passing_attempts.to_i.positive? }.max_by { |row| row.passing_yards.to_i }
+      rusher = players.select { |row| row.rushing_carries.to_i.positive? }.max_by { |row| row.rushing_yards.to_i }
+      catcher = players.select { |row| row.receiving_receptions.to_i.positive? }.max_by { |row| row.receiving_yards.to_i }
+      [
+        passer && leader(passer, "#{passer.passing_completions}-#{passer.passing_attempts}, #{passer.passing_yards} yds" \
+                                 "#{tds(passer.passing_tds)}#{", #{passer.passing_interceptions} INT" if passer.passing_interceptions.to_i.positive?}"),
+        rusher && leader(rusher, "#{rusher.rushing_carries} car, #{rusher.rushing_yards} yds#{tds(rusher.rushing_tds)}"),
+        catcher && leader(catcher, "#{catcher.receiving_receptions} rec, #{catcher.receiving_yards} yds#{tds(catcher.receiving_tds)}")
+      ].compact
+    end
+
+    def leader(row, line)
+      name = row.student_season.student.name
+      first, *rest = name.split
+      { full_name: name, short_name: rest.any? ? "#{first[0]}. #{rest.join(' ')}" : name, line: line }
+    end
+
+    def tds(count)
+      count = count.to_i
+      return "" if count.zero?
+
+      count == 1 ? ", TD" : ", #{count} TD"
+    end
+
+    def kickers(players)
+      players.select { |row| row.kicking_fga.to_i.positive? }.map do |row|
+        "#{row.student_season.student.name} #{row.kicking_fgm}/#{row.kicking_fga} (long #{row.kicking_fg_longest})" \
+          "#{' - the team\'s only kicker, so every field goal is his' if players.count { |r| r.kicking_fga.to_i.positive? } == 1}"
+      end
+    end
+
+    def longest_rows(row)
+      name = row.student_season.student.name
+      [ ({ name: name, kind: "run", yards: row.rushing_longest.to_i, tds: row.rushing_tds.to_i } if row.rushing_longest.to_i.positive?),
+        ({ name: name, kind: "catch", yards: row.receiving_longest.to_i, tds: row.receiving_tds.to_i } if row.receiving_longest.to_i.positive?) ].compact
+    end
+
+    def season_games
+      @season_games ||= Game.joins(:week).where(weeks: { season_id: @game.week.season_id })
+                            .includes(:week, :college_game_stats, :home_college, :away_college).to_a
+    end
+
+    # [wins, losses] before this game (before: true) or through it.
+    def record(college, before:)
+      results = season_games.select do |game|
+        [ game.home_college_id, game.away_college_id ].include?(college.id) && game.college_game_stats.size == 2 &&
+          (before ? game.week.number < @game.week.number : game.week.number <= @game.week.number)
+      end.map do |game|
+        mine = game.college_game_stats.find { |stat| stat.college_id == college.id }.final_score.to_i
+        theirs = game.college_game_stats.find { |stat| stat.college_id != college.id }.final_score.to_i
+        mine > theirs
+      end
+      [ results.count(true), results.count(false) ]
+    end
+
+    def rank(college)
+      CollegeWeekRanking.find_by(week_id: @game.week_id, college_id: college.id)&.ranking
+    end
+
+    def next_game(college)
+      game = season_games.select { |g| [ g.home_college_id, g.away_college_id ].include?(college.id) && g.week.number > @game.week.number }
+                         .min_by { |g| g.week.number }
+      return nil unless game
+
+      home = game.home_college_id == college.id
+      opponent = home ? game.away_college : game.home_college
+      "#{home ? 'vs' : 'at'} #{opponent.alternate_name.presence || opponent.name}"
+    end
+
+    def last_meeting
+      ids = [ @game.home_college_id, @game.away_college_id ]
+      game = Game.joins(week: :season).where(home_college_id: ids, away_college_id: ids).where.not(id: @game.id)
+                 .where(seasons: { dynasty_id: @game.week.season.dynasty_id })
+                 .where("seasons.year < ?", @game.week.season.year).includes(:college_game_stats, week: :season)
+                 .select { |g| g.college_game_stats.size == 2 }.max_by { |g| [ g.week.season.year, g.week.number ] }
+      return "First-ever meeting between these two." unless game
+
+      stats = game.college_game_stats.sort_by { |stat| -stat.final_score.to_i }
+      winner = College.find(stats.first.college_id)
+      "#{winner.name} won the last meeting #{stats.map(&:final_score).join('-')} in #{game.week.season.year}."
+    end
+
+    def ticker
+      ranks = CollegeWeekRanking.where(week_id: @game.week_id).pluck(:college_id, :ranking).to_h
+      @game.week.games.includes(:college_game_stats, :home_college, :away_college).filter_map do |game|
+        next if game.id == @game.id || game.college_game_stats.size != 2
+        next if [ game.home_college, game.away_college ].any? { |college| college.abbrev.to_s.start_with?("FCS") }
+
+        score = ->(college) { game.college_game_stats.find { |stat| stat.college_id == college.id }.final_score }
+        label = ->(college) { "#{"#{ranks[college.id]} " if ranks[college.id]}#{(college.alternate_name.presence || college.name).upcase}" }
+        { text: "#{label.(game.away_college)} #{score.(game.away_college)}   #{label.(game.home_college)} #{score.(game.home_college)}",
+          ranked: [ game.home_college_id, game.away_college_id ].any? { |id| ranks[id] } }
+      end.sort_by { |item| item[:ranked] ? 0 : 1 }.first(24).map { |item| item[:text] }
+    end
+
+    def logo(college)
+      Podcast::Cover.new(out_path: @dir.join("unused.png").to_s).send(:logo_file, college)
+    end
+
+    # ---- graphics -----------------------------------------------------------------------------------------------------
+
+    def render_card(name, transparent: false, width: WIDTH, height: HEIGHT)
+      png = @dir.join("#{name}.png")
+      html = @dir.join("#{name}.html")
+      template = File.read(File.expand_path("classic_#{name}.html.erb", __dir__))
+      html.write(ERB.new(template, trim_mode: "-").result(binding))
+      flags = [ "--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=1",
+                "--allow-file-access-from-files", "--window-size=#{width},#{height}", "--virtual-time-budget=3000",
+                "--screenshot=#{png}" ]
+      flags << "--default-background-color=00000000" if transparent
+      _out, err, status = Open3.capture3(Podcast::Cover::CHROME, *flags, "file://#{html}")
+      raise "Chrome failed to render #{name}: #{err}" unless status.success? && png.exist?
+
+      png
+    end
+
+    def ticker_strip
+      @ticker_strip ||= begin
+        @strip_width = [ data[:ticker].sum { |text| text.size * 13 + 60 } + 200, 1400 ].max
+        render_card("ticker", transparent: true, width: @strip_width, height: TICKER_HEIGHT)
+      end
+    end
+
+    def file_url(path) = "file://#{ERB::Util.url_encode(path.to_s).gsub('%2F', '/')}"
+
+    def h(text) = ERB::Util.h(text)
+
+    # ---- voice --------------------------------------------------------------------------------------------------------
+
+    def voice(name, text)
+      return nil if text.blank?
+
+      path = @dir.join("voice", "#{name}.wav")
+      unless path.exist?
+        File.binwrite(path, Podcast::GeminiSpeech.call([ { speaker: "ANCHOR", text: text } ], speakers: VOICE))
+      end
+      path
+    end
+
+    def duration(path)
+      out, = Open3.capture2("ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path.to_s)
+      out.to_f
+    end
+
+    # ---- video --------------------------------------------------------------------------------------------------------
+
+    # A graphics card held while the anchor reads, the ticker scrolling along the bottom; a little noise for that
+    # broadcast-tape look.
+    def card_segment(name, line, music: false, min_seconds: 6)
+      card = render_card(name)
+      strip = ticker_strip
+      narration = voice(name, line)
+      seconds = [ (narration ? duration(narration) + 1.6 : 0), min_seconds ].max
+      out = @dir.join("segment_#{name}.mp4")
+      silent = @dir.join("segment_#{name}_video.mp4")
+      label_y = HEIGHT - TICKER_HEIGHT
+      video = "[0:v]split[bg][cut];[cut]crop=#{TICKER_LABEL_WIDTH}:#{TICKER_HEIGHT}:0:#{label_y}[label];" \
+              "[bg][1:v]overlay=x='#{WIDTH}-t*#{TICKER_SPEED}':y=#{label_y}:eof_action=pass[moving];[moving][label]overlay=0:#{label_y}," \
+              "noise=alls=7:allf=t,fade=t=in:st=0:d=0.3,fade=t=out:st=#{(seconds - 0.3).round(2)}:d=0.3,format=yuv420p[v]"
+      # Step 1, the picture alone: the looped card and ticker, cut to length.
+      run("ffmpeg", "-nostdin", "-v", "error", "-y", "-loop", "1", "-framerate", FPS, "-i", card.to_s,
+          "-loop", "1", "-framerate", FPS, "-i", strip.to_s, "-filter_complex", video, "-map", "[v]", "-an",
+          "-t", seconds.round(3).to_s, "-r", FPS, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", silent.to_s)
+      # Step 2, the sound: the anchor (and the music bed under the intro), padded with silence to the picture's length.
+      inputs = []
+      parts = []
+      if narration
+        inputs += [ "-i", narration.to_s ]
+        parts << "[#{inputs.count('-i')}:a]aresample=48000,pan=stereo|c0=c0|c1=c0,volume=1.6,adelay=500|500[voice]"
+      end
+      if music && MUSIC.exist?
+        inputs += [ "-i", MUSIC.to_s ]
+        parts << "[#{inputs.count('-i')}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:#{seconds.round(3)},volume=0.18," \
+                 "afade=t=out:st=#{(seconds - 1.2).round(2)}:d=1.2[music]"
+      end
+      labels = parts.map { |part| part[/\[(\w+)\]\z/, 1] }
+      audio = if labels.empty?
+        "anullsrc=r=48000:cl=stereo,atrim=0:#{seconds.round(3)}[a]"
+      else
+        "#{parts.join(';')};#{labels.map { |l| "[#{l}]" }.join}amix=inputs=#{labels.size}:duration=longest:normalize=0,apad=whole_dur=#{seconds.round(3)},atrim=0:#{seconds.round(3)}[a]"
+      end
+      run("ffmpeg", "-nostdin", "-v", "error", "-y", "-i", silent.to_s, *inputs, "-filter_complex", audio,
+          "-map", "0:v", "-map", "[a]", "-t", seconds.round(3).to_s, "-c:v", "copy",
+          "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", out.to_s)
+      out
+    end
+
+    # One highlight clip as Builder cuts it, the anchor's line over it and the game audio ducked while he talks.
+    def clip_segment(window, index)
+      raw = @dir.join(format("clip%02d.mp4", index))
+      builder.cut_clip(window, raw.to_s) unless raw.exist?
+      out = @dir.join(format("segment_clip%02d.mp4", index))
+      narration = voice(format("clip%02d", index), script["clips"][index])
+      unless narration
+        run("ffmpeg", "-nostdin", "-v", "error", "-y", "-i", raw.to_s, "-vf", "format=yuv420p", *encode, out.to_s)
+        return out
+      end
+
+      clip_seconds = duration(raw)
+      spoken = duration(narration)
+      room = clip_seconds - LINE_DELAY - 0.5
+      tempo = (spoken / room).clamp(1.0, MAX_TEMPO)
+      warn "clip #{index}: the line runs #{(spoken / tempo - room).round(1)} s past its clip" if spoken / tempo > room + 0.05
+      delay = (line_start(window, spoken / tempo, clip_seconds) * 1000).round
+      audio = "[1:a]aresample=48000,pan=stereo|c0=c0|c1=c0,atempo=#{tempo.round(3)},volume=1.6,adelay=#{delay}|#{delay},apad,asplit=2[key][voice];" \
+              "[0:a]aresample=48000[game];[game][key]sidechaincompress=threshold=0.015:ratio=12:attack=10:release=450[ducked];" \
+              "[ducked][voice]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]"
+      run("ffmpeg", "-nostdin", "-v", "error", "-y", "-i", raw.to_s, "-i", narration.to_s, "-filter_complex", audio,
+          "-map", "0:v", "-map", "[a]", "-vf", "format=yuv420p", *encode, out.to_s)
+      out
+    end
+
+    # When the anchor starts: so his line ends PAYOFF_AFTER_WHISTLE after the clip's last play is over (the call lands as
+    # the play does), but never before LINE_DELAY or so late it runs off the end of the clip.
+    def line_start(window, spoken, clip_seconds)
+      play = play_at(window[:events].last[:time])
+      whistle = window[:events].last[:time] - window[:start] + (play ? [ play["end"].to_f - play["snap"].to_f, 0 ].max : 3)
+      (whistle + PAYOFF_AFTER_WHISTLE - spoken).clamp(LINE_DELAY, [ clip_seconds - 0.4 - spoken, LINE_DELAY ].max)
+    end
+
+    def encode
+      [ "-r", FPS, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2" ]
+    end
+
+    def join(segments, output)
+      list = @dir.join("segments.txt")
+      list.write(segments.map { |segment| "file '#{segment}'\n" }.join)
+      run("ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", list.to_s, "-c:v", "copy",
+          "-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", output.to_s)
+    end
+
+    def run(*command)
+      system(*command) || raise("#{command.first} failed: #{command.join(' ')[0, 300]}")
+    end
+  end
+end

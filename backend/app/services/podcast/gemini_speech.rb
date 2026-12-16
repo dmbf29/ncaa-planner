@@ -22,12 +22,14 @@ module Podcast
       attr_reader :exhausted_keys
     end
 
-    def self.call(turns)
-      new(turns).call
+    # speakers: { "KEY" => { name:, voice:, style: } } to voice someone other than the podcast hosts (one speaker works).
+    def self.call(turns, speakers: SPEAKERS)
+      new(turns, speakers: speakers).call
     end
 
-    def initialize(turns)
+    def initialize(turns, speakers: SPEAKERS)
       @turns = turns
+      @speakers = speakers
     end
 
     def call
@@ -53,7 +55,7 @@ module Podcast
 
     private
 
-    attr_reader :turns
+    attr_reader :turns, :speakers
 
     def request_body
       {
@@ -63,15 +65,21 @@ module Podcast
         generation_config: {
           # No "mode" key: Google's API started rejecting it (it was optional, and conversational is the default for
           # two speakers).
-          speech_config: { speakers: SPEAKERS.values.map { |speaker| { speaker: speaker[:name], voice: speaker[:voice] } } }
+          speech_config: { speakers: configured_speakers.map { |speaker| { speaker: speaker[:name], voice: speaker[:voice] } } }
         }
       }
     end
 
+    # The API wants 2-10 speakers configured; a one-voice read gets a stand-in that is never given a line.
+    def configured_speakers
+      list = speakers.values
+      list.size == 1 ? list + [ { name: "Unused", voice: list.first[:voice] == "Puck" ? "Charon" : "Puck" } ] : list
+    end
+
     def content_for(turn)
-      speaker = SPEAKERS.fetch(turn[:speaker])
+      speaker = speakers.fetch(turn[:speaker])
       { type: "text", text: turn[:text],
-        annotations: [ { type: "speech_metadata", speaker: speaker[:name], style: speaker[:style] } ] }
+        annotations: [ { type: "speech_metadata", speaker: speaker[:name], style: turn[:style] || speaker[:style] } ] }
     end
 
     def post(body)

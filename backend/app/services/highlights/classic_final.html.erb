@@ -1,0 +1,89 @@
+<%# Highlights::Classic final card: the scoreboard, each team's leaders and next game, the team totals. 1280x720. -%>
+<% away, home = data.values_at(:away, :home) -%>
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { width: 1280px; height: 720px; overflow: hidden; position: relative; color: #e9eefc;
+         font-family: "Arial Black", "Helvetica Neue", Arial, sans-serif;
+         background: radial-gradient(ellipse at 30% 20%, #2f4fb8 0%, #16297a 40%, #0a1240 75%, #050a26 100%); }
+  .sheen { position: absolute; inset: 0; background: linear-gradient(115deg, transparent 40%, rgba(255,255,255,.06) 48%, transparent 56%); }
+  .header { position: absolute; top: 22px; left: 250px; right: 40px; color: #c9d3ee; font-size: 22px; letter-spacing: 1px; }
+  .board { position: absolute; top: 58px; left: 0; right: 0; height: 132px; border-top: 2px solid #8ea0d8; border-bottom: 2px solid #8ea0d8;
+           background: linear-gradient(180deg, rgba(10,16,48,.85), rgba(4,8,28,.95)); }
+  .stripe { position: absolute; top: 0; bottom: 0; left: 0; width: 150px; background: linear-gradient(90deg, #ff7a1a, #ffb347 55%, #fff1c4); }
+  .stripe::after { content: ""; position: absolute; top: 0; bottom: 0; right: -38px; width: 38px;
+                   background: repeating-linear-gradient(135deg, #0a1240 0 8px, #6fe0ff 8px 11px, #0a1240 11px 20px); }
+  .teams { position: absolute; top: 6px; left: 210px; width: 740px; height: 120px; background: #000; }
+  .team { position: absolute; left: 18px; right: 150px; height: 60px; font-family: Impact, sans-serif; font-size: 50px; line-height: 60px;
+          color: #fff; white-space: nowrap; letter-spacing: 1px; }
+  .team.a { top: 0; } .team.h { top: 60px; }
+  .team .rk { font-size: 26px; margin-right: 8px; color: #dfe6ff; vertical-align: 6px; }
+  .score { position: absolute; right: 18px; width: 110px; height: 54px; background: linear-gradient(180deg, #f4f4f4, #bdbdbd); color: #111;
+           font-family: Impact, sans-serif; font-size: 48px; line-height: 54px; text-align: center; }
+  .score.a { top: 3px; } .score.h { top: 63px; }
+  .arrow { position: absolute; right: 128px; width: 0; height: 0; border-top: 18px solid transparent; border-bottom: 18px solid transparent;
+           border-right: 22px solid #f2d27a; }
+  .arrow.a { top: 12px; } .arrow.h { top: 72px; }
+  .final { position: absolute; top: 72px; left: 975px; font-family: Impact, sans-serif; font-size: 44px; color: #fff; letter-spacing: 1px; }
+  .col { position: absolute; top: 226px; }
+  .left { left: 80px; width: 760px; } .right { left: 880px; width: 360px; }
+  .block { margin-bottom: 14px; }
+  .tline { font-size: 24px; color: #c9d3ee; margin-bottom: 4px; letter-spacing: 1px; }
+  .tline span { display: inline-block; min-width: 150px; }
+  .p { display: flex; font-size: 25px; line-height: 34px; color: #fff; font-family: "Helvetica Neue", Arial, sans-serif; font-weight: 800; }
+  .p .n { width: 270px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .next { font-size: 21px; color: #c9d3ee; margin-top: 4px; }
+  .stat { margin-bottom: 14px; }
+  .stat .h { font-size: 22px; color: #c9d3ee; letter-spacing: 1px; }
+  .stat .v { font-size: 25px; color: #fff; line-height: 32px; font-family: "Helvetica Neue", Arial, sans-serif; font-weight: 800; }
+  .note { font-size: 20px; color: #fff; line-height: 27px; font-family: "Helvetica Neue", Arial, sans-serif; font-weight: 700; }
+  .bug { position: absolute; right: 40px; top: 210px; width: 0; }
+  .ticker { position: absolute; left: 0; right: 0; bottom: 0; height: <%= TICKER_HEIGHT %>px; background: linear-gradient(180deg, #7d1010, #3c0606);
+            border-top: 2px solid #e0b070; }
+  .ticker .label { position: absolute; left: 0; top: 0; bottom: 0; width: <%= TICKER_LABEL_WIDTH %>px; background: linear-gradient(180deg, #2a0303, #120101);
+                   color: #fff; font-family: Impact, sans-serif; font-size: 24px; line-height: <%= TICKER_HEIGHT %>px; text-align: center;
+                   font-style: italic; letter-spacing: 2px; border-right: 3px solid #e0b070; }
+  .scan { position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(0,0,0,.08) 0 1px, transparent 1px 3px); }
+</style>
+</head>
+<body>
+  <div class="sheen"></div>
+  <div class="header">RISING FROM THE SUN BELT SCOREBOARD</div>
+  <div class="board">
+    <div class="stripe"></div>
+    <div class="teams">
+      <div class="team a"><% if away[:rank] %><span class="rk"><%= away[:rank] %></span><% end %><%= h(away[:short].upcase) %></div>
+      <div class="team h"><% if home[:rank] %><span class="rk"><%= home[:rank] %></span><% end %><%= h(home[:short].upcase) %></div>
+      <div class="score a"><%= away[:score] %></div>
+      <div class="score h"><%= home[:score] %></div>
+      <div class="arrow <%= away[:won] ? 'a' : 'h' %>"></div>
+    </div>
+    <div class="final">Final</div>
+  </div>
+  <div class="col left">
+    <% [away, home].each do |team| -%>
+    <div class="block">
+      <div class="tline"><span><%= h(team[:abbrev]) %></span><%= team[:record_after] %></div>
+      <% team[:leaders].each do |leader| -%>
+      <div class="p"><div class="n"><%= h(leader[:short_name]) %></div><div><%= h(leader[:line]) %></div></div>
+      <% end -%>
+      <% if team[:next_game] %><div class="next">Next: <%= h(team[:next_game]) %></div><% end %>
+    </div>
+    <% end -%>
+  </div>
+  <div class="col right">
+    <div class="stat"><div class="h">TOTAL YARDS</div>
+      <div class="v"><%= h(away[:abbrev]) %> - <%= away[:total_yards] %></div><div class="v"><%= h(home[:abbrev]) %> - <%= home[:total_yards] %></div></div>
+    <div class="stat"><div class="h">RUSH YARDS</div>
+      <div class="v"><%= h(away[:abbrev]) %> - <%= away[:rush_yards] %></div><div class="v"><%= h(home[:abbrev]) %> - <%= home[:rush_yards] %></div></div>
+    <div class="stat"><div class="h">PASS YARDS</div>
+      <div class="v"><%= h(away[:abbrev]) %> - <%= away[:pass_yards] %></div><div class="v"><%= h(home[:abbrev]) %> - <%= home[:pass_yards] %></div></div>
+    <div class="stat"><div class="h"><%= h(data[:winner][:short].upcase) %></div><div class="note"><%= h(data[:last_meeting]) %></div></div>
+  </div>
+  <div class="ticker"><div class="label"><%= h(data[:week_label].upcase) %></div></div>
+  <div class="scan"></div>
+</body>
+</html>

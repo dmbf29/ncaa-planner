@@ -1,0 +1,17 @@
+<%# Highlights::Classic ticker strip: the week's other scores in one line on a transparent background, scrolled across
+    the cards' ticker bar by ffmpeg. -%>
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * { margin: 0; padding: 0; }
+  html, body { background: transparent; }
+  body { height: <%= TICKER_HEIGHT %>px; white-space: nowrap; font-family: Impact, sans-serif; font-size: 26px; color: #fff;
+         line-height: <%= TICKER_HEIGHT %>px; letter-spacing: 1px; padding-left: 20px; }
+  span { margin-right: 60px; }
+  span::after { content: "|"; margin-left: 60px; color: #e0b070; }
+</style>
+</head>
+<body><% data[:ticker].each do |item| %><span><%= h(item) %></span><% end %></body>
+</html>
