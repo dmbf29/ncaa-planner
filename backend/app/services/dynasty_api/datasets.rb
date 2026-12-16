@@ -146,7 +146,10 @@ module DynastyApi
           { "rank" => recruit["national_rank"], "name" => "#{recruit['first_name']} #{recruit['last_name']}".strip,
             "stars" => recruit["stars"], "position" => recruit["position"], "state" => recruit["state"],
             "hometown" => recruit["hometown"], "height" => recruit["height"], "weight" => recruit["weight"],
-            "stateRank" => recruit["state_rank"], "positionRank" => recruit["position_rank"], "archetype" => recruit["archetype"] }
+            "stateRank" => recruit["state_rank"], "positionRank" => recruit["position_rank"], "archetype" => recruit["archetype"],
+            # Dynasty API only (DynastyRewired::RecruitPool.parse leaves these nil for Rewired's captures).
+            "prospectKey" => recruit["prospect_key"], "class" => recruit["class"], "dealbreaker" => recruit["dealbreaker"].presence,
+            "desiredNil" => recruit["desired_nil"], "topSchools" => recruit["top_schools"] }
         end }
     end
 

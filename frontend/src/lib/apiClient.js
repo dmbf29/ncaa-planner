@@ -718,6 +718,9 @@ export const refreshDynastyRewiredRoster = (dynastyId, seasonId, school, teamId,
 export const fetchSeasonRecruits = (dynastyId, seasonId) =>
   api.get(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/recruits`).then((r) => r.data);
 
+export const fetchRecruitHistory = (dynastyId, seasonId, prospectKey) =>
+  api.get(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/recruits/${prospectKey}/history`).then((r) => r.data);
+
 export const fetchRecruitSigningTeams = (dynastyId, seasonId) =>
   api.get(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/recruit_pool`).then((r) => r.data);
 

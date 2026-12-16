@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_17_120100) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_17_130000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -416,6 +416,30 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_17_120100) do
     t.index ["team_id"], name: "index_position_boards_on_team_id"
   end
 
+  create_table "recruit_snapshots", force: :cascade do |t|
+    t.bigint "season_id", null: false
+    t.bigint "week_id"
+    t.integer "dynasty_api_period_id", null: false
+    t.string "period_label", null: false
+    t.bigint "prospect_key", null: false
+    t.integer "national_rank"
+    t.string "name"
+    t.string "position"
+    t.integer "stars"
+    t.string "stage"
+    t.boolean "signed", default: false, null: false
+    t.bigint "committed_college_id"
+    t.jsonb "top_schools", default: [], null: false
+    t.boolean "final", default: false, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["committed_college_id"], name: "index_recruit_snapshots_on_committed_college_id"
+    t.index ["season_id", "dynasty_api_period_id"], name: "index_recruit_snapshots_on_season_id_and_dynasty_api_period_id"
+    t.index ["season_id", "prospect_key", "dynasty_api_period_id"], name: "index_recruit_snapshots_uniqueness", unique: true
+    t.index ["season_id"], name: "index_recruit_snapshots_on_season_id"
+    t.index ["week_id"], name: "index_recruit_snapshots_on_week_id"
+  end
+
   create_table "recruiting_seasons", force: :cascade do |t|
     t.bigint "college_season_id", null: false
     t.integer "ranking"
@@ -515,7 +539,9 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_17_120100) do
     t.boolean "transfer", default: false, null: false
     t.string "class_year"
     t.integer "overall"
+    t.bigint "dynasty_api_prospect_key"
     t.index ["college_season_id"], name: "index_signed_recruits_on_college_season_id"
+    t.index ["dynasty_api_prospect_key"], name: "index_signed_recruits_on_dynasty_api_prospect_key"
     t.index ["student_id"], name: "index_signed_recruits_on_student_id"
     t.index ["week_id"], name: "index_signed_recruits_on_week_id"
   end
@@ -886,6 +912,9 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_17_120100) do
   add_foreign_key "portal_statuses", "student_seasons"
   add_foreign_key "position_boards", "squads"
   add_foreign_key "position_boards", "teams"
+  add_foreign_key "recruit_snapshots", "colleges", column: "committed_college_id"
+  add_foreign_key "recruit_snapshots", "seasons"
+  add_foreign_key "recruit_snapshots", "weeks"
   add_foreign_key "recruiting_seasons", "college_seasons"
   add_foreign_key "roster_slots", "players"
   add_foreign_key "roster_slots", "position_boards"

@@ -10,7 +10,7 @@ module DynastyApi
     private
 
     def cache_key
-      "dynasty_api/recruit_pool/v1/#{@season.year}"
+      "dynasty_api/recruit_pool/v2/#{@season.year}"
     end
 
     def load

@@ -67,16 +67,21 @@ module DynastyRewired
       Row.new(college_season: college_season, recruit: recruit, week: week, status: status, saved_with: saved && saved.college_season.college.name)
     end
 
-    # The saved signing for this recruit at any school: by national rank, or for one recorded without a rank,
-    # by last name and state at this school.
+    # The saved signing for this recruit at any school: by Dynasty API's recruit id, else by national rank, or for
+    # one recorded without a rank, by last name and state at this school.
     def saved_signing(college_season, recruit)
-      saved_by_rank[recruit[:rank]]&.first ||
+      (saved_by_key[recruit[:prospect_key]] if recruit[:prospect_key]) ||
+        saved_by_rank[recruit[:rank]]&.first ||
         saved_without_rank[[ college_season.id, RecruitPool.normalize(recruit[:last_name]), recruit[:state].presence ]]
     end
 
     def saved_signings
       @saved_signings ||= SignedRecruit.joins(:college_season).where(college_seasons: { season_id: @season.id }, transfer: false)
                                        .includes(college_season: :college).to_a
+    end
+
+    def saved_by_key
+      @saved_by_key ||= saved_signings.select(&:dynasty_api_prospect_key).index_by(&:dynasty_api_prospect_key)
     end
 
     def saved_by_rank

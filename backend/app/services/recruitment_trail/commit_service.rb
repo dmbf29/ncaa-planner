@@ -55,6 +55,7 @@ module RecruitmentTrail
       recruit.national_rank = row[:national_rank]
       recruit.position_rank = row[:position_rank]
       recruit.state_rank = row[:state_rank]
+      recruit.dynasty_api_prospect_key = row[:dynasty_api_prospect_key] if row[:dynasty_api_prospect_key].present?
       recruit.class_year = row[:class_year] if row[:class_year].present?
       recruit.transfer = row[:transfer] unless row[:transfer].nil?
       assign_student(recruit, row) if recruit.transfer
@@ -63,11 +64,13 @@ module RecruitmentTrail
 
     # A recruit marked signed from the recruit pool has the pool's position, usually "ATH" (undecided); the
     # signing screen later shows the position the coach placed them at. Same last name, state and national
-    # rank is the same person, so that updates the row instead of adding a second one.
+    # rank is the same person, so that updates the row instead of adding a second one. Dynasty API's recruit id,
+    # when the row has it, settles it first.
     def find_or_build_recruit(row)
       signed = @college_season.signed_recruits
       state = row[:state].presence
-      signed.find_by(last_name: row[:last_name], position: row[:position], state: state) ||
+      (signed.find_by(dynasty_api_prospect_key: row[:dynasty_api_prospect_key]) if row[:dynasty_api_prospect_key].present?) ||
+        signed.find_by(last_name: row[:last_name], position: row[:position], state: state) ||
         (signed.find_by(last_name: row[:last_name], state: state, national_rank: row[:national_rank]) if row[:national_rank].present?) ||
         signed.new(last_name: row[:last_name], position: row[:position], state: state)
     end

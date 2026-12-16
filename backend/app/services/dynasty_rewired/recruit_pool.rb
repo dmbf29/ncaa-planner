@@ -61,7 +61,7 @@ module DynastyRewired
       {
         first_name: recruit[:first_name], last_name: recruit[:last_name], position: recruit[:position], state: recruit[:state],
         star_rating: recruit[:stars], national_rank: recruit[:rank], position_rank: recruit[:position_rank],
-        state_rank: recruit[:state_rank], transfer: false
+        state_rank: recruit[:state_rank], transfer: false, dynasty_api_prospect_key: recruit[:prospect_key]
       }
     end
 
@@ -74,7 +74,15 @@ module DynastyRewired
           rank: recruit["rank"], name: recruit["name"], first_name: first, last_name: last, search_name: normalize(recruit["name"]),
           stars: recruit["stars"], position: recruit["position"], state: recruit["state"], hometown: recruit["hometown"],
           height_inches: recruit["height"], weight_lbs: recruit["weight"], state_rank: recruit["stateRank"],
-          position_rank: recruit["positionRank"], pipeline: recruit["pipeline"], archetype: recruit["archetype"]
+          position_rank: recruit["positionRank"], pipeline: recruit["pipeline"], archetype: recruit["archetype"],
+          # Only Dynasty API has these: its recruit id, HS or JUCO ("HS", "JC (SO)", "JC (JR)"), the one thing the
+          # recruit cares most about, his NIL ask, and his top 5 schools by influence
+          # ([{ team_id:, name:, influence:, influence_this_week: }], the API's school names).
+          prospect_key: recruit["prospectKey"], class_year: recruit["class"], dealbreaker: recruit["dealbreaker"],
+          desired_nil: recruit["desiredNil"],
+          top_schools: Array(recruit["topSchools"]).map do |school|
+            { team_id: school["team_id"], name: school["name"], influence: school["influence"], influence_this_week: school["influence_this_week"] }
+          end
         }
       end
     end

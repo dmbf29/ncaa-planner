@@ -94,10 +94,11 @@ module Api
       def recruits
         season = set_season
         pool = LeagueSync.recruit_pool(season)
-        saved = SignedRecruit.joins(college_season: :college)
-                             .where(college_seasons: { season_id: season.id }, transfer: false)
-                             .where.not(national_rank: nil)
-                             .pluck(:national_rank, "colleges.name").to_h
+        signings = SignedRecruit.joins(college_season: :college)
+                                .where(college_seasons: { season_id: season.id }, transfer: false)
+                                .pluck(:national_rank, :dynasty_api_prospect_key, "colleges.name")
+        saved_by_rank = signings.select(&:first).to_h { |rank, _, name| [ rank, name ] }
+        saved_by_key = signings.select { |row| row[1] }.to_h { |_, key, name| [ key, name ] }
         coached = season.college_seasons.where.not(coach_id: nil).joins(:college).pluck("colleges.name").to_set
         colleges = DynastyRewired::CollegeLookup.new
         school_name = Hash.new { |names, name| names[name] = colleges.find(name)&.name || name }
@@ -105,15 +106,38 @@ module Api
 
         recruits = pool.all.map do |recruit|
           status = statuses[recruit[:rank]]&.then { |s| s.merge(school: s[:school] && school_name[s[:school]]) }
-          signed_with = saved[recruit[:rank]] || (status[:school] if status && status[:stage] == DynastyRewired::RecruitPool::SIGNED_STAGE)
+          saved = (saved_by_key[recruit[:prospect_key]] if recruit[:prospect_key]) || saved_by_rank[recruit[:rank]]
+          signed_with = saved || (status[:school] if status && status[:stage] == DynastyRewired::RecruitPool::SIGNED_STAGE)
+          top_schools = recruit[:top_schools].map do |school|
+            name = school_name[school[:name]]
+            { name: name, influence: school[:influence], gain: school[:influence_this_week], coached: coached.include?(name) }
+          end
           recruit.except(:search_name).merge(
-            status: status, signed_with: signed_with, signing_saved: saved.key?(recruit[:rank]),
+            top_schools: top_schools, status: status, signed_with: signed_with, signing_saved: saved.present?,
             signed_by_user: coached.include?(signed_with)
           )
         end
         render json: { season: { id: season.id, year: season.year }, has_status: statuses.any?, user_teams: coached.sort, recruits: recruits }
       rescue *LeagueSync.errors => e
         render json: { error: e.message, code: "league_sync_error" }, status: :bad_gateway
+      end
+
+      # One recruit's saved weekly snapshots (RecruitSnapshot, recorded by the league sync's Recruit Interest section),
+      # oldest first: how his top 5 and stage moved over the season.
+      def recruit_history
+        season = set_season
+        coached = season.college_seasons.where.not(coach_id: nil).pluck(:college_id).to_set
+        snapshots = RecruitSnapshot.where(season: season, prospect_key: params[:prospect_key]).includes(:week, :committed_college)
+                                   .order(:dynasty_api_period_id)
+        render json: {
+          snapshots: snapshots.map do |snapshot|
+            { label: snapshot.week ? Week::POSTSEASON_NAMES.fetch(snapshot.week.number, "Week #{snapshot.week.number}") : snapshot.period_label, week_number: snapshot.week&.number,
+              stage: snapshot.stage, signed: snapshot.signed, committed_to: snapshot.committed_college&.name, final: snapshot.final,
+              top_schools: snapshot.top_schools.map do |school|
+                { name: school["name"], influence: school["influence"], gain: school["gain"], coached: coached.include?(school["college_id"]) }
+              end }
+          end
+        }
       end
 
       private
