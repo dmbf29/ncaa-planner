@@ -23,6 +23,7 @@ module Highlights
     WORDS_PER_SECOND = 3.0 # Umbriel reading as an anchor
     MAX_TEMPO = 1.25 # a line a little too long for its clip is sped up, never more than this
     LINE_DELAY = 0.3 # earliest the anchor starts in a clip (seconds)
+    SETUP_AFTER = 6.0 # a clip whose play is over this many seconds in gets a scene-setter before the snap
     PAYOFF_AFTER_WHISTLE = 0.8 # a line ends this long after the clip's last play is over
     MUSIC = Rails.root.join("..", "pod", "raw_audio", "podcast_intro_outro.mp3").expand_path
     # Like a studio highlight show: the anchor over a music bed that never stops, no game audio (some streams carry the
@@ -75,8 +76,10 @@ module Highlights
       clips = windows.each_with_index.map do |window, index|
         seconds = window[:finish] - window[:start]
         budget = [ ((seconds - 1.2) * WORDS_PER_SECOND).floor, 30 ].min
-        "#{index}. #{seconds.round(1)} s clip, at most #{budget} words: #{window[:events].map { |event| event[:label] }.join(' / ')}. " \
-          "#{clip_facts(window)}"
+        whistle = whistle_at(window)
+        setup = whistle >= SETUP_AFTER ? [ ((whistle - 3.5) * WORDS_PER_SECOND).floor, 16 ].min : 0
+        room = setup.positive? ? "the play is over #{whistle.round(1)} s in; setup at most #{setup} words, call at most #{[ budget - setup, 14 ].min} words" : "no setup, call at most #{budget} words"
+        "#{index}. #{seconds.round(1)} s clip (#{room}): #{window[:events].map { |event| event[:label] }.join(' / ')}. #{clip_facts(window)}"
       end
       <<~PROMPT
         You're writing the voice-over for a college football highlight segment in the style of a late-1990s / early-2000s
@@ -90,15 +93,22 @@ module Highlights
         The segment, in order:
         - "open": over an intro card showing both teams (about 7 seconds, 16-22 words): set the scene, tease the drama,
           don't give away the final score.
-        - "clips": one line per highlight clip below, in order (exactly #{windows.size} strings). Each clip starts about
-          2.5 seconds before the snap, so the line should set up the play and land the payoff as it happens. Stay under
+        - "clips": one call per highlight clip below, in order (exactly #{windows.size} strings). Each clip starts about
+          2.5 seconds before the snap; the call is timed to END just as the play ends, so it lands the payoff.
+        - "setups": one per clip, same order (exactly #{windows.size} strings): a short scene-setter spoken from the
+          clip's first second, before the snap, for clips that allow one (empty string for "no setup"). Set the table the
+          way a studio anchor does: the time and quarter, who has it, the down, where they are ("Under three minutes to go in
+          the first, Georgia Southern at their own forty-two...", "Fourth and one for Alabama, two-fifty left in the
+          half..."). Vary them; don't start every one with the clock. Don't repeat in the call what the setup said. Stay under
           each clip's word limit; a shorter line that leaves room for the crowd is better than a crammed one, and an
-          empty string is fine for a clip that speaks for itself. A clip label like "Q2 4:55" is the quarter and clock;
+          empty string is fine for a clip that speaks for itself. A clip label like "Q2 4:55" is the quarter and the clock
+          (time LEFT in the quarter);
           scores after "-" are the score after the play (use them, don't recompute).
         - "close": over the final scoreboard card (about 10 seconds, 24-30 words): the final, the hero, and a send-off.
 
-        Facts only from what's given here. Each clip says who may be named ("Name: ..."); in a clip that says "Name: nobody",
-        name no player at all, not even the quarterback, and don't say whether it was a run or a pass ("a thirty-six-yard
+        Facts only from what's given here. Each clip says who may be named: its quarterback on the field, and "Name: ..."
+        for who made the play (say exactly what it says: who threw, caught, ran, tackled). With "Name: nobody else", name
+        no one but the quarterback, and don't say whether it was a run or a pass ("a thirty-six-yard
         gain", "they rip off thirty-six", "the Eagles bust loose" are fine). Never invent: kick distances not given, hash
         marks, crowd sizes, weather, timeouts, injuries, play types, formations or records. Talk about the team ("the
         Eagles", "the Tide") and what happened. Every touchdown is followed by its extra point; you don't
@@ -116,6 +126,7 @@ module Highlights
     def parse(reply)
       reply = JSON.parse(reply) if reply.is_a?(String)
       raise "The script has #{reply['clips'].size} clip lines for #{windows.size} clips" unless reply["clips"].size == windows.size
+      raise "The script has #{reply['setups'].size} setups for #{windows.size} clips" unless reply["setups"].size == windows.size
 
       reply
     end
@@ -124,9 +135,26 @@ module Highlights
     # goal is the team's only kicker's (with the distance when he made just one); a gain or touchdown is the one player on
     # that team whose longest run or catch is exactly that many yards. Anyone else: nobody.
     def clip_facts(window)
-      named = window[:events].filter_map { |event| play_credit(event) }
+      named = window[:events].flat_map { |event| play_credit(event) }.compact
       situation = window[:events].filter_map { |event| situation(event) }
-      "#{"Situation: #{situation.join('; ')}. " if situation.any?}#{named.any? ? "Name: #{named.join('; ')}" : 'Name: nobody'}"
+      play = play_at(window[:events].last[:time])
+      qb = play && play["kind"] == "scrimmage" && credits.quarterback(play["side"])
+      "#{"Situation: #{situation.join('; ')}. " if situation.any?}" \
+        "#{"Quarterback on the field: #{qb} (may be named as running the offense; say he threw or ran only if Name says so). " if qb}" \
+        "#{named.any? ? "Name: #{named.join('; ')}" : 'Name: nobody else'}"
+    end
+
+    def credits
+      @credits ||= PlayerCredits.new(@game, plays)
+    end
+
+    # Seconds from the clip's start to its last play's whistle.
+    def whistle_at(window)
+      event = window[:events].last
+      play = play_at(event[:time])
+      return event[:whistle] - window[:start] if event[:whistle]
+
+      event[:time] - window[:start] + (play ? [ play["end"].to_f - play["snap"].to_f, 0 ].max : 3)
     end
 
     # "3rd & 10, 36 yards" from the play log: the clip labels don't carry the down.
@@ -136,12 +164,23 @@ module Highlights
 
       dist = play["dist"].is_a?(Integer) ? play["dist"] : play["dist"].to_s
       yards = " for #{play['yards']} yards" if play["yards"].to_i.positive? && play["result"] != "touchdown"
-      "#{play['down'].to_i.ordinalize} & #{dist}#{yards}"
+      "#{offense_team(play)} ball, #{play['down'].to_i.ordinalize} & #{dist}#{field_position(play)}#{yards}"
+    end
+
+    # ", on the Alabama 33" / ", at their own 17" from the play log's yards to the goal.
+    def field_position(play)
+      ytg = play["ytg"].to_i
+      return "" unless ytg.between?(1, 99)
+      return ", at midfield" if ytg == 50
+
+      defense = offense_team(play) == @game.home_college.name ? @game.away_college.name : @game.home_college.name
+      ytg < 50 ? ", on the #{defense} #{ytg}" : ", at their own #{100 - ytg}"
     end
 
     def play_credit(event)
       play = play_at(event[:time])
       return nil unless play
+      return credits.credits(play) unless play["result"] == "field goal" || event[:label].include?("field goal")
 
       team = data.values_at(:away, :home).find { |t| t[:name] == offense_team(play) }
       return nil unless team
@@ -152,14 +191,6 @@ module Highlights
 
         made = kicker.kicking_fgm.to_i
         "#{kicker.student_season.student.name} kicked it#{" (#{kicker.kicking_fg_longest} yards)" if made == 1}"
-      elsif play["yards"].to_i >= 15
-        yards = play["yards"].to_i
-        # a second play by this team of the same length could be the longest instead: then it's nobody's
-        return nil if plays.count { |other| other["kind"] == "scrimmage" && other["side"] == play["side"] && other["yards"].to_i == yards } > 1
-
-        touchdown = play["result"] == "touchdown"
-        matches = team[:longest_rows].select { |row| row[:yards] == yards && (!touchdown || row[:tds].positive?) }
-        matches.one? ? "#{matches.first[:name]} (his #{yards}-yard #{matches.first[:kind]})" : nil
       end
     end
 
@@ -169,7 +200,8 @@ module Highlights
       everyone = data.values_at(:away, :home).flat_map { |team| team[:roster_names] }
       allowed_anywhere = data.values_at(:away, :home).flat_map { |team| team[:leaders].map { |l| l[:full_name] } + team[:kicker_rows].map { |r| r.student_season.student.name } }
       problems = []
-      reply["clips"].each_with_index do |line, index|
+      reply["clips"].zip(reply["setups"]).each_with_index do |(call, setup), index|
+        line = "#{setup} #{call}"
         allowed = clip_facts(windows[index])
         everyone.each do |name|
           last = name.split.reject { |part| part.match?(/\A(Jr\.?|Sr\.?|I{2,3}|IV)\z/) }.last
@@ -219,7 +251,8 @@ module Highlights
     def script_schema
       Class.new(RubyLLM::Schema) do
         string :open, description: "Voice-over for the intro card"
-        array :clips, of: :string, description: "One voice-over line per highlight clip, in order (may be empty)"
+        array :clips, of: :string, description: "One call per highlight clip, in order (may be empty)"
+        array :setups, of: :string, description: "One scene-setter per highlight clip, in order (empty where none fits)"
         string :close, description: "Voice-over for the final scoreboard card"
       end
     end
@@ -491,6 +524,8 @@ module Highlights
       builder.cut_clip(window, raw.to_s) unless raw.exist?
       out = @dir.join(format("segment_clip%02d.mp4", index))
       narration = voice(format("clip%02d", index), script["clips"][index])
+      setup = voice(format("setup%02d", index), script["setups"]&.dig(index))
+      narration, setup = setup, nil if narration.nil? && setup
       unless narration
         run("ffmpeg", "-nostdin", "-v", "error", "-y", "-i", raw.to_s, "-af", "volume=#{GAME_AUDIO}", "-vf", "format=yuv420p", *encode, out.to_s)
         return out
@@ -501,11 +536,25 @@ module Highlights
       room = clip_seconds - LINE_DELAY - 0.5
       tempo = (spoken / room).clamp(1.0, MAX_TEMPO)
       warn "clip #{index}: the line runs #{(spoken / tempo - room).round(1)} s past its clip" if spoken / tempo > room + 0.05
-      delay = (line_start(window, spoken / tempo, clip_seconds) * 1000).round
-      audio = "[1:a]aresample=48000,pan=stereo|c0=c0|c1=c0,atempo=#{tempo.round(3)},volume=1.6,adelay=#{delay}|#{delay},apad,asplit=2[key][voice];" \
+      start = line_start(window, spoken / tempo, clip_seconds)
+      inputs = [ "-i", narration.to_s ]
+      lines = "[1:a]aresample=48000,pan=stereo|c0=c0|c1=c0,atempo=#{tempo.round(3)},volume=1.6,adelay=#{(start * 1000).round}|#{(start * 1000).round}[call]"
+      if setup
+        # the setup from the start, the call after it; squeeze the setup a little if they'd overlap, else drop it
+        setup_tempo = (duration(setup) / [ start - LINE_DELAY - 0.25, 0.1 ].max).clamp(1.0, 10)
+        if setup_tempo <= MAX_TEMPO
+          inputs += [ "-i", setup.to_s ]
+          lines += ";[2:a]aresample=48000,pan=stereo|c0=c0|c1=c0,atempo=#{setup_tempo.round(3)},volume=1.6," \
+                   "adelay=#{(LINE_DELAY * 1000).round}|#{(LINE_DELAY * 1000).round}[setup];[call][setup]amix=inputs=2:duration=longest:normalize=0[lines]"
+        else
+          warn "clip #{index}: no room for its setup (#{duration(setup).round(1)} s before #{start.round(1)} s)"
+        end
+      end
+      lines += ";[call]anull[lines]" unless lines.include?("[lines]")
+      audio = "#{lines};[lines]apad,asplit=2[key][voice];" \
               "[0:a]aresample=48000,volume=#{GAME_AUDIO}[game];[game][key]sidechaincompress=threshold=0.015:ratio=12:attack=10:release=450[ducked];" \
               "[ducked][voice]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]"
-      run("ffmpeg", "-nostdin", "-v", "error", "-y", "-i", raw.to_s, "-i", narration.to_s, "-filter_complex", audio,
+      run("ffmpeg", "-nostdin", "-v", "error", "-y", "-i", raw.to_s, *inputs, "-filter_complex", audio,
           "-map", "0:v", "-map", "[a]", "-vf", "format=yuv420p", *encode, out.to_s)
       out
     end
@@ -513,12 +562,7 @@ module Highlights
     # When the anchor starts: so his line ends PAYOFF_AFTER_WHISTLE after the clip's last play is over (the call lands as
     # the play does), but never before LINE_DELAY or so late it runs off the end of the clip.
     def line_start(window, spoken, clip_seconds)
-      event = window[:events].last
-      play = play_at(event[:time])
-      # a clip fixed by hand in windows.json can carry its own whistle time
-      whistle = if event[:whistle] then event[:whistle] - window[:start]
-      else event[:time] - window[:start] + (play ? [ play["end"].to_f - play["snap"].to_f, 0 ].max : 3)
-      end
+      whistle = whistle_at(window)
       (whistle + PAYOFF_AFTER_WHISTLE - spoken).clamp(LINE_DELAY, [ clip_seconds - 0.4 - spoken, LINE_DELAY ].max)
     end
 
