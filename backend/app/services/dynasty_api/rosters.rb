@@ -13,6 +13,8 @@ module DynastyApi
   # What the API gives:
   # - Position is EA's exact one (LT/MIKE/REDG/...), used for created players. Existing players' positions are never
   #   touched.
+  # - Archetype uses the game's names ("Dual Threat", "Lurker"), the same ones the 2027 rosters were saved with, and is
+  #   refreshed like the ratings (a position change in the game can change it).
   # - Class year: the tier plus `redshirted` gives ours exactly ("SO" + redshirted = "SO(RS)"; checked against all
   #   11,674 players of 2029). Existing players' class years are never touched.
   # - Dev traits are left out on purpose: the API has every school's, but StudentSeason is what the dynasty pages read,
@@ -44,6 +46,7 @@ module DynastyApi
     # our column => how to read it from an API player
     COLUMNS = {
       overall: ->(p) { p["overall"] },
+      archetype: ->(p) { p["archetype"].presence },
       speed: ->(p) { p.dig("ratings", "speed") },
       acceleration: ->(p) { p.dig("ratings", "acceleration") },
       agility: ->(p) { p.dig("ratings", "agility") },
