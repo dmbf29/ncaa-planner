@@ -408,7 +408,58 @@ function PostseasonFinishPanel({ week }) {
   );
 }
 
-function NextGamePanel({ team }) {
+// The coach's advance status from the league's Members screen. Coaches know when they have a game to play, so the
+// alarm is for the one who has played (or is on a bye) and still hasn't readied up; their recruiting hours left ride
+// along whenever they aren't ready.
+const advanceNeedsAttention = (member) => Boolean(member && !member.ready && member.gameDone);
+
+function AdvanceStatus({ member, weekLabel }) {
+  if (!member) return null;
+
+  const asOf = member.capturedAt ? new Date(member.capturedAt).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : null;
+  const week = weekLabel ? `${weekLabel}: ` : "";
+  const result = member.bye ? "bye week" : member.gameResult ? `${member.gameResult} vs ${member.opponent}` : `vs ${member.opponent} not played yet`;
+  const hours = member.recruitingHours ?? 0;
+  const title = [
+    `${member.gamertag}${member.online ? " (online)" : ""}`,
+    `${week}${result}`,
+    member.ready ? "Ready to advance" : `Not ready · ${hours} recruiting hrs left`,
+    member.autoPilot ? `Autopilot: ${member.autoPilot}` : null,
+    asOf ? `As of ${asOf}` : null,
+  ].filter(Boolean).join("\n");
+
+  if (member.ready) {
+    return (
+      <span className="flex items-center gap-1 rounded-full bg-success/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-success" title={title}>
+        <i className="fa-solid fa-circle-check" />
+        Ready
+      </span>
+    );
+  }
+
+  if (member.gameDone) {
+    return (
+      <span
+        className="flex animate-pulse items-center gap-1 rounded-full bg-warning px-2 py-0.5 text-[10px] font-bold uppercase text-white shadow-sm"
+        title={title}
+      >
+        <i className="fa-solid fa-hourglass-half" />
+        Not Ready
+        {hours > 0 ? <span className="font-semibold normal-case opacity-90">· {hours} hrs</span> : null}
+      </span>
+    );
+  }
+
+  // Game still to play: no alarm, just the hours they have to spend.
+  return hours > 0 ? (
+    <span className="flex items-center gap-1 rounded-full bg-charcoal/5 px-1.5 py-0.5 text-[10px] font-semibold text-textSecondary dark:bg-white/10" title={title}>
+      <i className="fa-solid fa-clock" />
+      {hours} hrs
+    </span>
+  ) : null;
+}
+
+function NextGamePanel({ team, member, memberWeekLabel }) {
   const nextGame = team.nextGame;
 
   if (!nextGame) {
@@ -420,9 +471,12 @@ function NextGamePanel({ team }) {
     if (lastBowl) return <PostseasonFinishPanel week={lastBowl} />;
     return (
       <div className="border-b border-border bg-charcoal/5 px-4 py-2.5 dark:bg-white/5">
-        <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-textSecondary">
-          {bowlEligible ? "Bowl Season" : "Season Over"}
-        </p>
+        <div className="flex items-center justify-between">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-textSecondary">
+            {bowlEligible ? "Bowl Season" : "Season Over"}
+          </p>
+          <AdvanceStatus member={member} weekLabel={memberWeekLabel} />
+        </div>
         <div className="mt-1.5 flex h-10 items-center">
           <p className="font-varsity text-lg uppercase leading-tight tracking-[0.04em]">
             {bowlEligible ? "Awaiting Bowl Invitation" : "No Bowl Bid — Season Complete"}
@@ -442,6 +496,7 @@ function NextGamePanel({ team }) {
       <div className="flex items-center justify-between">
         <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-burnt">Next Up — {label}</p>
         <span className="flex items-center gap-1.5">
+          <AdvanceStatus member={member} weekLabel={memberWeekLabel} />
           {opp?.conferenceGame && conferenceLogo(opp.conference) ? (
             <img
               src={conferenceLogo(opp.conference)}
@@ -510,12 +565,12 @@ function HeaderWrapper({ to, children }) {
   );
 }
 
-function TeamDashboardCard({ team, dynastyId, seasonId, postSeasonWeekIds }) {
+function TeamDashboardCard({ team, dynastyId, seasonId, postSeasonWeekIds, member, memberWeekLabel }) {
   const record = team.wins != null || team.losses != null ? `${team.wins ?? 0}-${team.losses ?? 0}` : "—";
   const weeks = team.weeks || [];
 
   return (
-    <Card className="flex flex-col overflow-hidden">
+    <Card className={clsx("flex flex-col overflow-hidden", advanceNeedsAttention(member) && "ring-2 ring-warning")}>
       <HeaderWrapper
         to={dynastyId && seasonId ? `/dynasty/${dynastyId}/seasons/${seasonId}/college_seasons/${team.id}/roster` : null}
       >
@@ -533,7 +588,12 @@ function TeamDashboardCard({ team, dynastyId, seasonId, postSeasonWeekIds }) {
             <div className="mt-0.5">
               <PrestigeStars value={team.prestige} />
             </div>
-            <p className="mt-0.5 truncate text-xs text-white/70">{team.coach.name}</p>
+            <p className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-white/70">
+              {member?.online ? (
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#7BC47F]" title={`${member.gamertag} is online`} />
+              ) : null}
+              <span className="truncate">{team.coach.name}</span>
+            </p>
           </div>
           <div className="shrink-0 text-right">
             <p className="font-varsity text-3xl leading-none">{record}</p>
@@ -558,7 +618,7 @@ function TeamDashboardCard({ team, dynastyId, seasonId, postSeasonWeekIds }) {
 
       </HeaderWrapper>
 
-      <NextGamePanel team={team} />
+      <NextGamePanel team={team} member={member} memberWeekLabel={memberWeekLabel} />
 
       <div className="space-y-3 px-4 py-3">
         <PerGameGroup teamStats={team.teamStats} />

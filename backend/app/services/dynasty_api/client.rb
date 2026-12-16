@@ -59,6 +59,14 @@ module DynastyApi
     def recruits(type: "recruits", period: nil) = get("recruits", type: type, period: period)
     def recruit_classes(type: "overall", period: nil) = get("recruits/classes", type: type, period: period)
 
+    # The recruiting pitch's school grades, every school (the game only shows a dozen around yours). Each is
+    # { "period", "data" => [...] }: /school-grades is [{ "grade", "changes", "rows" => [{ "name", "letter", ... }] }]
+    # (Conference Prestige rows are conferences); pro-potential is [{ "position_group", "rows" }]; playing-style is
+    # [{ "stat", "archetypes" => ["WR - Speedster", ...], "rows" }]. Rows are best first.
+    def school_grades(period: nil) = get("school-grades", period: period)
+    def pro_potential_grades(period: nil) = get("school-grades/pro-potential", period: period)
+    def playing_style_grades(period: nil) = get("school-grades/playing-style", period: period)
+
     # Commitment changes seen between syncs; [] before the league's first one.
     def recruit_commits(season: nil, type: "recruits")
       get("recruits/commits", season: season, type: type)["data"]

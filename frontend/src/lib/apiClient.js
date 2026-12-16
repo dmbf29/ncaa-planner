@@ -159,6 +159,9 @@ export const fetchDynastyPortal = (dynastyId) => api.get(`/api/v1/dynasties/${dy
 export const fetchDynastyDashboard = (dynastyId, seasonId) =>
   api.get(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/dashboard`).then((r) => r.data);
 
+export const fetchDynastyMembers = (dynastyId, seasonId) =>
+  api.get(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/members`).then((r) => r.data);
+
 export const fetchStandings = (dynastyId, seasonId) =>
   api.get(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/standings`).then((r) => r.data);
 

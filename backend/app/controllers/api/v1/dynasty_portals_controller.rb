@@ -103,6 +103,7 @@ module Api
         colleges = DynastyRewired::CollegeLookup.new
         school_name = Hash.new { |names, name| names[name] = colleges.find(name)&.name || name }
         statuses = pool.statuses
+        grades = LeagueSync.school_grades(season)
 
         recruits = pool.all.map do |recruit|
           status = statuses[recruit[:rank]]&.then { |s| s.merge(school: s[:school] && school_name[s[:school]]) }
@@ -110,10 +111,15 @@ module Api
           signed_with = saved || (status[:school] if status && status[:stage] == DynastyRewired::RecruitPool::SIGNED_STAGE)
           top_schools = recruit[:top_schools].map do |school|
             name = school_name[school[:name]]
-            { name: name, influence: school[:influence], gain: school[:influence_this_week], coached: coached.include?(name) }
+            { name: name, influence: school[:influence], gain: school[:influence_this_week], coached: coached.include?(name),
+              fit: grades&.fit(recruit, name)&.dig(:letter) }
           end
+          # Each user team's grade on what the recruit cares most about (only for dealbreakers the grades cover), and
+          # what that grade is of ("LB draft picks", "Receptions", ...).
+          fits = grades ? coached.to_h { |team| [ team, grades.fit(recruit, team) ] }.compact : {}
           recruit.except(:search_name).merge(
-            top_schools: top_schools, status: status, signed_with: signed_with, signing_saved: saved.present?,
+            top_schools: top_schools, fits: fits.transform_values { |fit| fit[:letter] }.presence,
+            fit_basis: fits.values.first&.dig(:basis), status: status, signed_with: signed_with, signing_saved: saved.present?,
             signed_by_user: coached.include?(signed_with)
           )
         end
@@ -138,6 +144,18 @@ module Api
               end }
           end
         }
+      end
+
+      # Each coached team's member status from the league sync's source (DynastyApi::Members): ready to advance,
+      # this week's result, recruiting hours left. Live, so it isn't part of the cached dashboard; kept a minute so a
+      # busy page doesn't spend the API's rate limit. Dynasty Rewired has no such data, so nothing there.
+      def members
+        season = set_season
+        return render(json: { period: nil, members: {} }) unless LeagueSync.source == "dynasty_api"
+
+        render json: Rails.cache.fetch([ "dynasty_api_members", season.id ], expires_in: 1.minute) { DynastyApi::Members.new(season).call }
+      rescue *LeagueSync.errors => e
+        render json: { error: e.message, code: "league_sync_error" }, status: :bad_gateway
       end
 
       private

@@ -48,6 +48,10 @@ module Backend
     # Enable minimal cookie/session middleware for Devise + JWT (required to avoid DisabledSessionError)
     config.middleware.use ActionDispatch::Cookies
     config.middleware.use ActionDispatch::Session::CookieStore, key: "_ncaa_planner_session", same_site: :lax
+
+    # Gzip responses for clients that ask for it (every browser does). Some JSON payloads are large: the Recruits page's
+    # pool is ~4 MB uncompressed and a few hundred KB gzipped. Heroku's router doesn't compress, so it's done here.
+    config.middleware.use Rack::Deflater
   end
 end
 

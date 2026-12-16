@@ -22,6 +22,9 @@ module LeagueSync
   def self.rosters(season) = namespace::Rosters.new(season)
   def self.recruit_pool(season) = namespace::RecruitPool.new(season)
 
+  # Every school's recruiting-pitch grades (DynastyApi::SchoolGrades); Dynasty Rewired has none, so nil there.
+  def self.school_grades(season) = source == "dynasty_api" ? DynastyApi::SchoolGrades.new(season) : nil
+
   # Either client's error, for controllers to rescue whichever source is on.
   def self.errors
     [ DynastyApi::Client::Error, DynastyRewired::Client::Error ]

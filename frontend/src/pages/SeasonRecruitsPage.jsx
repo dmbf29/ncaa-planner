@@ -32,12 +32,38 @@ const SORT_OPTIONS = [
   { field: "leaderInfluence", label: "Top influence" },
   { field: "userInfluence", label: "User team influence" },
   { field: "desiredNil", label: "NIL ask" },
+  { field: "fitScore", label: "Dealbreaker fit" },
 ];
 
 // A school's influence on a recruit only means much once it's real: most schools on a top 5 have a token 25-50
 // (Marshall alone is on ~2,000 lists that way), so "strong" starts at 100, and a lead counts once it's by 50.
 const STRONG_INFLUENCE = 100;
 const LEAD_MARGIN = 50;
+
+// School grades, worst to best. A school's grade on a recruit's dealbreaker is a lean, not a lock (schools graded D
+// or F on it still build real influence), so "fits" starts at B-, and the filter only narrows the list.
+const LETTERS = ["F", "D-", "D", "D+", "C-", "C", "C+", "B-", "B", "B+", "A-", "A", "A+"];
+const FIT_CUTOFF = "B-";
+const letterScore = (letter) => (letter ? LETTERS.indexOf(letter) : -1);
+
+// The user team grade the Fit column and filter use: the Interest team's, else the best of the user teams'.
+const fitFor = (recruit, team) => {
+  const fits = recruit.fits ?? {};
+  if (team) return fits[team] ? { team, letter: fits[team] } : null;
+  const best = Object.entries(fits).sort(([, a], [, b]) => letterScore(b) - letterScore(a))[0];
+  return best ? { team: best[0], letter: best[1] } : null;
+};
+
+function FitBadge({ letter, title }) {
+  if (!letter) return <span className="text-textSecondary">—</span>;
+  const score = letterScore(letter);
+  const tone = score >= letterScore(FIT_CUTOFF) ? "bg-success/10 text-success" : score >= letterScore("C-") ? "bg-warning/10 text-warning" : "bg-danger/10 text-danger";
+  return (
+    <span className={`inline-block min-w-[2rem] rounded px-1.5 py-px text-center text-xs font-bold tabular-nums ${tone}`} title={title}>
+      {letter}
+    </span>
+  );
+}
 
 const CLASS_LABELS = { HS: "HS", "JC (SO)": "JUCO (SO)", "JC (JR)": "JUCO (JR)" };
 
@@ -70,6 +96,7 @@ const emptyFilters = () => ({
   archetypes: [],
   pipelines: [],
   dealbreakers: [],
+  fit: "all",
   classYear: "all",
   interest: "all",
   interestTeam: "",
@@ -159,12 +186,12 @@ function LeaderCell({ recruit }) {
 }
 
 // The recruit's top 5 as bars scaled to the leader, user teams highlighted, with what each school added this week.
-function TopSchools({ schools }) {
+function TopSchools({ schools, basis }) {
   const max = Math.max(1, ...schools.map((school) => school.influence));
   return (
     <ol className="space-y-1">
       {schools.map((school, index) => (
-        <li key={school.name} className="grid grid-cols-[1rem_8rem_1fr_5.5rem] items-center gap-2 text-xs">
+        <li key={school.name} className="grid grid-cols-[1rem_8rem_1fr_5.5rem_2rem] items-center gap-2 text-xs">
           <span className="tabular-nums text-textSecondary">{index + 1}</span>
           <span className={`truncate ${school.coached ? "font-bold text-burnt" : "text-textPrimary dark:text-white"}`}>{school.name}</span>
           <span className="h-2 rounded-full bg-border/50 dark:bg-darkborder">
@@ -177,6 +204,7 @@ function TopSchools({ schools }) {
             {school.influence}
             {school.gain > 0 && school.gain !== school.influence && <span className="text-success"> +{school.gain}</span>}
           </span>
+          <span className="text-right">{school.fit && <FitBadge letter={school.fit} title={`${school.name}'s grade on ${basis}`} />}</span>
         </li>
       ))}
     </ol>
@@ -238,7 +266,21 @@ function RecruitDetail({ recruit, dynastyId, seasonId }) {
             </div>
           ))}
         </dl>
-        {recruit.topSchools?.length > 0 ? <TopSchools schools={recruit.topSchools} /> : <p className="text-xs text-textSecondary">No top schools from the league data.</p>}
+        {recruit.fits && (
+          <div className="space-y-1">
+            <p className="text-xs text-textSecondary">
+              Your teams&rsquo; grade on his dealbreaker{recruit.fitBasis && recruit.fitBasis !== recruit.dealbreaker ? ` (${recruit.fitBasis})` : ""}:
+            </p>
+            <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+              {Object.entries(recruit.fits).map(([team, letter]) => (
+                <span key={team} className="inline-flex items-center gap-1 text-textPrimary dark:text-white">
+                  {team} <FitBadge letter={letter} />
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+        {recruit.topSchools?.length > 0 ? <TopSchools schools={recruit.topSchools} basis={recruit.fitBasis} /> : <p className="text-xs text-textSecondary">No top schools from the league data.</p>}
       </div>
       <div>
         <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-textSecondary">Week by week</p>
@@ -301,7 +343,7 @@ function WatchStar({ watched, onToggle }) {
 
 // Mobile row: rank and watch star in a left rail, then three tight lines (name + position, build, where they're
 // from + status). The owner's team picker stays folded behind a "Sign" link so it doesn't double every row.
-function RecruitCard({ recruit, teams, onSign, watched, onToggleWatch, dynastyId, seasonId }) {
+function RecruitCard({ recruit, teams, onSign, watched, onToggleWatch, dynastyId, seasonId, fitLabel }) {
   const [signingOpen, setSigningOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
   const canSign = teams != null && !recruit.signedWith;
@@ -337,8 +379,9 @@ function RecruitCard({ recruit, teams, onSign, watched, onToggleWatch, dynastyId
           </span>
         </div>
         <div className="flex items-center justify-between gap-2 text-xs text-textSecondary">
-          <span className="min-w-0 truncate">
+          <span className="flex min-w-0 items-center gap-2 truncate">
             <LeaderCell recruit={recruit} />
+            {recruit.fitLetter && <span className="shrink-0">{fitLabel} <FitBadge letter={recruit.fitLetter} title={`${recruit.fitTeam}'s grade on ${recruit.fitBasis}`} /></span>}
           </span>
           <button type="button" onClick={() => setDetailOpen((open) => !open)} aria-expanded={detailOpen} className="shrink-0 font-semibold text-burnt">
             {detailOpen ? "Hide" : "Interest"}
@@ -407,12 +450,21 @@ function SeasonRecruitsPage() {
     () =>
       (data?.recruits ?? []).map((recruit) => {
         const mine = userEntries(recruit, filters.interestTeam).map((school) => school.influence);
-        return { ...recruit, leaderInfluence: leaderOf(recruit)?.influence ?? null, userInfluence: mine.length ? Math.max(...mine) : null };
+        const fit = fitFor(recruit, filters.interestTeam);
+        return {
+          ...recruit,
+          leaderInfluence: leaderOf(recruit)?.influence ?? null,
+          userInfluence: mine.length ? Math.max(...mine) : null,
+          fitTeam: fit?.team ?? null,
+          fitLetter: fit?.letter ?? null,
+          fitScore: fit ? letterScore(fit.letter) : null,
+        };
       }),
     [data, filters.interestTeam],
   );
   const dealbreakerOptions = useMemo(() => toOptions([...new Set(recruits.map((r) => r.dealbreaker))].filter(Boolean).sort()), [recruits]);
   const hasInterest = recruits.some((r) => r.topSchools?.length > 0);
+  const hasFits = recruits.some((r) => r.fits);
   const positionOptions = useMemo(() => toOptions([...new Set(recruits.map((r) => r.position))].filter(Boolean).sort(comparePositions)), [recruits]);
   const starOptions = useMemo(() => [5, 4, 3, 2, 1].map((n) => ({ value: String(n), label: `${n}★` })), []);
   const stateOptions = useMemo(() => toOptions([...new Set(recruits.map((r) => r.state))].filter(Boolean).sort()), [recruits]);
@@ -437,6 +489,8 @@ function SeasonRecruitsPage() {
       if (filters.classYear === "hs" && r.classYear !== "HS") return false;
       if (filters.classYear === "juco" && !(r.classYear ?? "").startsWith("JC")) return false;
       if (!matchesInterest(r, filters.interest, filters.interestTeam)) return false;
+      if (filters.fit === "fits" && !(r.fitScore >= letterScore(FIT_CUTOFF))) return false;
+      if (filters.fit === "poor" && !(r.fitScore != null && r.fitScore < letterScore(FIT_CUTOFF))) return false;
       if (filters.pool === "watchlist" && !watchlist.has(r.rank)) return false;
       if (filters.status === "userTeams" && !r.signedByUser) return false;
       if (filters.status.startsWith("team:") && r.signedWith !== filters.status.slice(5)) return false;
@@ -476,7 +530,7 @@ function SeasonRecruitsPage() {
 
   const shown = filtered.slice(0, shownCount);
   const activeFilterCount = Object.entries(filters).filter(([key, value]) =>
-    ["status", "pool", "interest", "classYear"].includes(key) ? value !== "all" : Array.isArray(value) ? value.length > 0 : value !== "",
+    ["status", "pool", "interest", "classYear", "fit"].includes(key) ? value !== "all" : Array.isArray(value) ? value.length > 0 : value !== "",
   ).length;
 
   const sign = async (recruit, collegeId) => {
@@ -583,6 +637,16 @@ function SeasonRecruitsPage() {
                         <option value="juco">JUCO</option>
                       </select>
                     </label>
+                    {hasFits && (
+                      <label className={labelClass}>
+                        <span>Dealbreaker fit</span>
+                        <select value={filters.fit} onChange={(e) => setFilter("fit", e.target.value)} className={inputClass}>
+                          <option value="all">All recruits</option>
+                          <option value="fits">{FIT_CUTOFF} or better</option>
+                          <option value="poor">Below {FIT_CUTOFF}</option>
+                        </select>
+                      </label>
+                    )}
                     <MultiSelect label="Dealbreaker" options={dealbreakerOptions} selected={filters.dealbreakers} onChange={(vals) => setFilter("dealbreakers", vals)} />
                   </>
                 )}
@@ -656,7 +720,10 @@ function SeasonRecruitsPage() {
                     <SortableTh label="Pos" field="positionRank" sort={sort} onSort={toggleSort} align="right" />
                     {/* With interest data the hometown moves into the expanded row, to make room for the leader. */}
                     {hasInterest ? (
-                      <SortableTh label="Leader" field="leaderInfluence" sort={sort} onSort={toggleSort} />
+                      <>
+                        <SortableTh label="Leader" field="leaderInfluence" sort={sort} onSort={toggleSort} />
+                        {hasFits && <SortableTh label={filters.interestTeam ? "Fit" : "Best fit"} field="fitScore" sort={sort} onSort={toggleSort} align="center" />}
+                      </>
                     ) : (
                       <SortableTh label="Hometown" field="hometown" sort={sort} onSort={toggleSort} />
                     )}
@@ -694,7 +761,17 @@ function SeasonRecruitsPage() {
                       <td className="px-3 py-2 text-right tabular-nums text-textSecondary">{recruit.stateRank}</td>
                       <td className="px-3 py-2 text-right tabular-nums text-textSecondary">{recruit.positionRank}</td>
                       {hasInterest ? (
-                        <td className="px-3 py-2"><LeaderCell recruit={recruit} /></td>
+                        <>
+                          <td className="px-3 py-2"><LeaderCell recruit={recruit} /></td>
+                          {hasFits && (
+                            <td className="px-3 py-2 text-center">
+                              <FitBadge
+                                letter={recruit.fitLetter}
+                                title={recruit.fitLetter ? `${recruit.fitTeam}: ${recruit.fitLetter} on ${recruit.fitBasis}` : `Not graded (${recruit.dealbreaker || "no dealbreaker"})`}
+                              />
+                            </td>
+                          )}
+                        </>
                       ) : (
                         <td className="whitespace-nowrap px-3 py-2 text-textSecondary">{recruit.hometown}, {recruit.state}</td>
                       )}
@@ -708,7 +785,7 @@ function SeasonRecruitsPage() {
                     {expanded.has(recruit.rank) && (
                       <tr className="border-b border-border/60 bg-border/10 dark:border-darkborder/60 dark:bg-white/5">
                         <td />
-                        <td colSpan={12} className="px-3 pb-4 pt-2">
+                        <td colSpan={hasFits ? 13 : 12} className="px-3 pb-4 pt-2">
                           <RecruitDetail recruit={recruit} dynastyId={dynastyId} seasonId={seasonId} />
                         </td>
                       </tr>
@@ -721,7 +798,7 @@ function SeasonRecruitsPage() {
 
             <div className="divide-y divide-border/60 md:hidden dark:divide-darkborder/60">
               {shown.map((recruit) => (
-                <RecruitCard key={recruit.rank} recruit={recruit} teams={teams} onSign={sign} dynastyId={dynastyId} seasonId={seasonId} watched={watchlist.has(recruit.rank)} onToggleWatch={() => toggleWatch(recruit.rank)} />
+                <RecruitCard key={recruit.rank} recruit={recruit} teams={teams} onSign={sign} dynastyId={dynastyId} seasonId={seasonId} fitLabel={filters.interestTeam ? "Fit" : "Best fit"} watched={watchlist.has(recruit.rank)} onToggleWatch={() => toggleWatch(recruit.rank)} />
               ))}
             </div>
 

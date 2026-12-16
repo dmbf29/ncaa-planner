@@ -14,7 +14,7 @@ import AllAmericansSnapshot from "../components/AllAmericansSnapshot";
 import NilSquadSpending from "../components/NilSquadSpending";
 import TeamStatsComparison from "../components/TeamStatsComparison";
 import RecordingInbox from "../components/RecordingInbox";
-import { fetchDynastyPortal, fetchDynastyDashboard, fetchStandings, fetchAllAmericans, deleteSeason } from "../lib/apiClient";
+import { fetchDynastyPortal, fetchDynastyDashboard, fetchDynastyMembers, fetchStandings, fetchAllAmericans, deleteSeason } from "../lib/apiClient";
 
 function TeamTabs({ teams, activeTeamId, onSelect }) {
   if (teams.length < 2) return null;
@@ -57,6 +57,7 @@ function DynastyShowPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [activeTeamId, setActiveTeamId] = useState(null);
+  const [members, setMembers] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const authed = Boolean(localStorage.getItem("jwt"));
 
@@ -103,6 +104,23 @@ function DynastyShowPage() {
       cancelled = true;
     };
   }, [dynastyId, seasonId, navigate]);
+
+  // Who has readied up, from the league's Members screen. Live (not part of the cached dashboard), so it loads on its
+  // own, refreshes every couple of minutes, and is simply left off the cards if the league sync can't be reached.
+  useEffect(() => {
+    if (!seasonId) return undefined;
+    let cancelled = false;
+    const load = () =>
+      fetchDynastyMembers(dynastyId, seasonId)
+        .then((data) => !cancelled && setMembers(data))
+        .catch(() => !cancelled && setMembers(null));
+    load();
+    const timer = setInterval(load, 2 * 60 * 1000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [dynastyId, seasonId]);
 
   const coachedConferences = dashboard ? [...new Set(dashboard.teams.map((team) => team.college.conference))] : [];
   // Week 0 and postseason weeks any coached team plays in, so every card shows the same schedule slots.
@@ -159,6 +177,8 @@ function DynastyShowPage() {
                   dynastyId={dynastyId}
                   seasonId={seasonId}
                   postSeasonWeekIds={postSeasonWeekIds}
+                  member={members?.members?.[team.id]}
+                  memberWeekLabel={members?.period?.label}
                 />
               </div>
             ))}
