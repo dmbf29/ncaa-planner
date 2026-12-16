@@ -25,11 +25,15 @@ module Highlights
     LINE_DELAY = 0.3 # earliest the anchor starts in a clip (seconds)
     PAYOFF_AFTER_WHISTLE = 0.8 # a line ends this long after the clip's last play is over
     MUSIC = Rails.root.join("..", "pod", "raw_audio", "podcast_intro_outro.mp3").expand_path
+    # Like a studio highlight show: the anchor over a music bed that never stops, no game audio (some streams carry the
+    # game's own commentators). GAME_AUDIO > 0 brings the game sound back under the anchor at that level.
+    GAME_AUDIO = 0.0
+    QUARTER_MINUTES = 6 # the dynasty's game setting
+    MUSIC_BED = 0.22 # the bed's level between lines; it ducks further while the anchor talks
     VOICE = {
       "ANCHOR" => {
-        name: "Anchor", voice: "Umbriel",
-        style: "a fast, punchy late-1990s sports highlight-show anchor: playful, theatrical and a little cheesy, " \
-               "with big energy that builds to a shout on the payoff of a big play"
+        name: "Anchor", voice: "Algieba",
+        style: "Fast-paced, authoritative ESPN SportsCenter anchor delivering a late-night highlight rundown. Crisp, punchy cadence with sharp emphasis on big plays, smooth studio transitions, and confident broadcast energy—never rushed or shrill."
       }
     }.freeze
 
@@ -41,7 +45,7 @@ module Highlights
 
     def call(output = @dir.join("classic.mp4"))
       segments = []
-      segments << card_segment("intro", script["open"], music: true, min_seconds: 6)
+      segments << card_segment("intro", script["open"], min_seconds: 6)
       windows.each_with_index { |window, index| segments << clip_segment(window, index) }
       segments << card_segment("final", script["close"], min_seconds: 11)
       join(segments, output)
@@ -98,7 +102,8 @@ module Highlights
         gain", "they rip off thirty-six", "the Eagles bust loose" are fine). Never invent: kick distances not given, hash
         marks, crowd sizes, weather, timeouts, injuries, play types, formations or records. Talk about the team ("the
         Eagles", "the Tide") and what happened. Every touchdown is followed by its extra point; you don't
-        need to mention kicks after touchdowns. Write numbers as words where a broadcaster would say them ("fourth and
+        need to mention kicks after touchdowns. Quarters are #{QUARTER_MINUTES} minutes long, so "Q4 5:03" is early in the
+        fourth; mind the clock before saying time is short. No trophies, rivalries or stakes that aren't given. Write numbers as words where a broadcaster would say them ("fourth and
         inches", "thirty-six yards"). No stage directions, no sound effects, no emoji.
 
         Highlight clips:
@@ -120,7 +125,18 @@ module Highlights
     # that team whose longest run or catch is exactly that many yards. Anyone else: nobody.
     def clip_facts(window)
       named = window[:events].filter_map { |event| play_credit(event) }
-      named.any? ? "Name: #{named.join('; ')}" : "Name: nobody"
+      situation = window[:events].filter_map { |event| situation(event) }
+      "#{"Situation: #{situation.join('; ')}. " if situation.any?}#{named.any? ? "Name: #{named.join('; ')}" : 'Name: nobody'}"
+    end
+
+    # "3rd & 10, 36 yards" from the play log: the clip labels don't carry the down.
+    def situation(event)
+      play = play_at(event[:time])
+      return nil unless play && play["down"]
+
+      dist = play["dist"].is_a?(Integer) ? play["dist"] : play["dist"].to_s
+      yards = " for #{play['yards']} yards" if play["yards"].to_i.positive? && play["result"] != "touchdown"
+      "#{play['down'].to_i.ordinalize} & #{dist}#{yards}"
     end
 
     def play_credit(event)
@@ -212,8 +228,10 @@ module Highlights
     def facts
       away, home = data.values_at(:away, :home)
       lines = []
-      lines << "#{away[:name]} (#{away[:conference]}, #{away[:record_before]} coming in) at #{home[:name]} (#{home[:conference]}, " \
-               "#{home[:record_before]} coming in), #{data[:week_label]} of the #{@game.week.season.year} season." \
+      lines << "#{away[:name]} (#{away[:conference]} #{away[:division]}, #{away[:record_before]} coming in) at #{home[:name]} " \
+               "(#{home[:conference]} #{home[:division]}, #{home[:record_before]} coming in), #{data[:week_label]} of the " \
+               "#{@game.week.season.year} season#{", a #{home[:conference]} conference game" if conference_game?(@game)}. " \
+               "Conferences are this season's (realignment): use only these, never what you remember." \
                "#{" #{away[:name]} ranked No. #{away[:rank]}." if away[:rank]}#{" #{home[:name]} ranked No. #{home[:rank]}." if home[:rank]}"
       lines << "Final: #{data[:winner][:name]} #{data[:winner][:score]}, #{data[:loser][:name]} #{data[:loser][:score]}."
       [ away, home ].each do |team|
@@ -251,10 +269,12 @@ module Highlights
       colors = Podcast::Cover.team_colors.fetch(college.name, Podcast::Cover::FALLBACK_COLORS)
       wins, losses = record(college, before: true)
       after_wins, after_losses = record(college, before: false)
+      conf_wins, conf_losses = record(college, before: false, conference: true)
       {
         name: college.name, short: college.alternate_name.presence || college.name, abbrev: college.abbrev.to_s.upcase,
-        conference: college.conference, rank: rank(college), score: mine.final_score.to_i,
+        conference: conference(college), division: season_of(college)&.division, rank: rank(college), score: mine.final_score.to_i,
         record_before: "#{wins}-#{losses}", record_after: "#{after_wins}-#{after_losses}",
+        conference_record: "#{conf_wins}-#{conf_losses}",
         primary: colors["primary"], secondary: colors["secondary"], logo: logo(college),
         total_yards: mine.total_offense.to_i, rush_yards: mine.rushing_yards.to_i, pass_yards: mine.passing_yards.to_i,
         turnovers: mine.turnovers.to_i,
@@ -311,11 +331,25 @@ module Highlights
                             .includes(:week, :college_game_stats, :home_college, :away_college).to_a
     end
 
-    # [wins, losses] before this game (before: true) or through it.
-    def record(college, before:)
+    # The college's season row: its conference this season, which can differ from College#conference (realignment).
+    def season_of(college)
+      (@season_rows ||= {})[college.id] ||= CollegeSeason.find_by(season_id: @game.week.season_id, college_id: college.id)
+    end
+
+    def conference(college)
+      season_of(college)&.conference.presence || college.conference
+    end
+
+    def conference_game?(game)
+      conference(game.home_college) == conference(game.away_college)
+    end
+
+    # [wins, losses] before this game (before: true) or through it; conference: true counts conference games only.
+    def record(college, before:, conference: false)
       results = season_games.select do |game|
         [ game.home_college_id, game.away_college_id ].include?(college.id) && game.college_game_stats.size == 2 &&
-          (before ? game.week.number < @game.week.number : game.week.number <= @game.week.number)
+          (before ? game.week.number < @game.week.number : game.week.number <= @game.week.number) &&
+          (!conference || conference_game?(game))
       end.map do |game|
         mine = game.college_game_stats.find { |stat| stat.college_id == college.id }.final_score.to_i
         theirs = game.college_game_stats.find { |stat| stat.college_id != college.id }.final_score.to_i
@@ -417,7 +451,7 @@ module Highlights
 
     # A graphics card held while the anchor reads, the ticker scrolling along the bottom; a little noise for that
     # broadcast-tape look.
-    def card_segment(name, line, music: false, min_seconds: 6)
+    def card_segment(name, line, min_seconds: 6)
       card = render_card(name)
       strip = ticker_strip
       narration = voice(name, line)
@@ -439,11 +473,6 @@ module Highlights
         inputs += [ "-i", narration.to_s ]
         parts << "[#{inputs.count('-i')}:a]aresample=48000,pan=stereo|c0=c0|c1=c0,volume=1.6,adelay=500|500[voice]"
       end
-      if music && MUSIC.exist?
-        inputs += [ "-i", MUSIC.to_s ]
-        parts << "[#{inputs.count('-i')}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:#{seconds.round(3)},volume=0.18," \
-                 "afade=t=out:st=#{(seconds - 1.2).round(2)}:d=1.2[music]"
-      end
       labels = parts.map { |part| part[/\[(\w+)\]\z/, 1] }
       audio = if labels.empty?
         "anullsrc=r=48000:cl=stereo,atrim=0:#{seconds.round(3)}[a]"
@@ -463,7 +492,7 @@ module Highlights
       out = @dir.join(format("segment_clip%02d.mp4", index))
       narration = voice(format("clip%02d", index), script["clips"][index])
       unless narration
-        run("ffmpeg", "-nostdin", "-v", "error", "-y", "-i", raw.to_s, "-vf", "format=yuv420p", *encode, out.to_s)
+        run("ffmpeg", "-nostdin", "-v", "error", "-y", "-i", raw.to_s, "-af", "volume=#{GAME_AUDIO}", "-vf", "format=yuv420p", *encode, out.to_s)
         return out
       end
 
@@ -474,7 +503,7 @@ module Highlights
       warn "clip #{index}: the line runs #{(spoken / tempo - room).round(1)} s past its clip" if spoken / tempo > room + 0.05
       delay = (line_start(window, spoken / tempo, clip_seconds) * 1000).round
       audio = "[1:a]aresample=48000,pan=stereo|c0=c0|c1=c0,atempo=#{tempo.round(3)},volume=1.6,adelay=#{delay}|#{delay},apad,asplit=2[key][voice];" \
-              "[0:a]aresample=48000[game];[game][key]sidechaincompress=threshold=0.015:ratio=12:attack=10:release=450[ducked];" \
+              "[0:a]aresample=48000,volume=#{GAME_AUDIO}[game];[game][key]sidechaincompress=threshold=0.015:ratio=12:attack=10:release=450[ducked];" \
               "[ducked][voice]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]"
       run("ffmpeg", "-nostdin", "-v", "error", "-y", "-i", raw.to_s, "-i", narration.to_s, "-filter_complex", audio,
           "-map", "0:v", "-map", "[a]", "-vf", "format=yuv420p", *encode, out.to_s)
@@ -484,8 +513,12 @@ module Highlights
     # When the anchor starts: so his line ends PAYOFF_AFTER_WHISTLE after the clip's last play is over (the call lands as
     # the play does), but never before LINE_DELAY or so late it runs off the end of the clip.
     def line_start(window, spoken, clip_seconds)
-      play = play_at(window[:events].last[:time])
-      whistle = window[:events].last[:time] - window[:start] + (play ? [ play["end"].to_f - play["snap"].to_f, 0 ].max : 3)
+      event = window[:events].last
+      play = play_at(event[:time])
+      # a clip fixed by hand in windows.json can carry its own whistle time
+      whistle = if event[:whistle] then event[:whistle] - window[:start]
+      else event[:time] - window[:start] + (play ? [ play["end"].to_f - play["snap"].to_f, 0 ].max : 3)
+      end
       (whistle + PAYOFF_AFTER_WHISTLE - spoken).clamp(LINE_DELAY, [ clip_seconds - 0.4 - spoken, LINE_DELAY ].max)
     end
 
@@ -494,11 +527,21 @@ module Highlights
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2" ]
     end
 
+    # The segments end to end, then the music bed under all of it (looped, ducked while the anchor talks, faded in
+    # and out), levelled to YouTube's loudness.
     def join(segments, output)
       list = @dir.join("segments.txt")
       list.write(segments.map { |segment| "file '#{segment}'\n" }.join)
-      run("ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", list.to_s, "-c:v", "copy",
-          "-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", output.to_s)
+      joined = @dir.join("joined.mp4")
+      run("ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", list.to_s, "-c", "copy", joined.to_s)
+      total = duration(joined).round(3)
+      audio = "[1:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:#{total},volume=#{MUSIC_BED}," \
+              "afade=t=in:d=0.6,afade=t=out:st=#{(total - 2.5).round(3)}:d=2.5[bed];" \
+              "[0:a]asplit=2[key][show];[bed][key]sidechaincompress=threshold=0.02:ratio=5:attack=25:release=600[ducked];" \
+              "[show][ducked]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[a]"
+      run("ffmpeg", "-nostdin", "-v", "error", "-y", "-i", joined.to_s, "-stream_loop", "-1", "-i", MUSIC.to_s,
+          "-filter_complex", audio, "-map", "0:v", "-map", "[a]", "-t", total.to_s, "-c:v", "copy",
+          "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", output.to_s)
     end
 
     def run(*command)

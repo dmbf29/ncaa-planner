@@ -63,7 +63,7 @@
     <div class="bar"></div>
     <% if team[:rank] %><div class="rank"><%= team[:rank] %></div><% end %>
     <div class="name" style="<%= 'font-size: 88px;' if team[:short].length > 12 %>"><%= h(team[:short].upcase) %></div>
-    <div class="record"><%= team[:record_before] %> &middot; <%= h(team[:conference].to_s.upcase) %></div>
+    <div class="record"><%= team[:record_before] %> &middot; <%= h([team[:conference], team[:division]].compact.join(" ").upcase) %></div>
     <div class="pill"></div><div class="rail"></div>
     <div class="tile" style="background: <%= team[:primary] %>;">
       <% if team[:logo] %><img src="<%= file_url(team[:logo]) %>"><% else %><span class="abbrev"><%= h(team[:abbrev]) %></span><% end %>

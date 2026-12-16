@@ -66,7 +66,7 @@
   <div class="col left">
     <% [away, home].each do |team| -%>
     <div class="block">
-      <div class="tline"><span><%= h(team[:abbrev]) %></span><%= team[:record_after] %></div>
+      <div class="tline"><span><%= h(team[:abbrev]) %></span><%= team[:record_after] %>&nbsp;&nbsp;&nbsp;(<%= team[:conference_record] %>)</div>
       <% team[:leaders].each do |leader| -%>
       <div class="p"><div class="n"><%= h(leader[:short_name]) %></div><div><%= h(leader[:line]) %></div></div>
       <% end -%>
