@@ -335,8 +335,10 @@ class BigGameBreakdownSerializer
       ranking: postseason? ? nil : ranking_for(college_id),
       ratings: { overall: college_season.overall, offense: college_season.offense, defense: college_season.defense },
       streak: streak_json(results),
-      recent_results: results.last(RECENT_RESULT_COUNT),
+      recent_results: results.last(RECENT_RESULT_COUNT).map { |result| result.except(:game_id) },
       scoring: scoring_json(results),
+      last_game: last_game_json(college_season, results.last),
+      national_ranks: national_ranks_json(college_season),
       injuries: injuries_json(college_season),
       heisman_candidates: heisman_candidates_for(college_id),
       key_players: key_players_json(college_season)
@@ -361,6 +363,7 @@ class BigGameBreakdownSerializer
     return nil unless team_stat&.final_score && opponent_stat&.final_score
 
     {
+      game_id: game.id,
       week_number: game.week.number,
       opponent: (home ? game.away_college : game.home_college).name,
       home: home,
@@ -651,13 +654,39 @@ class BigGameBreakdownSerializer
     present.empty? ? nil : (present.sum.to_f / present.size).round
   end
 
-  # The quarterback is left out: he gets his own segment (see
-  # quarterback_json), so the rest of the offense is who's worth watching.
+  # Who's worth watching besides the quarterback (he gets his own segment, see quarterback_json). Once a team's box
+  # scores are all on file and it has played a couple of games, that's who has actually produced: the leading
+  # rusher, the top two receivers, and the sack, tackle and interception leaders. Otherwise, and to fill any gap, the
+  # best-rated players.
+  KEY_OFFENSE_COUNT = 3
+  KEY_DEFENSE_COUNT = 3
+  MIN_GAMES_FOR_PRODUCTION_LEADERS = 2
+
   def key_players_json(college_season)
-    non_quarterbacks = college_season.best_offensive_players(limit: 4).reject { |player| player.position == "QB" }
+    leaders = production_leaders(college_season)
+    rated_offense = college_season.best_offensive_players(limit: 5).reject { |player| player.position == "QB" }
+    rated_defense = college_season.best_defensive_players(limit: KEY_DEFENSE_COUNT)
     {
-      offense: non_quarterbacks.first(3).map { |player| player_json(player) },
-      defense: college_season.best_defensive_players(limit: 2).map { |player| player_json(player) }
+      offense: (leaders[:offense] + rated_offense).uniq.first(KEY_OFFENSE_COUNT).map { |player| player_json(player) },
+      defense: (leaders[:defense] + rated_defense).uniq.first(KEY_DEFENSE_COUNT).map { |player| player_json(player) }
+    }
+  end
+
+  def production_leaders(college_season)
+    college_id = college_season.college_id
+    return { offense: [], defense: [] } unless full_stats?(college_id) && results_for(college_id).size >= MIN_GAMES_FOR_PRODUCTION_LEADERS
+
+    totals = season_rows_by_student_season(college_season).transform_values { |rows| PlayerStatTotals.call(rows) }
+    roster = college_season.student_seasons.includes(:student).index_by(&:id)
+    top = lambda do |column, count, &filter|
+      totals.select { |id, total| total[column].to_f.positive? && roster[id] && (filter.nil? || filter.call(roster[id])) }
+            .sort_by { |_id, total| -total[column].to_f }.first(count).map { |id, _total| roster[id] }
+    end
+
+    not_qb = ->(player) { player.position != "QB" }
+    {
+      offense: top.call(:rushing_yards, 1, &not_qb) + top.call(:receiving_yards, 2, &not_qb),
+      defense: top.call(:defense_sacks, 1) + top.call(:defense_tackles, 1) + top.call(:defense_interceptions, 1)
     }
   end
 
@@ -668,21 +697,151 @@ class BigGameBreakdownSerializer
       overall: student_season.overall,
       dev_trait: student_season.dev_trait,
       class_year: student_season.class_year,
-      season_stats: season_stats_for(student_season)
+      season_stats: season_stats_for(student_season),
+      last_game: player_last_game_json(student_season)
     }
   end
 
   # Season-to-date production through the week before this game, held back
   # for the first few weeks when it's too small a sample to talk about. Only
-  # our coaches' teams have player stats on file (they come from the box
-  # scores we upload); another team's player has just the one or two games
-  # he happened to play against one of our teams, which would be misread as a
-  # season line, so he gets none.
+  # for a team whose every game so far has a box score on file: our coaches'
+  # teams always (we upload them), and since the Dynasty API every team. Before
+  # that, another team's player had just the one or two games he happened to
+  # play against one of our teams, which would be misread as a season line.
   def season_stats_for(student_season)
     return nil if @week.number < SeasonWeeksSerializer::MIN_WEEK_NUMBER_FOR_SEASON_STATS
-    return nil unless coached_college_ids.include?(student_season.college_season.college_id)
+    return nil unless full_stats?(student_season.college_season.college_id)
 
     PlayerSeasonStats.call(student_season, through_week_number: @week.number - 1)
+  end
+
+  # His line in his team's latest game, judged (see PlayerGameForm), from Week 1 on: "fresh off a big game".
+  def player_last_game_json(student_season)
+    college_season = student_season.college_season
+    latest = results_for(college_season.college_id).last
+    return nil unless latest && full_stats?(college_season.college_id)
+
+    rows = season_rows_by_student_season(college_season)[student_season.id] || []
+    form = PlayerGameForm.call(rows, game_id: latest[:game_id])
+    form&.merge(week_number: latest[:week_number], opponent: latest[:opponent])
+  end
+
+  # Whether every game this team has played so far has player stats on file (coached teams always count, as before).
+  def full_stats?(college_id)
+    return true if coached_college_ids.include?(college_id)
+
+    @full_stats ||= {}
+    return @full_stats[college_id] if @full_stats.key?(college_id)
+
+    played = results_for(college_id).map { |result| result[:game_id] }
+    college_season = college_seasons_by_college_id[college_id]
+    with_stats = college_season ? season_rows_by_student_season(college_season).values.flatten.map(&:game_id).uniq : []
+    @full_stats[college_id] = played.any? && (played - with_stats).empty?
+  end
+
+  # student_season_id => its StudentGameStat rows this season before this week, one query per team.
+  def season_rows_by_student_season(college_season)
+    @season_rows ||= {}
+    @season_rows[college_season.id] ||= StudentGameStat.joins(:student_season, game: :week)
+                                                       .where(student_seasons: { college_season_id: college_season.id })
+                                                       .where(weeks: { season_id: @season.id })
+                                                       .where("weeks.number < ?", @week.number)
+                                                       .to_a.group_by(&:student_season_id)
+  end
+
+  # ---- last game & national ranks ---------------------------------------------------
+
+  # The team's most recent game in a bit more than the score: yards both ways, turnovers, and its best individual
+  # performances (its own players only), so the hosts can say what kind of day it was.
+  LAST_GAME_STANDOUTS = 2
+
+  def last_game_json(college_season, latest)
+    return nil unless latest
+
+    game = all_games.find { |candidate| candidate.id == latest[:game_id] }
+    own = game.college_game_stats.find { |stat| stat.college_id == college_season.college_id }
+    opponent = game.college_game_stats.find { |stat| stat.college_id != college_season.college_id }
+    opponent = nil unless box_score?(opponent)
+    {
+      result: latest.except(:game_id, :conference_game),
+      total_yards: box_score?(own) ? own.total_offense : nil,
+      yards_allowed: opponent&.total_offense,
+      turnovers: box_score?(own) ? own.turnovers : nil,
+      takeaways: opponent&.turnovers,
+      standouts: standouts_json(college_season, game)
+    }.compact
+  end
+
+  # FCS teams come through the league sync with their points but an all-zero box score: no data, not zero yards.
+  def box_score?(stat)
+    stat.present? && (stat.total_offense.to_i.positive? || stat.first_downs.to_i.positive?)
+  end
+
+  def standouts_json(college_season, game)
+    return [] unless full_stats?(college_season.college_id)
+
+    rows = season_rows_by_student_season(college_season).values.flatten.select { |row| row.game_id == game.id }
+    roster = college_season.student_seasons.includes(:student).index_by(&:id)
+    rows.sort_by { |row| -performance_score(row) }.first(LAST_GAME_STANDOUTS).filter_map do |row|
+      player = roster[row.student_season_id]
+      line = PlayerSeasonStats.from_rows([ row ])
+      next unless player && line && performance_score(row).positive?
+
+      { name: player.student.name, position: player.position, stats: line.except(:games_played) }
+    end
+  end
+
+  # A rough "who had the biggest day" score: a touchdown is worth about 60 yards, a turnover given up costs 45.
+  def performance_score(row)
+    n = ->(value) { value.to_f }
+    n.(row.passing_yards) / 25 + n.(row.passing_tds) * 4 - n.(row.passing_interceptions) * 3 +
+      n.(row.rushing_yards) / 10 + n.(row.rushing_tds) * 6 - n.(row.rushing_fumbles) * 3 +
+      n.(row.receiving_yards) / 10 + n.(row.receiving_tds) * 6 +
+      n.(row.defense_tackles) * 0.5 + n.(row.defense_tfl) + n.(row.defense_sacks) * 4 +
+      n.(row.defense_interceptions) * 5 + n.(row.defense_forced_fumbles) * 3 + n.(row.defense_touchdowns) * 6
+  end
+
+  # Where a team ranks nationally (every FBS team, from the league sync's Team Stats) in the stats a broadcast quotes,
+  # through the last week before this one. nil without a snapshot (FCS teams, seasons before the Dynasty API).
+  NATIONAL_RANK_STATS = {
+    scoring_offense: [ ->(s) { s.per_game(:points_scored) }, :desc ],
+    total_offense: [ ->(s) { s.per_game(:total_offensive_yards) }, :desc ],
+    passing_offense: [ ->(s) { s.per_game(:passing_yards) }, :desc ],
+    rushing_offense: [ ->(s) { s.per_game(:rushing_yards) }, :desc ],
+    scoring_defense: [ ->(s) { s.per_game(:points_allowed) }, :asc ],
+    total_defense: [ ->(s) { s.per_game(:total_yards_allowed) }, :asc ],
+    passing_defense: [ ->(s) { s.per_game(:passing_yards_allowed) }, :asc ],
+    rushing_defense: [ ->(s) { s.per_game(:rushing_yards_allowed) }, :asc ],
+    sacks: [ ->(s) { s.per_game(:defensive_sacks) }, :desc ],
+    turnover_margin: [ ->(s) { s.turnover_margin }, :desc ]
+  }.freeze
+
+  def national_ranks_json(college_season)
+    snapshot = national_snapshots[college_season.id]
+    return nil unless snapshot
+
+    ranks = NATIONAL_RANK_STATS.to_h do |stat, (value_of, _direction)|
+      value = value_of.call(snapshot)
+      [ stat, value.nil? ? nil : { rank: national_rank(stat, value), value: value.is_a?(Float) ? value.round(1) : value } ]
+    end
+    { through_week_number: snapshot.week.number, games: snapshot.games_played, teams: national_snapshots.size, ranks: ranks.compact }
+  end
+
+  # 1 + the number of teams strictly better, so ties share a rank.
+  def national_rank(stat, value)
+    value_of, direction = NATIONAL_RANK_STATS.fetch(stat)
+    @national_values ||= {}
+    values = @national_values[stat] ||= national_snapshots.values.filter_map { |snapshot| value_of.call(snapshot) }
+    1 + values.count { |other| direction == :desc ? other > value : other < value }
+  end
+
+  def national_snapshots
+    @national_snapshots ||= TeamStatSnapshot.joins(:college_season, :week)
+                                            .where(college_seasons: { season_id: @season.id }, source: "dynasty_api")
+                                            .where("weeks.number < ?", @week.number)
+                                            .where("team_stat_snapshots.games_played > 0")
+                                            .includes(:week).order("weeks.number DESC", id: :desc).to_a
+                                            .group_by(&:college_season_id).transform_values(&:first)
   end
 
   # Players from this team on the Heisman watch list for this game, with the

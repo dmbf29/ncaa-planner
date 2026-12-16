@@ -47,10 +47,17 @@ class BigGameBreakdownMarkdownPresenter
     "\"@\" has a home team; never call it neutral-site, including a team's earlier games (\"(home)\" means at home).",
     "A game tagged as a conference championship game is that conference's title game: name the conference every " \
     "time you introduce the game (\"the SEC Championship Game\"), never just \"the conference championship\".",
-    "Only our coaches' teams have player production on file. For any other team's player (an opponent's " \
-    "quarterback or key players) there are no stats below, only a rating and role: talk about him in plain " \
-    "English (arm talent, experience, how he fits the matchup), never quote production for him, and never guess " \
-    "at it. A stat line is only ever true when it's written next to the player below.",
+    "Player production is on file for both sides, opponents included: use it. A stat line is only ever true when " \
+    "it's written next to the player below; a player with none (or a team marked with no production on file) gets " \
+    "talked about in plain English (arm talent, experience, how he fits the matchup), never a guessed number.",
+    "FORM IS THE STORY. Each team's \"Last time out\" and each player's \"last time out\" line say how the most " \
+    "recent game went. Lean on it, for opponents as much as for our teams: a player tagged BIG GAME is \"fresh off\" " \
+    "it (is it repeatable against this defense?), one tagged ROUGH GAME is in a bounce-back spot, a SEASON HIGH is a " \
+    "player trending up. Say each player's last-game line once, where he comes up, and don't stack every one of " \
+    "them: pick the two or three that bear on this matchup.",
+    "NATIONAL RANKS (\"the No. 4 rushing defense in the country\") are fair game out loud and are the best way to " \
+    "size up a team the audience doesn't know. Use the ones listed, never work one out yourself, and early in the " \
+    "season say how many games it's over.",
     "Any thoughts on a team's recent performance belong where they fit (the stakes, the film room, the " \
     "quarterback duel) rather than in a separate section, and there are no separate \"upset alert\" or \"trap " \
     "game\" segments. If a host feels one, a single sentence in the stakes is enough.",
@@ -214,8 +221,8 @@ class BigGameBreakdownMarkdownPresenter
   def tone_lines
     lines = [ "## 🎰 TONE (PRODUCER NOTE, DO NOT READ ALOUD)", "" ]
     WinTotalsMarkdownPresenter::VEGAS_TONE_RULES.each { |rule| lines << "- #{rule}" }
-    lines << "- The point spread, the total, records, scores, streaks and a player's actual production (yards, " \
-             "touchdowns, tackles, sacks) are all fair game out loud. Overall ratings, position-group ratings and " \
+    lines << "- The point spread, the total, records, scores, streaks, national stat ranks and a player's actual " \
+             "production (yards, touchdowns, tackles, sacks) are all fair game out loud. Overall ratings, position-group ratings and " \
              "win probabilities are backstage: turn them into a plain-English read."
     lines << ""
     lines
@@ -495,7 +502,58 @@ class BigGameBreakdownMarkdownPresenter
     lines.concat(previous_season_lines(team[:previous_season]))
     lines << "  - Last #{team[:recent_results].size}: #{team[:recent_results].map { |r| result_text(r) }.join(' · ')}" if team[:recent_results].present?
     lines << "  - Scoring: #{team[:scoring][:points_per_game]} points a game, allowing #{team[:scoring][:points_allowed_per_game]}" if team[:scoring]
+    lines.concat(last_game_lines(team[:last_game]))
+    lines.concat(national_rank_lines(team[:national_ranks]))
     lines
+  end
+
+  # The most recent game in more than its score: yardage, turnovers and who carried it.
+  def last_game_lines(last)
+    return [] unless last
+
+    parts = [ result_text(last[:result]) ]
+    yards = [ ("#{last[:total_yards]} yards of offense" if last[:total_yards]), ("allowed #{last[:yards_allowed]}" if last[:yards_allowed]) ].compact
+    parts << yards.join(", ") if yards.any?
+    if last[:turnovers] && last[:takeaways]
+      parts << "turnovers: #{last[:turnovers]} given up, #{last[:takeaways]} forced"
+    elsif last[:turnovers]
+      parts << "#{last[:turnovers]} turnover#{'s' unless last[:turnovers] == 1} given up"
+    end
+    lines = [ "  - Last time out: #{parts.join('; ')}" ]
+    last[:standouts].to_a.each do |player|
+      lines << "    - Standout: #{player[:name]} (#{player[:position]}) — #{game_stat_text(player[:stats])}"
+    end
+    lines
+  end
+
+  # Always scoring offense and defense; any other stat only where the team is near the top or the bottom of the
+  # country, which is when it's worth saying.
+  NATIONAL_RANK_LABELS = {
+    scoring_offense: [ "scoring offense", "points a game" ], total_offense: [ "total offense", "yards a game" ],
+    passing_offense: [ "passing offense", "yards a game" ], rushing_offense: [ "rushing offense", "yards a game" ],
+    scoring_defense: [ "scoring defense", "points allowed a game" ], total_defense: [ "total defense", "yards allowed a game" ],
+    passing_defense: [ "pass defense", "yards allowed a game" ], rushing_defense: [ "run defense", "yards allowed a game" ],
+    sacks: [ "sacks", "a game" ], turnover_margin: [ "turnover margin", "on the season" ]
+  }.freeze
+  ALWAYS_RANKED = %i[scoring_offense scoring_defense].freeze
+  NOTABLE_RANK = 20
+  MIN_GAMES_FOR_RANKS = 2
+
+  def national_rank_lines(national)
+    return [] if national.nil? || national[:games].to_i < MIN_GAMES_FOR_RANKS
+
+    teams = national[:teams]
+    entries = national[:ranks].select do |stat, entry|
+      ALWAYS_RANKED.include?(stat) || entry[:rank] <= NOTABLE_RANK || entry[:rank] > teams - NOTABLE_RANK
+    end
+    return [] if entries.empty?
+
+    text = entries.map do |stat, entry|
+      label, unit = NATIONAL_RANK_LABELS.fetch(stat)
+      value = stat == :turnover_margin ? format("%+d", entry[:value]) : entry[:value]
+      "No. #{entry[:rank]} in #{label} (#{value} #{unit})"
+    end
+    [ "  - Nationally, out of #{teams} FBS teams, after #{national[:games]} games: #{text.join('; ')}" ]
   end
 
   def previous_season_lines(previous)
@@ -658,7 +716,29 @@ class BigGameBreakdownMarkdownPresenter
   def player_text(player)
     dev = player[:dev_trait].present? ? ", #{player[:dev_trait]} dev" : ""
     stats = stat_text(player[:season_stats])
-    "#{player[:name]} (#{player[:position]}, #{player[:class_year]}, backstage overall #{player[:overall]}#{dev})#{stats ? " — #{stats}" : ''}"
+    # After one game the season line and the last game are the same line: say it once, as the last game.
+    stats = nil if player[:last_game] && player.dig(:season_stats, :games_played).to_i <= 1
+    "#{player[:name]} (#{player[:position]}, #{player[:class_year]}, backstage overall #{player[:overall]}#{dev})" \
+      "#{stats ? " — season: #{stats}" : ''}#{last_time_out_text(player[:last_game])}"
+  end
+
+  # One game's line, without the "in N games".
+  def game_stat_text(stats)
+    stat_text(stats.merge(games_played: 1))&.delete_suffix(" in 1 game")
+  end
+
+  VERDICT_TAGS = { "big_game" => "BIG GAME", "rough_game" => "ROUGH GAME" }.freeze
+
+  # " — last time out (Wk 3 vs Troy, BIG GAME, season high in rushing yards): 22 carries for 181 yds ...". An
+  # ordinary game gets its line too: next to the season line it shows whether he's running hot or cold.
+  def last_time_out_text(last)
+    return "" unless last
+
+    tags = [ VERDICT_TAGS[last[:verdict]], *last[:season_highs].map { |stat| "season high in #{stat}" } ].compact
+    line = game_stat_text(last[:stats])
+    return "" unless line
+
+    " — last time out (Wk #{last[:week_number]} vs #{last[:opponent]}#{tags.any? ? ", #{tags.join(', ')}" : ''}): #{line}"
   end
 
   def stat_text(stats)
@@ -710,7 +790,7 @@ class BigGameBreakdownMarkdownPresenter
   # An opponent's quarterback has no season stats on file (see the serializer), so say so rather than leave the
   # hosts to wonder, and point them at what they can talk about.
   def no_stats_note(team, player)
-    return "" if team[:user_coached] || player[:season_stats]
+    return "" if team[:user_coached] || player[:season_stats] || player[:last_game]
 
     " — no production on file for him: describe him by rating, experience and how he matches up, no stat lines"
   end

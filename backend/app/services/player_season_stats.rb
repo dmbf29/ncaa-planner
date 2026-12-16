@@ -13,11 +13,20 @@ class PlayerSeasonStats
     @through_week_number = through_week_number
   end
 
+  # The same buckets for rows already loaded: one game's row gives that game's line.
+  def self.from_rows(rows)
+    new(nil, nil).from_rows(rows)
+  end
+
   def call
     rows = StudentGameStat.joins(game: :week)
                           .where(student_season_id: @student_season.id)
                           .where(weeks: { number: ..@through_week_number })
                           .to_a
+    from_rows(rows)
+  end
+
+  def from_rows(rows)
     return nil if rows.empty?
 
     totals = PlayerStatTotals.call(rows)
