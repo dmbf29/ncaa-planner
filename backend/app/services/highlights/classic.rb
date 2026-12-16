@@ -53,6 +53,36 @@ module Highlights
       output
     end
 
+    # Uploads the rendered video to the channel on its own: not attached to the game, not in a playlist, no Discord post.
+    # The intro card (both teams) is its thumbnail. Returns the YouTube video id.
+    def upload(path = @dir.join("classic.mp4"), privacy: "unlisted")
+      raise ArgumentError, "No such file: #{path}" unless File.file?(path)
+
+      week = @game.week
+      video = Google::Apis::YoutubeV3::Video.new(
+        snippet: Google::Apis::YoutubeV3::VideoSnippet.new(
+          title: "#{@game.away_college.name} at #{@game.home_college.name} - #{week.season.year} #{week.name || "Week #{week.number}"} " \
+                 "Highlights (Classic Studio Show)",
+          description: "The #{week.name || "Week #{week.number}"} highlights as a late-90s studio highlight show.", category_id: "20"),
+        status: Google::Apis::YoutubeV3::VideoStatus.new(privacy_status: privacy, self_declared_made_for_kids: false))
+      id = youtube.insert_video("snippet,status", video, upload_source: path.to_s, content_type: "video/*").id
+      begin
+        set_thumbnail(id)
+      rescue Google::Apis::ClientError => e
+        # custom thumbnails need the channel's feature eligibility (Studio > Settings > Channel > Feature eligibility)
+        warn "Uploaded #{id}, but the thumbnail failed: #{e.message}. Thumbnail file: #{@dir.join('thumbnail.jpg')}"
+      end
+      id
+    end
+
+    # The intro card as a YouTube video's thumbnail (YouTube wants 1280x720 under 2 MB; the card is 1280x720).
+    def set_thumbnail(video_id)
+      card = @dir.join("intro.png").exist? ? @dir.join("intro.png") : render_card("intro")
+      thumb = @dir.join("thumbnail.jpg")
+      run("ffmpeg", "-nostdin", "-v", "error", "-y", "-i", card.to_s, "-q:v", "2", thumb.to_s)
+      youtube.set_thumbnail(video_id, upload_source: thumb.to_s, content_type: "image/jpeg")
+    end
+
     def script
       @script ||= begin
         path = @dir.join("script.json")
@@ -586,6 +616,11 @@ module Highlights
       run("ffmpeg", "-nostdin", "-v", "error", "-y", "-i", joined.to_s, "-stream_loop", "-1", "-i", MUSIC.to_s,
           "-filter_complex", audio, "-map", "0:v", "-map", "[a]", "-t", total.to_s, "-c:v", "copy",
           "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", output.to_s)
+    end
+
+    def youtube
+      require "google/apis/youtube_v3"
+      @youtube ||= Google::Apis::YoutubeV3::YouTubeService.new.tap { |service| service.authorization = Youtube::Credentials.authorized_client }
     end
 
     def run(*command)
