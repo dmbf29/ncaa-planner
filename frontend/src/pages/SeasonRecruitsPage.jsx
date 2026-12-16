@@ -38,7 +38,7 @@ const SORT_OPTIONS = [
   { field: "stars", label: "Stars", dir: "desc" },
   { field: "leaderInfluence", label: "Top influence", dir: "desc", interest: true },
   { field: "userInfluence", label: "Your teams' influence", dir: "desc", interest: true },
-  { field: "fitScore", label: "Dealbreaker fit", dir: "desc", fits: true },
+  { field: "fitScore", label: "Your best grade on his dealbreaker", dir: "desc", fits: true },
   { field: "desiredNil", label: "NIL ask", dir: "desc", interest: true },
   { field: "name", label: "Name", dir: "asc" },
   { field: "position", label: "Position", dir: "asc" },
@@ -298,7 +298,7 @@ function SeasonRecruitsPage() {
                 )}
                 {hasFits && (
                   <label className={labelClass}>
-                    <span>Dealbreaker fit</span>
+                    <span>Your grade on his dealbreaker</span>
                     <select value={filters.fit} onChange={(e) => setFilter("fit", e.target.value)} className={inputClass}>
                       <option value="all">Any</option>
                       <option value="fits">{FIT_CUTOFF} or better</option>
@@ -372,7 +372,16 @@ function SeasonRecruitsPage() {
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-3 py-2.5 sm:px-4 dark:border-darkborder">
               <p className="text-sm text-textSecondary">
                 <span className="font-semibold text-textPrimary dark:text-white">{filtered.length.toLocaleString()}</span> recruit{filtered.length === 1 ? "" : "s"}
-                {hasInterest && <span className="hidden lg:inline"> · bars are each school&rsquo;s influence (tick at {STRONG_INFLUENCE})</span>}
+                {hasInterest && (
+                  <span className="hidden lg:inline">
+                    {" "}· bar = school&rsquo;s influence (tick at {STRONG_INFLUENCE})
+                    {hasFits && (
+                      <>
+                        {" "}· letter = its grade on his dealbreaker (<i className="fa-solid fa-link-slash text-[11px]" aria-label="dealbreaker" />)
+                      </>
+                    )}
+                  </span>
+                )}
               </p>
               <div className="flex items-center gap-2">
                 {activeCount > 0 && (
@@ -412,7 +421,9 @@ function SeasonRecruitsPage() {
                   onToggleWatch={() => toggleWatch(recruit.rank)}
                   teams={teams}
                   onSign={sign}
-                  fitLabel={filters.interestTeam ? "Fit" : "Best fit"}
+                  gradeColumn={hasFits}
+                  userTeams={data.userTeamAbbrevs ?? (data.userTeams ?? []).map((name) => ({ name, abbrev: name }))}
+                  pickedTeam={filters.interestTeam}
                   dynastyId={dynastyId}
                   seasonId={seasonId}
                 />

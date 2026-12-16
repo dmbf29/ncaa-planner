@@ -65,7 +65,7 @@ export default function RecruitDetail({ recruit, dynastyId, seasonId }) {
         </dl>
       </div>
       <div>
-        <p className={heading}>Your teams on what he wants</p>
+        <p className={heading}>Your teams on his dealbreaker</p>
         {recruit.fits ? (
           <>
             <ul className="space-y-1">

@@ -3,16 +3,17 @@ import { STRONG_INFLUENCE } from "./recruitUtils";
 
 // A recruit's top 5 schools as influence bars, highest first, user teams in orange. Every recruit's bars share one
 // scale (`scaleMax`, the biggest influence in the pool), so a token 40 looks small next to a real 300 instead of every
-// leader filling the bar; the faint tick marks STRONG_INFLUENCE. The grade column is each school's grade on the
-// recruit's dealbreaker, when it's one the school grades cover.
-export default function InterestBars({ schools, scaleMax, basis }) {
+// leader filling the bar; the faint tick marks STRONG_INFLUENCE. The letter column is each school's grade on the
+// recruit's dealbreaker. With `gradeColumn` (any recruit in the list is graded) it keeps its width on every row, empty
+// when this recruit's dealbreaker isn't graded, so the bars line up from row to row.
+export default function InterestBars({ schools, scaleMax, basis, gradeColumn = false }) {
   if (!schools?.length) return <p className="text-xs text-textSecondary">No schools on his list yet.</p>;
   const max = Math.max(scaleMax || 0, ...schools.map((school) => school.influence), 1);
-  const showFit = schools.some((school) => school.fit);
+  const showFit = gradeColumn || schools.some((school) => school.fit);
   const tick = (STRONG_INFLUENCE / max) * 100;
 
   return (
-    <div className={`grid items-center gap-x-2 gap-y-[3px] text-xs leading-4 ${showFit ? "grid-cols-[minmax(0,8.5rem)_minmax(3rem,1fr)_auto_auto]" : "grid-cols-[minmax(0,8.5rem)_minmax(3rem,1fr)_auto]"}`}>
+    <div className={`grid items-center gap-x-2 gap-y-[3px] text-xs leading-4 ${showFit ? "grid-cols-[minmax(0,8.5rem)_minmax(3rem,1fr)_minmax(1.75rem,auto)_1.75rem]" : "grid-cols-[minmax(0,8.5rem)_minmax(3rem,1fr)_minmax(1.75rem,auto)]"}`}>
       {schools.map((school, index) => {
         const quiet = school.influence <= 0;
         const lead = index === 0 && !quiet;

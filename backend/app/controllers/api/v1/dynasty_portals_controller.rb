@@ -99,7 +99,8 @@ module Api
                                 .pluck(:national_rank, :dynasty_api_prospect_key, "colleges.name")
         saved_by_rank = signings.select(&:first).to_h { |rank, _, name| [ rank, name ] }
         saved_by_key = signings.select { |row| row[1] }.to_h { |_, key, name| [ key, name ] }
-        coached = season.college_seasons.where.not(coach_id: nil).joins(:college).pluck("colleges.name").to_set
+        coached_colleges = season.college_seasons.where.not(coach_id: nil).joins(:college).pluck("colleges.name", "colleges.abbrev")
+        coached = coached_colleges.map(&:first).to_set
         colleges = DynastyRewired::CollegeLookup.new
         school_name = Hash.new { |names, name| names[name] = colleges.find(name)&.name || name }
         statuses = pool.statuses
@@ -123,7 +124,10 @@ module Api
             signed_by_user: coached.include?(signed_with)
           )
         end
-        render json: { season: { id: season.id, year: season.year }, has_status: statuses.any?, user_teams: coached.sort, recruits: recruits }
+        render json: { season: { id: season.id, year: season.year }, has_status: statuses.any?, user_teams: coached.sort,
+                       # Short names for the dealbreaker grades on each row ("ULM", "MRSH").
+                       user_team_abbrevs: coached_colleges.sort.map { |name, abbrev| { name: name, abbrev: abbrev.presence || name } },
+                       recruits: recruits }
       rescue *LeagueSync.errors => e
         render json: { error: e.message, code: "league_sync_error" }, status: :bad_gateway
       end
