@@ -10,7 +10,8 @@ module GameScoring
   # already has a box score (but no recording) whose final score matches the recording's (Recordings#matches?): then
   # it's that game, since a recording can reach the inbox after its game's box score was saved. A channel with fewer than two attached
   # games can't be learned and gets no suggestion, only the list of open games. Recordings are attached in the order they
-  # were made, so one older than the channel's newest attached recording is a game that was skipped on purpose and stays out. A recording
+  # were made, so one older than the channel's newest attached recording is a game that was skipped on purpose and stays out.
+  # `matched` says the suggestion is the final-score match (the only kind LeagueSync::Auto attaches on its own). A recording
   # shows up once its key-plays and edges scans exist (scout_watch.py runs them right after scouting).
   class Inbox
     RECENT_DAYS = 21
@@ -32,7 +33,7 @@ module GameScoring
         matched = college_id && scored_games.find { |game| involves?(game, college_id) && Recordings.new(game).matches?(report) }
         suggested = matched || (college_id && open_games.find { |game| involves?(game, college_id) })
         choices = ([ matched ].compact + open_games).first(OPEN_GAMES_LIMIT)
-        recording.merge(suggestion: suggested && game_json(suggested), open_games: choices.map { |game| game_json(game) })
+        recording.merge(suggestion: suggested && game_json(suggested), matched: matched.present?, open_games: choices.map { |game| game_json(game) })
       end
     end
 

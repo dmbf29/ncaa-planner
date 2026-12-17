@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The automatic league sync (backend/bin/league-auto): every 10 minutes while the Mac is awake. Install:
+     cp tools/scouting/com.ncaaplanner.league-auto.plist ~/Library/LaunchAgents/ &&
+     launchctl load ~/Library/LaunchAgents/com.ncaaplanner.league-auto.plist   (log: backend/log/league_auto.log) -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.ncaaplanner.league-auto</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/dougberks/code/dmbf29/ncaa-planner/backend/bin/league-auto</string>
+  </array>
+  <key>StartInterval</key><integer>600</integer>
+  <key>RunAtLoad</key><true/>
+  <key>Nice</key><integer>10</integer>
+  <key>StandardOutPath</key><string>/tmp/ncaa-league-auto.log</string>
+  <key>StandardErrorPath</key><string>/tmp/ncaa-league-auto.log</string>
+</dict>
+</plist>

@@ -54,6 +54,12 @@ module DynastyApi
       saved
     end
 
+    # The narrative pass for games whose stats are already saved (LeagueSync::Auto writes it once the recording is in).
+    # => [written, errors]
+    def write_narratives_for(games)
+      write_narratives(games)
+    end
+
     private
 
     def plan

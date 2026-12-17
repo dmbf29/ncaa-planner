@@ -59,6 +59,42 @@ function SectionCard({ title, hint, count, checked, onToggle, children }) {
   );
 }
 
+function timeAgo(iso) {
+  const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  return hours < 24 ? `${hours} h ago` : new Date(iso).toLocaleString();
+}
+
+// The automatic sync (rake league_sync:auto on this Mac): imports, attaches recordings and writes narratives on its own.
+function AutoSyncStatus({ auto }) {
+  if (!auto) return null;
+  if (!auto.enabled) return <p className="text-xs text-textSecondary">Automatic sync is off (AUTO_SYNC=0).</p>;
+  const [last] = auto.runs;
+  const busy = auto.runs.find((run) => run.actions.length > 0 || run.errors.length > 0);
+  return (
+    <div className="rounded-md border border-border px-3 py-2 text-sm dark:border-darkborder">
+      <p className="text-textPrimary dark:text-white">
+        <span className="font-semibold">Automatic sync</span>
+        <span className="text-textSecondary">
+          {" "}· {last ? `last ran ${timeAgo(last.at)}` : "hasn't run yet"} · imports, attaches recordings and writes narratives every 10 minutes and after each stream
+        </span>
+      </p>
+      {busy && (
+        <ul className="mt-1 space-y-0.5 text-xs text-textSecondary">
+          {busy.actions.map((action) => (
+            <li key={action}>{timeAgo(busy.at)}: {action}</li>
+          ))}
+          {busy.errors.map((error) => (
+            <li key={error} className="text-warning">{timeAgo(busy.at)}: {error}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function Warning({ children }) {
   return <p className="rounded-md bg-warning/10 px-3 py-2 text-sm text-warning">{children}</p>;
 }
@@ -855,6 +891,8 @@ function DynastyRewiredSyncPage() {
         Reads {year} from {source}{preview?.stage ? ` (currently ${preview.stage})` : ""} and shows what&rsquo;s new before anything is saved.
         Scores and polls you&rsquo;ve already saved are never overwritten.
       </p>
+
+      <AutoSyncStatus auto={preview?.auto} />
 
       {(seasonError || error) && <p className="text-sm text-danger">{seasonError || error}</p>}
       {savedMessage && <p className="rounded-md bg-success/10 px-3 py-2 text-sm text-success">Saved {savedMessage}.</p>}

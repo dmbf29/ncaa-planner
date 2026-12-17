@@ -12,7 +12,8 @@ largest file within CLUSTER_MINUTES of its start is scouted and the rest get a .
 recording is then also read by game_tape.py + plays.py (the play-by-play log the scoring summary and highlights are
 built from, ~2 minutes a game), then key_plays.py (turnovers) and game_edges.py (game end, extra points). Those two run
 last because the recording inbox and the video pipeline card only offer a recording for attaching once their files
-exist, so a game can't be attached before its play log is there. The recorder script isn't touched. A lock file keeps overlapping runs from scouting the same game twice.
+exist, so a game can't be attached before its play log is there. After each recording, the automatic league sync
+(backend/bin/league-auto) is started, which attaches it once its game's box score is in. The recorder script isn't touched. A lock file keeps overlapping runs from scouting the same game twice.
 
 Each step runs as a child process with a heartbeat file (see heartbeat.py). Apple Vision can hang for good after the Mac
 sleeps mid-run, so a step whose heartbeat hasn't moved for STALL_MINUTES of awake time is killed and run again, up to
@@ -164,8 +165,17 @@ def main():
             for script in ("game_tape.py", "plays.py", "key_plays.py", "game_edges.py"):
                 run_step(script, f)
             notify(f)
+            # the recording can be attached now: the league sync imports its box score if Dynasty API has it, attaches
+            # the recording, writes the narrative and starts the video upload (backend/bin/league-auto, LeagueSync::Auto)
+            start_league_sync()
     finally:
         os.remove(lock)
+
+
+def start_league_sync():
+    script = os.path.join(HERE, "..", "..", "backend", "bin", "league-auto")
+    if os.path.exists(script):
+        subprocess.Popen([script], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 if __name__ == "__main__":

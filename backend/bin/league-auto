@@ -1,0 +1,8 @@
+#!/bin/zsh
+# Runs the automatic league sync (rake league_sync:auto, see LeagueSync::Auto) with the PATH launchd doesn't give:
+# rbenv's Ruby, and Homebrew's ffmpeg for the video upload an attach starts. Called by launchd
+# (tools/scouting/com.ncaaplanner.league-auto.plist) and by tools/scouting/scout_watch.py after each recording.
+export PATH="$HOME/.rbenv/shims:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+export RAILS_ENV=development
+cd "${0:A:h}/.." || exit 1
+exec bin/rails league_sync:auto >> log/league_auto.log 2>&1
