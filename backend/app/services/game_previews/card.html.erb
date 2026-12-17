@@ -1,4 +1,4 @@
-<%#- One Game Preview card (GamePreviews::Card), 1080x2200 (a phone screen's shape): the matchup in team colors, the line,
+<%#- One Game Preview card (GamePreviews::Card), 1080x2340 (a phone screen's shape): the matchup in team colors, the line,
        how each offense plays, the tale of the tape with national ranks, players to watch, each résumé and the injury
        report. Away team left, home team right in every section. Local macOS fonts and local files only. -%>
 <% away, home = sides; sa = style(away); sh = style(home); teams = tape_teams -%>
@@ -15,17 +15,18 @@
     --num: "DIN Condensed", "Avenir Next Condensed", sans-serif;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { width: <%= Card::WIDTH %>px; height: <%= Card::HEIGHT %>px; overflow: hidden; }
+  html, body { width: <%= Card::WIDTH %>px; height: 100vh; overflow: hidden; }
   body { background: var(--navy); color: var(--white); font-family: var(--cond); position: relative;
          display: flex; flex-direction: column; }
   .bg { position: absolute; inset: 0; z-index: 0; overflow: hidden; }
   .bg .stripes { position: absolute; inset: 0; opacity: .035; background: repeating-linear-gradient(115deg, #fff 0 2px, transparent 2px 26px); }
   .bg .glow-a { position: absolute; left: -30%; top: 20%; width: 80%; height: 70%; background: radial-gradient(closest-side, <%= sa[:accent] %>, transparent); opacity: .13; }
   .bg .glow-h { position: absolute; right: -30%; top: 20%; width: 80%; height: 70%; background: radial-gradient(closest-side, <%= sh[:accent] %>, transparent); opacity: .13; }
-  body > :not(.bg) { position: relative; z-index: 1; }
+  body > :not(.bg) { position: relative; z-index: 1; flex-shrink: 0; }
+  body > .spacer { flex-shrink: 1; }
 
   /* ---- top bar ---- */
-  .top { height: 118px; display: flex; align-items: center; gap: 22px; padding: 0 36px; background: linear-gradient(90deg, #050B1D, #0E1C40 55%, #050B1D);
+  .top { height: 106px; display: flex; align-items: center; gap: 22px; padding: 0 36px; background: linear-gradient(90deg, #050B1D, #0E1C40 55%, #050B1D);
          border-bottom: 4px solid var(--orange); }
   .top .badge { width: 84px; height: 84px; border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 3px rgba(255,181,71,.85); flex: none; }
   .top .badge img { width: 100%; height: 100%; object-fit: cover; }
@@ -36,7 +37,7 @@
   .top .when b { color: var(--white); font-weight: 800; font-size: 28px; }
 
   /* ---- hero ---- */
-  .hero { height: 360px; display: grid; grid-template-columns: 1fr 1fr; position: relative; }
+  .hero { height: 326px; display: grid; grid-template-columns: 1fr 1fr; position: relative; }
   .team { position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding: 0 28px 22px; }
   .team.away { clip-path: polygon(0 0, 100% 0, 92% 100%, 0 100%); margin-right: -40px; }
   .team.home { clip-path: polygon(8% 0, 100% 0, 100% 100%, 0 100%); margin-left: -40px; }
@@ -44,7 +45,7 @@
   .team .grain { position: absolute; inset: 0; opacity: .07; background: repeating-linear-gradient(115deg, #fff 0 2px, transparent 2px 14px); }
   .team .stripe { position: absolute; top: 0; bottom: 0; width: 14px; }
   .team.away .stripe { left: 0; } .team.home .stripe { right: 0; }
-  .team .logo { position: relative; z-index: 1; height: 150px; width: 300px; display: flex; align-items: center; justify-content: center; margin-bottom: 10px; }
+  .team .logo { position: relative; z-index: 1; height: 140px; width: 300px; display: flex; align-items: center; justify-content: center; margin-bottom: 10px; }
   .team .logo img { max-width: 100%; max-height: 100%; object-fit: contain; filter: drop-shadow(0 8px 16px rgba(0,0,0,.45)); }
   .team .logo img.outline { filter: drop-shadow(2px 0 0 #fff) drop-shadow(-2px 0 0 #fff) drop-shadow(0 2px 0 #fff) drop-shadow(0 -2px 0 #fff) drop-shadow(0 8px 16px rgba(0,0,0,.45)); }
   .team .logo .mark { font-family: var(--num); font-size: 150px; line-height: .9; }
@@ -63,7 +64,7 @@
   .tags i { width: 8px; height: 8px; background: #14100C; transform: rotate(45deg); }
 
   /* ---- line strip ---- */
-  .linebar { height: 84px; display: grid; grid-template-columns: 1fr auto auto 1fr; align-items: center; gap: 0; background: #050B1D; border-bottom: 2px solid var(--line); }
+  .linebar { height: 74px; display: grid; grid-template-columns: 1fr auto auto 1fr; align-items: center; gap: 0; background: #050B1D; border-bottom: 2px solid var(--line); }
   .prob { height: 100%; display: flex; align-items: center; gap: 14px; padding: 0 26px; font-weight: 800; }
   .prob.home { justify-content: flex-end; }
   .prob .p { font-family: var(--num); font-size: 44px; line-height: 1; }
@@ -79,7 +80,7 @@
 
   /* ---- sections ---- */
   .section { margin: 0 26px; }
-  .sh { display: flex; align-items: center; gap: 14px; margin: 14px 0 9px; }
+  .sh { display: flex; align-items: center; gap: 14px; margin: 10px 0 7px; }
   .sh span { font-weight: 800; font-style: italic; font-size: 28px; letter-spacing: .06em; white-space: nowrap; }
   .sh::before { content: ""; width: 22px; height: 28px; background: var(--orange); clip-path: polygon(45% 0, 100% 0, 55% 100%, 0 100%); flex: none; }
   .sh::after { content: ""; flex: 1; height: 2px; background: linear-gradient(90deg, rgba(255,150,60,.7), transparent); }
@@ -88,7 +89,7 @@
   .box.away { border-top: 5px solid var(--away); } .box.home { border-top: 5px solid var(--home); }
 
   /* scheme */
-  .scheme { padding: 12px 18px 14px; }
+  .scheme { padding: 10px 18px 10px; }
   .scheme .label { font-weight: 800; font-style: italic; font-size: 36px; line-height: 1; white-space: nowrap; }
   .scheme .top-row { display: flex; align-items: center; gap: 10px; }
   .scheme .label { flex: 1; min-width: 0; }
@@ -106,7 +107,7 @@
 
   /* tale of the tape */
   .tape { padding: 4px 0; }
-  .trow { display: grid; grid-template-columns: 1fr 300px 1fr; align-items: center; height: 41px; }
+  .trow { display: grid; grid-template-columns: 1fr 300px 1fr; align-items: center; height: 37px; }
   .trow + .trow { border-top: 1px solid var(--line); }
   .trow .lab { text-align: center; font-weight: 800; font-size: 19px; letter-spacing: .12em; color: var(--muted); white-space: nowrap; }
   .tv { display: flex; align-items: center; gap: 12px; padding: 0 18px; height: 100%; }
@@ -126,28 +127,39 @@
   .tape-note { text-align: center; font-weight: 700; font-size: 15px; letter-spacing: .12em; color: var(--muted); padding: 2px 0 8px; }
 
   /* players */
-  .players { padding: 6px 0; }
-  .pl { display: grid; grid-template-columns: 58px 1fr; gap: 12px; align-items: center; padding: 6px 14px; }
+  .players { padding: 4px 0; }
+  .pl { display: grid; grid-template-columns: 54px minmax(0, 1fr) 66px; gap: 12px; align-items: center; padding: 6px 12px; }
   .pl + .pl { border-top: 1px solid var(--line); }
-  .pl .pos { height: 40px; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 19px; color: #0B0F1A; }
+  .pl .pos { height: 38px; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 18px; color: #0B0F1A; align-self: start; margin-top: 2px; }
   .pl .who { min-width: 0; }
   .pl .nm { font-weight: 800; font-size: 25px; line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .pl .nm .ovr { font-family: var(--num); font-size: 23px; color: var(--gold); margin-left: 6px; }
   .pl .nm .star { color: var(--gold); margin-left: 4px; font-size: 20px; }
-  .pl .ln { font-weight: 600; font-size: 19px; color: #C9D2E6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .02em; }
-  .pl.qb { padding-top: 10px; padding-bottom: 10px; background: rgba(255,255,255,.04); }
-  .pl.qb .nm { font-size: 29px; }
-  .pl .note { font-weight: 700; font-size: 15px; letter-spacing: .08em; color: var(--green); text-transform: uppercase; white-space: nowrap; overflow: hidden; }
+  .pl .arch { font-weight: 700; font-size: 15px; letter-spacing: .08em; color: var(--muted); text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+  .pl .arch .dev { color: var(--gold); }
+  .pl .rt { display: flex; gap: 6px; margin: 4px 0 2px; }
+  .pl .rt span { display: inline-flex; align-items: baseline; gap: 4px; padding: 2px 7px 0; border-radius: 3px; background: rgba(255,255,255,.08); white-space: nowrap; }
+  .pl .rt small { font-weight: 800; font-size: 13px; letter-spacing: .08em; color: var(--muted); }
+  .pl .rt b { font-family: var(--num); font-size: 22px; line-height: 1.1; }
+  .pl .rt .elite { background: rgba(255,181,71,.18); } .pl .rt .elite b { color: var(--gold); }
+  .pl .rt .low b { color: #8C97B3; }
+  .pl .ln { font-weight: 600; font-size: 18px; color: #C9D2E6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .02em; }
+  .pl .ovr { align-self: stretch; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 6px;
+             border: 2px solid var(--side); background: color-mix(in srgb, var(--side) 22%, transparent); }
+  .pl .ovr b { font-family: var(--num); font-size: 40px; line-height: .9; }
+  .pl .ovr small { font-weight: 800; font-size: 13px; letter-spacing: .14em; color: var(--muted); }
+  .pl.qb { background: rgba(255,255,255,.04); }
+  .pl.qb .nm { font-size: 28px; }
+  .pl .note { font-weight: 700; font-size: 14px; letter-spacing: .08em; color: var(--green); text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
 
   /* résumé */
-  .resume { padding: 12px 16px; }
+  .resume { padding: 10px 16px; }
   .form { display: flex; gap: 6px; margin-bottom: 10px; }
   .fc { flex: 0 0 calc(20% - 5px); min-width: 0; border-radius: 4px; padding: 4px 0 3px; text-align: center; }
   .fc.w { background: rgba(61,220,132,.18); border: 2px solid var(--green); }
   .fc.l { background: rgba(255,90,90,.16); border: 2px solid var(--red); }
   .fc b { display: block; font-family: var(--num); font-size: 24px; line-height: 1; }
   .fc small { display: block; font-weight: 700; font-size: 14px; letter-spacing: .04em; color: var(--muted); white-space: nowrap; overflow: hidden; }
-  .rl { display: grid; grid-template-columns: 128px 1fr; align-items: baseline; gap: 8px; padding: 3px 0; }
+  .rl { display: grid; grid-template-columns: 128px 1fr; align-items: baseline; gap: 8px; padding: 2px 0; }
   .rl .k { font-weight: 800; font-size: 16px; letter-spacing: .12em; color: var(--muted); white-space: nowrap; }
   .rl .v { font-weight: 700; font-size: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .rl .v small { color: var(--muted); font-size: 17px; }
@@ -285,13 +297,16 @@
       <% sides.each do |t| -%>
       <div class="box <%= t[:side] %> players">
         <% [ t[:quarterback], *t[:players] ].compact.first(5).each_with_index do |p, i| -%>
-        <div class="pl <%= "qb" if i.zero? && t[:quarterback] %>">
+        <div class="pl <%= "qb" if i.zero? && t[:quarterback] %>" style="--side: var(--<%= t[:side] %>)">
           <div class="pos" style="background: var(--<%= t[:side] %>)"><%= h(position_label(p[:position])) %></div>
           <div class="who">
-            <div class="nm"><%= h(p[:name]) %><span class="ovr"><%= p[:overall] %></span><% if p[:heisman] %><span class="star">★</span><% end %></div>
-            <div class="ln"><%= h(p[:line] || [ p[:class_year], "No stats yet" ].compact.join(" · ")) %></div>
+            <div class="nm"><%= h(p[:name]) %><% if p[:heisman] %><span class="star">★</span><% end %></div>
+            <div class="arch"><%= h([ p[:archetype], p[:class_year] ].compact.join(" · ")) %><% if dev_label(p[:dev_trait]) %> · <span class="dev"><%= h(dev_label(p[:dev_trait])) %></span><% end %></div>
+            <% if p[:ratings].any? %><div class="rt"><% p[:ratings].each do |r| %><span class="<%= rating_class(r[:value]) %>"><small><%= h(r[:label]) %></small><b><%= r[:value] %></b></span><% end %></div><% end %>
+            <div class="ln"><%= h(p[:line] || "No stats yet") %></div>
             <% if i.zero? && p[:last_game] %><div class="note"><%= h(p[:last_game]) %></div><% end %>
           </div>
+          <div class="ovr"><b><%= p[:overall] || "—" %></b><small>OVR</small></div>
         </div>
         <% end -%>
       </div>
@@ -342,6 +357,10 @@
   </footer>
 
   <script>
+    // How tall the content is (GamePreviews::Card renders a taller image when it doesn't fit the usual height).
+    const measure = () => [...document.body.children]
+      .filter((el) => !el.classList.contains("bg") && !el.classList.contains("spacer") && el.tagName !== "SCRIPT")
+      .reduce((sum, el) => sum + el.getBoundingClientRect().height, 0);
     document.querySelectorAll(".fit").forEach((el) => {
       let size = parseFloat(getComputedStyle(el).fontSize);
       const box = el.parentElement;
@@ -350,6 +369,7 @@
         el.style.fontSize = size + "px";
       }
     });
+    document.body.dataset.contentHeight = Math.ceil(measure());
   </script>
 </body>
 </html>

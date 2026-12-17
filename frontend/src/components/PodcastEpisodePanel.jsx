@@ -414,7 +414,7 @@ function GamePreviews({ dynastyId, seasonId, slug, previews, published, job, bus
           <h4 className="font-varsity text-base uppercase tracking-[0.06em] text-charcoal dark:text-white">Game previews</h4>
           <p className="mt-1 max-w-2xl text-xs text-textSecondary">
             A phone-sized scouting card for each game this episode previews: the line, how each offense plays, the tale of the tape
-            with national ranks, players to watch, best win and worst loss, and the injury report. Made from your data, no API
+            with national ranks, players to watch with their in-game ratings, best win and worst loss, and the injury report. Made from your data, no API
             credits. {discordNote}
           </p>
         </div>
@@ -444,7 +444,7 @@ function GamePreviews({ dynastyId, seasonId, slug, previews, published, job, bus
                 href={urls[card.gameId] || undefined}
                 target="_blank"
                 rel="noreferrer"
-                className="block aspect-[1080/2200] overflow-hidden rounded-lg border border-border bg-charcoal/5 dark:border-darkborder dark:bg-white/5"
+                className="block aspect-[1080/2340] overflow-hidden rounded-lg border border-border bg-charcoal/5 dark:border-darkborder dark:bg-white/5"
               >
                 {urls[card.gameId] ? (
                   <img src={urls[card.gameId]} alt={`Game preview: ${card.title}`} className="h-full w-full object-cover object-top" />

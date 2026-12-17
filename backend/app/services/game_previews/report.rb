@@ -128,8 +128,8 @@ module GamePreviews
         opponents_record: opponents_record(results),
         stats: tape(college_season),
         scheme: scheme(college_season, college.id),
-        quarterback: quarterback && player(quarterback, heisman_names(hash)),
-        players: key_players(hash),
+        quarterback: quarterback && player(quarterback, heisman_names(hash), college_season),
+        players: key_players(hash, college_season),
         injuries: injuries(hash),
         edge: edge(game_hash, college.name),
         side: side
@@ -305,11 +305,11 @@ module GamePreviews
 
     # ---- players -----------------------------------------------------------------
 
-    def key_players(hash)
+    def key_players(hash, college_season)
       heisman = heisman_names(hash)
       offense = Array(hash.dig(:key_players, :offense)).first(2)
       defense = Array(hash.dig(:key_players, :defense)).max_by(2) { |player| defensive_impact(player) }
-      (offense + defense).map { |player| player(player, heisman) }
+      (offense + defense).map { |player| player(player, heisman, college_season) }
     end
 
     def defensive_impact(player)
@@ -319,11 +319,14 @@ module GamePreviews
       line[:sacks].to_f * 3 + line[:interceptions].to_i * 4 + line[:tfl].to_i * 1.5 + line[:tackles].to_i * 0.3
     end
 
-    def player(hash, heisman_names)
+    def player(hash, heisman_names, college_season)
+      student_season = roster_player(college_season, hash[:name], hash[:position])
       {
         name: hash[:name],
         position: hash[:position],
         overall: hash[:overall],
+        archetype: student_season&.archetype,
+        ratings: key_ratings(student_season),
         class_year: hash[:class_year],
         dev_trait: hash[:dev_trait],
         heisman: heisman_names.include?(hash[:name]),
@@ -362,6 +365,37 @@ module GamePreviews
       when "rough_game" then "Rough game last time out"
       else highs.any? ? "Season high in #{highs.first} last time out" : nil
       end
+    end
+
+    # The in-game ratings that decide how a player plays at his position, as the game abbreviates them (THP, BCV,
+    # MCV, ...), from the full ratings the roster import saves for every player, CPU teams' included.
+    KEY_RATINGS = {
+      "QB" => %w[THP SAC DAC], "HB" => %w[SPD BCV BTK], "FB" => %w[RBK BTK TRK],
+      "WR" => %w[SPD CTH DRR], "TE" => %w[CTH SPD RBK],
+      "LT" => %w[PBK RBK STR], "LG" => %w[PBK RBK STR], "C" => %w[PBK RBK STR], "RG" => %w[PBK RBK STR], "RT" => %w[PBK RBK STR],
+      "LEDG" => %w[SPD PMV FMV], "REDG" => %w[SPD PMV FMV], "DT" => %w[PMV BSH STR],
+      "SAM" => %w[SPD TAK PUR], "MIKE" => %w[TAK PRC PUR], "WILL" => %w[SPD TAK PUR],
+      "CB" => %w[SPD MCV ZCV], "FS" => %w[SPD ZCV PRC], "SS" => %w[ZCV TAK POW],
+      "K" => %w[KPW KAC], "P" => %w[KPW KAC]
+    }.freeze
+
+    def key_ratings(student_season)
+      return [] unless student_season&.ratings.present?
+
+      KEY_RATINGS.fetch(student_season.position, []).filter_map do |label|
+        value = student_season.ratings[TeamBuilderCsv::RATING_CODES.fetch(label)]
+        { label: label, value: value } if value
+      end
+    end
+
+    # The roster row behind a player in the BGB hash (which names him but carries no id).
+    def roster_player(college_season, name, position)
+      return nil unless college_season
+
+      @rosters ||= {}
+      roster = @rosters[college_season.id] ||= college_season.student_seasons.includes(:student).to_a
+      matches = roster.select { |player| player.student.name == name }
+      matches.find { |player| player.position == position } || matches.first
     end
 
     def format_number(value) = value.to_f.to_s.sub(/\.0\z/, "")

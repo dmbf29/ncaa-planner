@@ -6,13 +6,23 @@
 module GamePreviews
   class Card < Podcast::Cover
     WIDTH = 1080
-    HEIGHT = 2200
+    HEIGHT = 2340 # the usual height (a phone screen); a card with more to show comes out taller
     TEMPLATE = File.expand_path("card.html.erb", __dir__)
     PANEL = "#101C38"
 
     def initialize(report:, out_path:)
       super(out_path: out_path)
       @r = report
+    end
+
+    # Renders at the usual phone height, or taller when this game's content needs it (so nothing is ever cut off):
+    # a first headless pass reads the content height the template's script measures.
+    def call
+      html_path = @out_path.sub(/\.png\z/, "_cover.html")
+      File.write(html_path, html)
+      @height = [ HEIGHT, content_height(html_path) ].max
+      screenshot(html_path)
+      @out_path
     end
 
     # The whole page comes from the card's own template (no shared cover frame).
@@ -22,7 +32,13 @@ module GamePreviews
 
     private
 
-    def window_size = "#{WIDTH},#{HEIGHT}"
+    def window_size = "#{WIDTH},#{@height || HEIGHT}"
+
+    def content_height(html_path)
+      dom, _err, status = Open3.capture3(CHROME, "--headless=new", "--disable-gpu", "--allow-file-access-from-files",
+                                         "--window-size=#{WIDTH},#{HEIGHT}", "--virtual-time-budget=3000", "--dump-dom", "file://#{html_path}")
+      status.success? ? dom[/data-content-height="(\d+)"/, 1].to_i : 0
+    end
 
     def sides = [ @r[:away], @r[:home] ]
 
@@ -121,6 +137,18 @@ module GamePreviews
 
     def position_label(position)
       { "LEDG" => "EDGE", "REDG" => "EDGE", "HB" => "RB", "SAM" => "LB", "MIKE" => "LB", "WILL" => "LB" }.fetch(position, position)
+    end
+
+    def rating_class(value)
+      return "elite" if value.to_i >= 90
+      return "low" if value.to_i < 70
+
+      ""
+    end
+
+    # Only the traits worth calling out (Normal is most of the roster).
+    def dev_label(trait)
+      trait.present? && !trait.to_s.casecmp?("normal") ? trait.to_s.upcase : nil
     end
 
     def edge_text(edge)
