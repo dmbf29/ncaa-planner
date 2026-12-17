@@ -140,16 +140,18 @@ module Highlights
     end
 
     # A fresh script from the writer, checked (names, facts) and rewritten up to twice; not saved.
+    # Written by Claude Code on this Mac (the plan, not API credits) like the podcast scripts (Podcast::Llm), or the API
+    # with structured output on a server or with PODCAST_LLM=api.
     def write_script
-      chat = RubyLLM.chat.with_schema(script_schema)
-      reply = parse(chat.ask(script_prompt).content)
+      chat = Podcast::Llm.api? ? RubyLLM.chat.with_schema(script_schema) : Podcast::Llm.chat
+      reply = parse(chat.ask(script_prompt + json_format).content)
       problems = name_problems(reply) + fact_problems(reply)
       2.times do
         break if problems.empty?
 
         warn "Rewriting: #{problems.join('; ')}"
         reply = parse(chat.ask("Fix these lines (keep every other line as it is) and return the whole script again: " \
-                               "#{problems.join('; ')}").content)
+                               "#{problems.join('; ')}#{' Reply with only the JSON object.' unless Podcast::Llm.api?}").content)
         problems = name_problems(reply) + fact_problems(reply)
       end
       warn "Left in the script: #{problems.join('; ')}" if problems.any?
@@ -233,8 +235,19 @@ module Highlights
 
     private
 
+    # Claude Code has no structured output, so the prompt asks for the JSON object and it's read out of the reply.
+    def json_format
+      return "" if Podcast::Llm.api?
+
+      <<~FORMAT
+
+        Reply with only a JSON object, no other text: {"open": "...", "clips": ["...", ...], "setups": ["...", ...],
+        "close": "..."}, with exactly #{windows.size} clips and #{windows.size} setups ("" for a setup where none fits).
+      FORMAT
+    end
+
     def parse(reply)
-      reply = JSON.parse(reply) if reply.is_a?(String)
+      reply = JSON.parse(reply[/\{.*\}/m] || reply) if reply.is_a?(String)
       raise "The script has #{reply['clips'].size} clip lines for #{windows.size} clips" unless reply["clips"].size == windows.size
       raise "The script has #{reply['setups'].size} setups for #{windows.size} clips" unless reply["setups"].size == windows.size
 
