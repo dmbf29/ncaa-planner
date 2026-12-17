@@ -89,13 +89,18 @@ module Highlights
         unless path.exist?
           chat = RubyLLM.chat.with_schema(script_schema)
           reply = parse(chat.ask(script_prompt).content)
-          problems = name_problems(reply)
-          if problems.any?
+          problems = name_problems(reply) + fact_problems(reply)
+          2.times do
+            break if problems.empty?
+
             warn "Rewriting: #{problems.join('; ')}"
-            reply = parse(chat.ask("Fix these lines and return the whole script again: #{problems.join('; ')}").content)
-            leftover = name_problems(reply)
-            raise "The script still names players it can't: #{leftover.join('; ')}" if leftover.any?
+            reply = parse(chat.ask("Fix these lines (keep every other line as it is) and return the whole script again: " \
+                                   "#{problems.join('; ')}").content)
+            problems = name_problems(reply) + fact_problems(reply)
           end
+          names = name_problems(reply)
+          raise "The script still names players it can't: #{names.join('; ')}" if names.any?
+          warn "Check these by hand in #{path}: #{problems.join('; ')}" if problems.any?
           path.write(JSON.pretty_generate(reply))
         end
         JSON.parse(path.read)
@@ -133,7 +138,8 @@ module Highlights
           each clip's word limit; a shorter line that leaves room for the crowd is better than a crammed one, and an
           empty string is fine for a clip that speaks for itself. A clip label like "Q2 4:55" is the quarter and the clock
           (time LEFT in the quarter);
-          scores after "-" are the score after the play (use them, don't recompute).
+          scores after "-" are the score after the play (use them, don't recompute). A setup is spoken before the snap,
+          so any score in it is the score BEFORE the play.
         - "close": over the final scoreboard card (about 10 seconds, 24-30 words): the final, the hero, and a send-off.
 
         Facts only from what's given here. Each clip says who may be named: its quarterback on the field, and "Name: ..."
@@ -194,7 +200,16 @@ module Highlights
 
       dist = play["dist"].is_a?(Integer) ? play["dist"] : play["dist"].to_s
       yards = " for #{play['yards']} yards" if play["yards"].to_i.positive? && play["result"] != "touchdown"
-      "#{offense_team(play)} ball, #{play['down'].to_i.ordinalize} & #{dist}#{field_position(play)}#{yards}"
+      "#{offense_team(play)} ball, #{play['down'].to_i.ordinalize} & #{dist}#{field_position(play)}#{yards}#{score_before(play)}"
+    end
+
+    # ", score before the snap: Alabama 7, Georgia Southern 0" (the clip labels carry the score after the play).
+    def score_before(play)
+      left, right = play["score_before"]
+      return "" unless left && right
+
+      home, away = @game.scoring_summary["home_is_left"] ? [ left, right ] : [ right, left ]
+      ", score before the snap: #{@game.away_college.name} #{away}, #{@game.home_college.name} #{home}#{' (tied)' if home == away}"
     end
 
     # ", on the Alabama 33" / ", at their own 17" from the play log's yards to the goal.
@@ -236,6 +251,9 @@ module Highlights
         everyone.each do |name|
           last = name.split.reject { |part| part.match?(/\A(Jr\.?|Sr\.?|I{2,3}|IV)\z/) }.last
           next unless last && line.match?(/\b#{Regexp.escape(last)}\b/i) && !allowed.include?(name)
+          # a teammate or opponent who shares the last name with someone allowed ("Matt Hill" vs "Justin Hill") only
+          # counts when his full name is used
+          next if allowed.match?(/\b#{Regexp.escape(last)}\b/) && !line.match?(/\b#{Regexp.escape(name.split.first)}\s+#{Regexp.escape(last)}\b/i)
 
           problems << "clip #{index} names #{name}, but its facts say #{allowed}"
         end
@@ -247,6 +265,20 @@ module Highlights
         end
       end
       problems
+    end
+
+    # Each clip's setup and call checked against its play: quarter, time left, down & distance, field position.
+    def fact_problems(reply)
+      reply["clips"].zip(reply["setups"]).each_with_index.flat_map do |(call, setup), index|
+        line_check(windows[index]).problems(setup, call).map { |problem| "clip #{index}: #{problem}" }
+      end
+    end
+
+    def line_check(window)
+      play = play_at(window[:events].last[:time])
+      offense = play && offense_team(play)
+      defense = offense == @game.home_college.name ? @game.away_college.name : @game.home_college.name
+      LineCheck.new(play, offense: offense, defense: defense)
     end
 
     def plays

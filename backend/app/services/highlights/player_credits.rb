@@ -1,3 +1,5 @@
+require "open3"
+
 module Highlights
   # Who made a play, worked out from evidence rather than guessed: the player banners the game shows after some plays
   # (tools/scouting/banners.py reads them into <recording>.banners.json) and the final box score.
@@ -15,6 +17,8 @@ module Highlights
   # #credits(play) returns phrases for the script's "Name:" fact; #quarterback(side) the team's only passer.
   class PlayerCredits
     NAME_SUFFIX = /\A(Jr\.?|Sr\.?|I{2,3}|IV)\z/
+    PYTHON = ScheduleStats::LocalSchedule::PYTHON
+    SCANNER = Rails.root.join("..", "tools", "scouting", "banners.py").expand_path
 
     def initialize(game, plays)
       @game = game
@@ -39,9 +43,28 @@ module Highlights
 
     def banners
       @banners ||= begin
-        path = GameScoring::PlayLog.path(@game.scoring_summary["source"]).to_s.sub(/\.plays\.json\z/, ".banners.json")
-        File.exist?(path) ? JSON.parse(File.read(path))["banners"].filter_map { |banner| with_player(banner) } : []
+        path = scan_banners
+        path ? JSON.parse(File.read(path))["banners"].filter_map { |banner| with_player(banner) } : []
       end
+    end
+
+    # The recording's .banners.json, scanned now (tools/scouting/banners.py, ~1 minute) when it's missing or older than
+    # the play log. nil when there's no recording to scan.
+    def scan_banners
+      plays = GameScoring::PlayLog.path(@game.scoring_summary["source"]).to_s
+      path = plays.sub(/\.plays\.json\z/, ".banners.json")
+      return path if File.exist?(path) && File.mtime(path) >= File.mtime(plays)
+
+      video = plays.sub(/\.plays\.json\z/, ".ts")
+      unless File.exist?(video)
+        warn "No recording to read player banners from (#{video}); clips will name only kickers and quarterbacks"
+        return File.exist?(path) ? path : nil
+      end
+      warn "Reading player banners from #{File.basename(video)}..."
+      _out, err, status = Open3.capture3(PYTHON, SCANNER.to_s, video)
+      raise "banners.py failed: #{err.lines.last(5).join}" unless status.success?
+
+      path
     end
 
     private
