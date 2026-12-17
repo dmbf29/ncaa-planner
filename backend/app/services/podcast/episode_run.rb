@@ -5,8 +5,9 @@ require "json"
 # `bin/rails "podcast:episode_run[YEAR,SLUG]"` drives the same steps from a terminal.
 #
 #   make          prepare + produce in one go
-#   prepare       source markdown (from the app's own serializers), cover art, script, fact-check. Cheap, and ends
-#                 with a pause for the human to review.
+#   edit          the last read by headless Claude Code (see ScriptEditor), again, with any new notes
+#   prepare       source markdown (from the app's own serializers), cover art, script, fact-check, edit. Cheap, and
+#                 ends with a pause for the human to review.
 #   produce       voices and mix, then the description. Costs real money, so it only runs once approved.
 #   publish       adds the episode to the feed (uploads when live: true, otherwise a dry run).
 #   regenerate_art
@@ -17,7 +18,8 @@ require "json"
 # failed or interrupted run resumes where it stopped.
 module Podcast
   class EpisodeRun
-    def initialize(spec:, season_id: nil, episode: nil, live: false, force: false, model: nil, status: nil)
+    def initialize(spec:, season_id: nil, episode: nil, live: false, force: false, model: nil, status: nil, notes: nil)
+      @notes = notes
       @spec = spec
       @year = spec.year
       @week = spec.week
@@ -38,13 +40,22 @@ module Podcast
       make_art
       write_script
       fact_check
+      edit_script
+    end
+
+    # Runs the edit even though it has run before: for a note added after reading the script.
+    def edit
+      raise "Write the script first" unless File.exist?(path("script.checked.txt"))
+
+      FileUtils.rm_f(path("edit.md"))
+      edit_script
     end
 
     # Everything up to a finished, listenable episode in one go (the Export page's single button). Publishing stays
     # separate: it's the step that goes live.
     def make
       prepare
-      produce
+      produce(redo_audio: @status.audio_stale?)
     end
 
     def produce(redo_audio: false)
@@ -370,8 +381,7 @@ module Podcast
         match = /\A(ARLIS|TY):\s*(.+)\z/.match(line)
         { speaker: match[1], text: match[2] } if match
       end
-      sources = [ (path("recap.md") unless @spec.opener?), (path("preview.md") if preview?), (path("proving.md") if File.exist?(path("proving.md"))), (path("scoreboard.md") if scoreboard?), history_path ].compact
-      checker = FactChecker.new(turns: turns, source_paths: sources, model: @model)
+      checker = FactChecker.new(turns: turns, source_paths: source_paths, model: @model)
       fixed, corrected = checker.call
       File.write(path("factcheck.md"), FactChecker.report(fixed, turns, checker.needs_review, checker.rejected))
       File.write(path("factcheck.json"), JSON.generate(fixed: fixed.size, needs_review: checker.needs_review.size,
@@ -379,6 +389,34 @@ module Podcast
                                                       issues: FactChecker.issues_json(fixed, turns, checker.needs_review, checker.rejected)))
       File.write(path("script.checked.txt"), ScriptWriter.to_text(corrected))
     end
+
+    def source_paths
+      [ (path("recap.md") unless @spec.opener?), (path("preview.md") if preview?), (path("proving.md") if File.exist?(path("proving.md"))), (path("scoreboard.md") if scoreboard?), history_path ].compact
+    end
+
+    # The last read before voicing. edit.md marks it done; a failure raises, so "make" stops before spending voice
+    # credits and the script is left as the fact-check wrote it. New notes run it again.
+    def edit_script
+      save_notes
+      return if File.exist?(path("edit.md")) || !ScriptEditor.enabled?
+
+      log "Claude Code is checking the script (a few minutes)"
+      script = path("script.checked.txt")
+      result = ScriptEditor.new(script_path: script, source_paths: source_paths, notes: saved_notes).call
+      FileUtils.cp(script, path("script.before-edit.txt"))
+      File.write(script, "#{result.lines.join("\n")}\n")
+      File.write(path("edit.md"), "#{result.report}\n")
+      FileUtils.rm_f(path("script.checked.description.txt"))
+    end
+
+    def save_notes
+      return if @notes.nil? || @notes.strip == saved_notes.to_s
+
+      File.write(path("notes.txt"), @notes.strip)
+      FileUtils.rm_f(path("edit.md"))
+    end
+
+    def saved_notes = (File.read(path("notes.txt")).strip if File.exist?(path("notes.txt")))
 
     def pause
       words = File.read(path("script.checked.txt")).split.size

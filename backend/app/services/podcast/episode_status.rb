@@ -68,6 +68,7 @@ module Podcast
           art: File.exist?(@spec.art_path),
           script: File.exist?(path(FILES[:script])),
           fact_check: File.exist?(path(FILES[:fact_check])),
+          edit: File.exist?(path("edit.md")),
           audio: File.exist?(path(FILES[:audio])),
           published: published.present?
         },
@@ -77,6 +78,8 @@ module Podcast
         postseason: @spec.weekly? && (@spec.recap_postseason || @spec.preview_postseason) ? true : false,
         script_words: script_words,
         fact_check: fact_check_json,
+        edit: { enabled: ScriptEditor.enabled?, report: read_text("edit.md"), notes: read_text("notes.txt"),
+                can_undo: File.exist?(path("script.before-edit.txt")) },
         title: published&.fetch("title") || @spec.title(recap_only: recap_only?),
         description: published&.fetch("description", nil) || read_text("script.checked.description.txt"),
         season_number: Show.season_for(@spec.year),
@@ -129,6 +132,16 @@ module Podcast
       return false unless File.exist?(path(FILES[:audio])) && File.exist?(path(FILES[:fact_check]))
 
       File.mtime(path(FILES[:audio])) < File.mtime(path(FILES[:fact_check]))
+    end
+
+    # Back to the script as it was before the last edit. edit.md stays, so making the audio doesn't edit it again.
+    def undo_edit!
+      before = path("script.before-edit.txt")
+      raise FixNotApplicable, "There's no edit to undo." unless File.exist?(before)
+
+      File.write(path(FILES[:fact_check]), File.read(before))
+      FileUtils.rm_f([ before, path("script.checked.description.txt") ])
+      File.write(path("edit.md"), "Undone: the script is as it was before this edit.\n\n#{read_text('edit.md')}")
     end
 
     # Puts one fact-check fix into the reviewed script (applied: true) or puts the line back as it was written

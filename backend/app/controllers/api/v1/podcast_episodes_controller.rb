@@ -18,7 +18,7 @@ module Api
       # Prepare and produce in one background job: the Export page's main button. Publishing is separate.
       def make
         authorize @season, :manage_podcast_episode?
-        start("make", "Starting")
+        start("make", "Starting", notes: params[:notes]&.to_s)
       end
 
       # Only the source markdown (no script, no voices), so it can be read before making the episode. For the weekly
@@ -30,7 +30,26 @@ module Api
 
       def prepare
         authorize @season, :manage_podcast_episode?
-        start("prepare", "Starting")
+        start("prepare", "Starting", notes: params[:notes]&.to_s)
+      end
+
+      # Claude Code's last read of the script again, usually with a new note (Podcast::ScriptEditor).
+      def edit
+        authorize @season, :manage_podcast_episode?
+        return render_error("Write the script first.") unless @status.to_h[:steps][:fact_check]
+
+        start("edit", "Starting", notes: params[:notes]&.to_s)
+      end
+
+      # Puts the script back as it was before the last edit.
+      def undo_edit
+        authorize @season, :manage_podcast_episode?
+        return render_error("A step is running; wait for it to finish.", :conflict) if @status.running?
+
+        @status.undo_edit!
+        render json: @status.to_h
+      rescue Podcast::EpisodeStatus::FixNotApplicable => e
+        render_error(e.message)
       end
 
       def produce

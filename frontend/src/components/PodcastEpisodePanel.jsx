@@ -616,6 +616,8 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
   const [artUrl, setArtUrl] = useState(null);
   const [mediaVersion, setMediaVersion] = useState(0);
   const [episodeNumber, setEpisodeNumber] = useState("");
+  // What the editor should know that the data doesn't say; null until typed, so a saved note isn't overwritten.
+  const [notes, setNotes] = useState(null);
   const [scriptVersion, setScriptVersion] = useState(0);
   const wasRunning = useRef(false);
 
@@ -692,6 +694,7 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
     setEpisode(null);
     setActionError(null);
     setEpisodeNumber("");
+    setNotes(null);
     wasRunning.current = false;
     load();
   }, [load]);
@@ -701,7 +704,10 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
   // Poll while a step runs in the background; when it ends, reload the media it may have changed.
   useEffect(() => {
     if (!running) {
-      if (wasRunning.current) setMediaVersion((v) => v + 1);
+      if (wasRunning.current) {
+        setMediaVersion((v) => v + 1);
+        setScriptVersion((v) => v + 1);
+      }
       wasRunning.current = false;
       return undefined;
     }
@@ -754,6 +760,30 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
   const failed = job.state === "failed" || job.state === "interrupted";
   const busy = starting || running;
   const prepared = steps.factCheck;
+  const edit = episode?.edit;
+  const noteText = notes ?? edit?.notes ?? "";
+  const withNotes = notes === null ? {} : { notes };
+  // The script is written but the last read hasn't happened (it failed, or the episode predates it).
+  const needsEdit = prepared && edit?.enabled && !steps.edit && (!steps.audio || episode.audioStale);
+
+  const undoEdit = async () => {
+    await start("undo_edit");
+    setScriptVersion((version) => version + 1);
+  };
+
+  const notesField = edit?.enabled && (
+    <label className="block space-y-1">
+      <span className="text-xs font-semibold text-charcoal dark:text-white">Notes for the editor (optional)</span>
+      <textarea
+        value={noteText}
+        onChange={(event) => setNotes(event.target.value)}
+        disabled={busy}
+        rows={3}
+        placeholder="Things only you saw, like how a game really ended: &ldquo;Ole Miss recovered an onside kick after making it 21-10.&rdquo;"
+        className="w-full resize-y rounded-md border border-border bg-transparent p-2 text-xs text-charcoal dark:border-darkborder dark:text-white"
+      />
+    </label>
+  );
   // A published episode whose script was edited afterwards needs its voices made again before it is published over.
   const needsAudio = prepared && (!steps.audio || episode.audioStale);
   // A published episode keeps its number when it is published again.
@@ -935,6 +965,13 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
                   detail={episode.scriptWords ? `${episode.scriptWords.toLocaleString()} words, about ${Math.round(episode.scriptWords / 189)} min` : undefined}
                 />
                 <StepRow state={stepState(steps.factCheck, ["prepare", "make"])} label="Fact-check" detail={factCheckSummary} />
+                {edit?.enabled && (
+                  <StepRow
+                    state={stepState(steps.edit, ["edit", "prepare", "make"])}
+                    label="Claude Code edit"
+                    detail={activeDetail(["edit"])}
+                  />
+                )}
                 <StepRow
                   state={stepState(steps.audio ? !episode.audioStale : steps.published, ["produce", "make"])}
                   label="Voices and music mix"
@@ -960,12 +997,16 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
 
               {!prepared && (
                 <div className="space-y-2">
+                  {notesField}
                   <div className="flex flex-wrap gap-2">
+                    <button type="button" disabled={busy} onClick={() => start("make", withNotes)} className={buttonPrimary}>
+                      {running && job.name === "make" ? "Making the episode..." : "Make the episode"}
+                    </button>
                     {/* Stops after the fact-check so the script can be read (and edited) before any voice credits are spent. */}
-                    <button type="button" disabled={busy} onClick={() => start("prepare")} className={buttonPrimary}>
-                      {running && ["make", "prepare"].includes(job.name)
+                    <button type="button" disabled={busy} onClick={() => start("prepare", withNotes)} className={buttonSecondary}>
+                      {running && job.name === "prepare"
                         ? "Writing the script..."
-                        : failed && ["make", "prepare"].includes(job.name)
+                        : failed && job.name === "prepare"
                           ? "Retry"
                           : "Write the script"}
                     </button>
@@ -976,6 +1017,7 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
                     )}
                   </div>
                   <p className="text-xs text-textSecondary">
+                    Make the episode goes straight through to the finished audio. Write the script stops before voicing:{" "}
                     {weekly
                       ? `Builds the recap and the ${episode.previewLabel || `Week ${episode.previewWeek}`} preview, generates the cover, writes and fact-checks the script, then stops so you can read it before it's voiced (about 15 minutes). Voicing is the next step. Previewing locks that game's lines and picks, the same as the old export did, even if it has already been played.`
                       : "Builds the source from your data, generates the cover, writes and fact-checks the script, then stops so you can read it before it's voiced (about 10 minutes). Voicing is the next step."}{" "}
@@ -1021,16 +1063,40 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
                     locked={busy}
                     onSaved={load}
                   />
+                  {edit?.enabled && (
+                    <>
+                      {edit.report && (
+                        <Collapsible title="What Claude Code changed">
+                          <pre className="max-h-96 overflow-auto whitespace-pre-wrap text-xs text-textSecondary">{edit.report}</pre>
+                          {edit.canUndo && (
+                            <button type="button" disabled={busy} onClick={undoEdit} className={clsx(buttonSecondary, "mt-3")}>
+                              Undo the edit
+                            </button>
+                          )}
+                        </Collapsible>
+                      )}
+                      {notesField}
+                      <button type="button" disabled={busy} onClick={() => start("edit", withNotes)} className={buttonSecondary}>
+                        {running && job.name === "edit" ? "Checking the script..." : steps.edit ? "Check the script again" : "Check the script"}
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
 
               {needsAudio && (
                 <div className="space-y-2 border-t border-border pt-4 dark:border-darkborder">
+                  <div className="flex flex-wrap gap-2">
+                  {needsEdit && (
+                    <button type="button" disabled={busy} onClick={() => start("make", withNotes)} className={buttonPrimary}>
+                      {running && job.name === "make" ? "Working..." : "Check the script, then make the audio"}
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => start("produce", { redo: Boolean(episode.audioStale) })}
-                    className={buttonPrimary}
+                    className={needsEdit ? buttonSecondary : buttonPrimary}
                   >
                     {running && ["produce", "make"].includes(job.name)
                       ? "Producing..."
@@ -1040,6 +1106,7 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
                           ? "Produce the audio again"
                           : "Produce audio"}
                   </button>
+                  </div>
                   <p className="text-xs text-textSecondary">
                     Voices and mixes the script (about 10 minutes, and it uses paid voice credits), then writes the
                     description. You can listen before anything is published.

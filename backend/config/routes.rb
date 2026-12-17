@@ -118,6 +118,8 @@ Rails.application.routes.draw do
               post :make
               post :build_sources
               post :prepare
+              post :edit
+              post :undo_edit
               post :produce
               post :publish
               post :regenerate_art
