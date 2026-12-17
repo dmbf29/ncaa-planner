@@ -1,27 +1,22 @@
-require "open3"
-require "json"
-
-# The last read of a script before it's voiced, done by Claude Code in headless mode (`claude -p`) on this Mac, so it
-# runs on the Claude Code login's plan instead of API credits. It fixes what Podcast::FactChecker keeps missing (see
-# script_editor_checklist.md) and works in the person's own notes about the games. It gets no tools: the sources and
-# script go in on stdin and the whole edited script comes back, which is checked here before it replaces anything.
+# The last read of a script before it's voiced, done by Claude Code on this Mac (see ClaudeCode). It fixes what
+# Podcast::FactChecker keeps missing (see
+# script_editor_checklist.md) and works in the person's own notes about the games. The whole edited script comes back
+# and is checked here before it replaces anything.
 #
-# Env: CLAUDE_BIN (which claude to run), PODCAST_EDIT_MODEL, PODCAST_AUTO_EDIT=0 (skip the edit).
+# Env: PODCAST_EDIT_MODEL, PODCAST_AUTO_EDIT=0 (skip the edit).
 module Podcast
   class ScriptEditor
     Result = Struct.new(:lines, :report, keyword_init: true)
     class Error < StandardError; end
 
     CHECKLIST = Rails.root.join("app/services/podcast/script_editor_checklist.md")
-    MODEL = "claude-sonnet-5-5".freeze
-    TIMEOUT = 15 * 60
     LINE = /\A(ARLIS|TY): \S/
     # An edit that shrinks or grows the script by more than this is a rewrite or a cut-off reply, not an edit.
     SIZE_RANGE = (0.85..1.15)
 
     # Deployed servers have no Claude Code login, so there the edit is left out.
     def self.enabled?
-      ENV["PODCAST_AUTO_EDIT"] != "0" && !Rails.env.production?
+      ENV["PODCAST_AUTO_EDIT"] != "0" && ClaudeCode.available?
     end
 
     def initialize(script_path:, source_paths:, notes: nil)
@@ -55,7 +50,7 @@ module Podcast
         ("Your last reply was rejected: #{problems.join('; ')}. Edit the script above again." if problems.any?)
       ].compact.join("\n\n")
 
-      run(request)
+      ClaudeCode.ask(request, system: CHECKLIST.read, model: ENV.fetch("PODCAST_EDIT_MODEL", Llm::MODEL))
     end
 
     def parse(reply)
@@ -77,60 +72,6 @@ module Podcast
     def doubles_problem(result)
       doubled = result.lines.each_cons(2).find { |a, b| a[LINE, 1] == b[LINE, 1] }
       "the same host speaks twice in a row at \"#{doubled.last.truncate(80)}\"" if doubled
-    end
-
-    # A bare environment: an ANTHROPIC_API_KEY (dotenv loads one) would make claude bill the API instead of the plan.
-    # Run from an empty folder so no project instructions or memory are picked up.
-    def run(request)
-      env = { "HOME" => Dir.home, "USER" => ENV["USER"].to_s, "LANG" => "en_US.UTF-8",
-              "PATH" => [ File.dirname(command.first), "/usr/bin", "/bin" ].join(":") }
-      args = [ "-p", "--model", ENV.fetch("PODCAST_EDIT_MODEL", MODEL), "--tools", "", "--strict-mcp-config",
-               "--setting-sources", "", "--no-session-persistence", "--output-format", "json",
-               "--system-prompt", CHECKLIST.read ]
-
-      Dir.mktmpdir("script-edit") do |dir|
-        Open3.popen3(env, *command, *args, unsetenv_others: true, chdir: dir, pgroup: true) do |stdin, stdout, stderr, process|
-          out = Thread.new { stdout.read }
-          err = Thread.new { stderr.read }
-          writer = Thread.new do
-            stdin.write(request)
-            stdin.close
-          rescue Errno::EPIPE
-            nil # it quit early; its output says why
-          end
-          unless process.join(TIMEOUT)
-            Process.kill("KILL", -process.pid)
-            raise Error, "claude didn't finish within #{TIMEOUT / 60} minutes"
-          end
-          writer.join
-          reply(out.value.force_encoding("UTF-8"), err.value.force_encoding("UTF-8"), process.value)
-        end
-      end
-    end
-
-    def reply(stdout, stderr, status)
-      data = JSON.parse(stdout)
-      raise Error, "claude failed: #{data['result'].to_s.truncate(300)}" if data["is_error"] || !status.success?
-
-      data["result"].to_s
-    rescue JSON::ParserError
-      raise Error, "claude failed (#{status.exitstatus}): #{(stderr.presence || stdout).strip.last(300)}"
-    end
-
-    # CLAUDE_BIN, a native install, or the newest nvm Node's copy. It's run directly (newer copies are a native
-    # binary, not a script), with its folder first on PATH so an older script copy finds its own Node.
-    def command
-      @command ||= begin
-        native = [ ENV["CLAUDE_BIN"], "#{Dir.home}/.local/bin/claude", "#{Dir.home}/.claude/local/claude" ]
-                 .compact_blank.find { |file| File.executable?(file) }
-        native ? [ native ] : nvm_command or raise Error, "Claude Code wasn't found. Set CLAUDE_BIN in backend/.env."
-      end
-    end
-
-    def nvm_command
-      dirs = Dir["#{Dir.home}/.nvm/versions/node/v*/bin"].select { |dir| File.exist?("#{dir}/claude") }
-      dir = dirs.max_by { |path| Gem::Version.new(path[/node\/v([\d.]+)/, 1]) }
-      [ "#{dir}/claude" ] if dir && Gem::Version.new(dir[/node\/v([\d.]+)/, 1]) >= Gem::Version.new("18")
     end
   end
 end

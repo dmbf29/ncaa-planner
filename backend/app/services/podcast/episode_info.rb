@@ -35,7 +35,7 @@ module Podcast
       @description ||= if File.exist?(cache_path)
         File.read(cache_path).strip
       else
-        chat = @model ? RubyLLM.chat(model: @model) : RubyLLM.chat
+        chat = Llm.chat(@model)
         text = chat.with_instructions("#{COMMON}\n#{brief}").ask("<script>\n#{@script}\n</script>").content.strip
         File.write(cache_path, text)
         text

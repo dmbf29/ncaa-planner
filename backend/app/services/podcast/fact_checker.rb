@@ -191,7 +191,7 @@ module Podcast
     end
 
     def chat
-      chat = model ? RubyLLM.chat(model: model) : RubyLLM.chat
+      chat = Llm.chat(model)
       chat.with_instructions(SYSTEM_PROMPT)
     end
 
@@ -232,7 +232,7 @@ module Podcast
     end
 
     def confirm_chat
-      chat = model ? RubyLLM.chat(model: model) : RubyLLM.chat
+      chat = Llm.chat(model)
       chat.with_instructions(CONFIRM_PROMPT)
     end
 
@@ -246,6 +246,8 @@ module Podcast
     # confirmations each have their own, and anything that varies has to come after the sources. A single call has
     # nothing to share, so it isn't cached. Look for cache_read in the [LLM] log lines.
     def with_sources(request, cache:)
+      return "#{sources_block}\n\n#{request}" unless Llm.api?
+
       RubyLLM::Content::Raw.new([
         *RubyLLM::Providers::Anthropic::Content.new(sources_block, cache: cache).value,
         { type: "text", text: request }

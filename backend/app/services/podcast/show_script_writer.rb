@@ -64,7 +64,7 @@ module Podcast
     end
 
     def chat(_segment)
-      chat = model ? RubyLLM.chat(model: model) : RubyLLM.chat
+      chat = Llm.chat(model)
       chat.with_instructions([ SYSTEM_PROMPT, show_rules, producer_notes, (HISTORY_RULES if history) ].reject(&:blank?).join("\n\n"))
     end
 

@@ -794,7 +794,7 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
     const live = steps.published ? "\n\nThe published episode stays in the feed until you publish the new one over it." : "";
     const what = keepArt ? "script and audio (the cover stays)" : "script, audio and cover";
     const ok = window.confirm(
-      `Throw away this episode's ${what} and start again?\n\nMaking it again uses API and voice credits.${live}`,
+      `Throw away this episode's ${what} and start again?\n\nMaking it again uses voice credits and your Claude plan.${live}`,
     );
     if (ok) await start("reset", keepArt ? { keepArt: true } : {});
   };

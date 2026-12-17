@@ -40,7 +40,7 @@ module SeasonChronicle
     private
 
     def chat
-      chat = @model ? RubyLLM.chat(model: @model) : RubyLLM.chat
+      chat = Podcast::Llm.chat(@model)
       chat.with_instructions(SYSTEM_PROMPT)
     end
 
