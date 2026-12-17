@@ -278,7 +278,7 @@ function DynastySyncPanel({ teamId, onChanged }) {
               </p>
             ) : (
               <p className="text-sm text-textSecondary">
-                Connect this team to a school in one of your dynasties to pull its roster and signed recruits in.
+                Connect this team to a school in a dynasty to pull its roster and signed recruits in.
               </p>
             )}
           </div>

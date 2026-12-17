@@ -105,7 +105,7 @@ module Api
         render json: { error: e.message, code: "unprocessable_entity" }, status: :unprocessable_entity
       end
 
-      # The user's dynasties and the schools coached in each, for connecting a team (new or existing).
+      # Every dynasty (the user's own first) and the schools coached in each, for connecting a team (new or existing).
       def dynasty_options
         authorize Team
         render json: dynasty_options_json
@@ -118,7 +118,7 @@ module Api
         render json: dynasty_sync_json
       end
 
-      # Applies one sync action (params[:kind]) for the previewed rows the user kept (params[:keys]).
+      # Applies one sync action (params[:kind]) for the previewed rows the user kept (params[:keys], all when absent).
       def apply_dynasty_sync
         authorize @team
         kind = params[:kind].to_s
@@ -129,7 +129,9 @@ module Api
           return render json: { error: "Connect a dynasty school first", code: "unprocessable_entity" }, status: :unprocessable_entity
         end
 
-        applied = TeamDynastySync.new(@team).apply(kind, Array(params[:keys]))
+        # No keys sent (the new-team import) means every planned row; an empty list means none.
+        keys = params.key?(:keys) ? Array(params[:keys]) : nil
+        applied = TeamDynastySync.new(@team).apply(kind, keys)
         render json: dynasty_sync_json.merge(applied: applied, kind: kind)
       rescue ActiveRecord::RecordInvalid => e
         render json: { error: e.message, code: "unprocessable_entity" }, status: :unprocessable_entity
@@ -151,10 +153,12 @@ module Api
         }.merge(sync.plan)
       end
 
-      # Each of the user's dynasties with the schools user coaches have had in it (latest first), so the usual
-      # pick is one click; any other school can still be chosen from the full college list.
+      # Every dynasty, the user's own first, with the schools user coaches have had in it (latest first), so the
+      # usual pick is one click; any other school can still be chosen from the full college list. Open to any
+      # signed-in user so the other coaches in a save can build a team from it: importing only reads the dynasty
+      # and writes to the user's own team.
       def dynasty_options_json
-        policy_scope(Dynasty).order(:id).map do |dynasty|
+        Dynasty.order(Arel.sql(Dynasty.sanitize_sql_array([ "dynasties.user_id = ? DESC, dynasties.id", current_user.id ]))).map do |dynasty|
           coached = CollegeSeason.joins(:season, :college, :coach)
                                  .where(seasons: { dynasty_id: dynasty.id })
                                  .order("seasons.year DESC")

@@ -132,7 +132,7 @@ function TeamCreatePage() {
   const [colleges, setColleges] = useState([]);
   const [collegesLoading, setCollegesLoading] = useState(false);
   const [collegeId, setCollegeId] = useState("");
-  // "dynasty": follow a school in one of the user's dynasties and import its roster from there;
+  // "dynasty": follow a school in a dynasty (anyone's) and import its roster from there;
   // "teamcrafters": the original one-off 2026 roster scrape.
   const [importSource, setImportSource] = useState("dynasty");
   const [dynasties, setDynasties] = useState(null);
@@ -322,7 +322,7 @@ function TeamCreatePage() {
                           checked={importSource === "dynasty"}
                           onChange={() => setImportSource("dynasty")}
                         />
-                        From one of my dynasties
+                        From a dynasty
                       </label>
                     )}
                     <label className="flex items-center gap-2">
@@ -338,7 +338,7 @@ function TeamCreatePage() {
 
                   {importSource === "dynasty" ? (
                     dynasties === null ? (
-                      <p className="text-xs text-textSecondary">Loading your dynasties…</p>
+                      <p className="text-xs text-textSecondary">Loading dynasties…</p>
                     ) : (
                       <div className="space-y-3">
                         <p className="text-xs text-textSecondary">

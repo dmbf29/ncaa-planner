@@ -93,7 +93,10 @@ class TeamDynastySync
 
     rows = send("planned_#{kind}")
     rows = rows.select { |row| Array(keys).map(&:to_s).include?(row[:key].to_s) } unless keys.nil?
-    Player.transaction { rows.each { |row| send("apply_#{kind.to_s.singularize}", row) } }
+    Player.transaction do
+      rows.each { |row| send("apply_#{kind.to_s.singularize}", row) }
+      fill_depth_charts(rows.filter_map { |row| row[:placed] }) if %w[missing updates].include?(kind.to_s)
+    end
     rows.size
   end
 
@@ -218,6 +221,7 @@ class TeamDynastySync
     player.student_id = row[:student_season].student_id
     player.position_board ||= board_for(row[:student_season].position)
     player.save!
+    row[:placed] = player
   end
 
   def apply_missing(row)
@@ -228,6 +232,23 @@ class TeamDynastySync
                    "position_board" => board_for(ss.position))
     )
     remember(player)
+    row[:placed] = player
+  end
+
+  # Puts rostered players the sync just brought in (or moved onto a board) into their board's empty depth-chart
+  # slots, best overall first. Only slot numbers up to the board's slots_count that nobody holds are filled, so a
+  # hand-made depth chart is never reshuffled; players left over stay in the board's pool.
+  def fill_depth_charts(placed)
+    placed.select { |player| player.rostered? && player.position_board_id && player.roster_slot.nil? }
+          .group_by(&:position_board).each do |board, players|
+      taken = board.roster_slots.pluck(:slot_number)
+      open = (1..board.slots_count.to_i).to_a - taken
+      players.sort_by { |player| -player.overall.to_i }.zip(open).each do |player, number|
+        break if number.nil?
+
+        board.roster_slots.create!(player: player, slot_number: number)
+      end
+    end
   end
 
   def apply_recruit(row)
