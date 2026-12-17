@@ -16,7 +16,7 @@ import {
   statusGroup,
   userEntries,
 } from "../components/recruits/recruitUtils";
-import { fetchRecruitSigningTeams, fetchSeason, fetchSeasonRecruits, signRecruit } from "../lib/apiClient";
+import { fetchSeasonRecruits } from "../lib/apiClient";
 import { parseHeight } from "../lib/height";
 import { comparePositions } from "../lib/positionOrder";
 import useWatchlist from "../lib/useWatchlist";
@@ -86,10 +86,6 @@ function SeasonRecruitsPage() {
   const [sort, setSort] = useState({ field: "rank", direction: "asc" });
   const [shownCount, setShownCount] = useState(PAGE_SIZE);
   const [expanded, setExpanded] = useState(() => new Set());
-  // The signed-in owner's coached teams, and the week a signing is recorded in; null for everyone else.
-  const [teams, setTeams] = useState(null);
-  const [weekNumber, setWeekNumber] = useState(null);
-  const [notice, setNotice] = useState(null);
   // Recruit ranks are only stable within a class, so each season keeps its own list.
   const [watchlist, toggleWatch] = useWatchlist(`recruit-watchlist:${dynastyId}:${seasonId}`);
 
@@ -100,16 +96,6 @@ function SeasonRecruitsPage() {
       .then(setData)
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, [dynastyId, seasonId]);
-
-  useEffect(() => {
-    if (!localStorage.getItem("jwt")) return;
-    Promise.all([fetchRecruitSigningTeams(dynastyId, seasonId), fetchSeason(dynastyId, seasonId)])
-      .then(([signing, season]) => {
-        setTeams(signing.teams);
-        setWeekNumber(season.currentWeekNumber);
-      })
-      .catch(() => setTeams(null)); // signed in, but not this dynasty's owner
   }, [dynastyId, seasonId]);
 
   const setFilter = (key, value) => {
@@ -206,23 +192,6 @@ function SeasonRecruitsPage() {
       return next;
     });
 
-  const sign = async (recruit, collegeId) => {
-    setNotice(null);
-    setError(null);
-    try {
-      const result = await signRecruit(dynastyId, seasonId, recruit.rank, collegeId, weekNumber);
-      setData((prev) => ({
-        ...prev,
-        recruits: prev.recruits.map((item) =>
-          item.rank === recruit.rank ? { ...item, signedWith: result.signedWith, signingSaved: true, signedByUser: true } : item,
-        ),
-      }));
-      setNotice(`${recruit.name} signed with ${result.signedWith}.`);
-    } catch (err) {
-      setError(err.message);
-    }
-  };
-
   return (
     <div className="mx-auto max-w-6xl">
       <PageHeader
@@ -237,7 +206,6 @@ function SeasonRecruitsPage() {
 
       {loading && <p className="text-sm text-textSecondary">Loading the recruit pool (the first load can take a few seconds)...</p>}
       {error && <p className="text-sm text-danger">{error}</p>}
-      {notice && <p className="mb-4 rounded-md bg-success/10 px-3 py-2 text-sm text-success">{notice}</p>}
 
       {data && (
         <div className="space-y-4">
@@ -419,8 +387,6 @@ function SeasonRecruitsPage() {
                   onToggleExpanded={() => toggleExpanded(recruit.rank)}
                   watched={watchlist.has(recruit.rank)}
                   onToggleWatch={() => toggleWatch(recruit.rank)}
-                  teams={teams}
-                  onSign={sign}
                   gradeColumn={hasFits}
                   userTeams={data.userTeamAbbrevs ?? (data.userTeams ?? []).map((name) => ({ name, abbrev: name }))}
                   pickedTeam={filters.interestTeam}

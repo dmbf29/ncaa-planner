@@ -717,18 +717,12 @@ export const fetchDynastyRewiredRosterSchools = (dynastyId, seasonId) =>
 export const refreshDynastyRewiredRoster = (dynastyId, seasonId, school, teamId, apply) =>
   api.post(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/dynasty_rewired_roster`, { school, teamId, apply }).then((r) => r.data);
 
-// The season's recruit pool from Dynasty Rewired: public to browse; the signed-in owner can mark a recruit signed.
+// The season's recruit pool with each recruit's top 5 schools, from the league sync; public to browse.
 export const fetchSeasonRecruits = (dynastyId, seasonId) =>
   api.get(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/recruits`).then((r) => r.data);
 
 export const fetchRecruitHistory = (dynastyId, seasonId, prospectKey) =>
   api.get(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/recruits/${prospectKey}/history`).then((r) => r.data);
-
-export const fetchRecruitSigningTeams = (dynastyId, seasonId) =>
-  api.get(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/recruit_pool`).then((r) => r.data);
-
-export const signRecruit = (dynastyId, seasonId, rank, collegeId, weekNumber) =>
-  api.post(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/recruit_pool/sign`, { rank, collegeId, weekNumber }).then((r) => r.data);
 
 export const fetchScheduling = (dynastyId, seasonId) =>
   api.get(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/scheduling`).then((r) => r.data);

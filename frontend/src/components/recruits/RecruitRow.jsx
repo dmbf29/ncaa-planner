@@ -1,52 +1,8 @@
-import { useState } from "react";
 import { formatHeight } from "../../lib/height";
 import InterestBars from "./InterestBars";
 import RecruitDetail from "./RecruitDetail";
 import { FitBadge, Stars, StatusBadge, WatchStar } from "./RecruitBits";
 import { isJuco } from "./recruitUtils";
-
-const inputClass =
-  "w-full rounded-md border border-border bg-white px-2 py-1.5 text-sm text-textPrimary focus:border-burnt focus:outline-none dark:border-darkborder dark:bg-darksurface dark:text-white";
-
-// The owner's team picker and Sign button, for a recruit nobody has signed yet: the weekly status can lag behind
-// the game, so a signing can still be recorded by hand.
-function Signing({ recruit, teams, onSign, onDone }) {
-  const [collegeId, setCollegeId] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  const sign = async () => {
-    setSaving(true);
-    await onSign(recruit, Number(collegeId));
-    setSaving(false);
-    onDone();
-  };
-
-  return (
-    <div className="flex items-center gap-2">
-      <select
-        value={collegeId}
-        onChange={(e) => setCollegeId(e.target.value)}
-        className={`${inputClass} min-w-0 flex-1 sm:w-48 sm:flex-none`}
-        aria-label={`Team for ${recruit.name}`}
-      >
-        <option value="">Sign with…</option>
-        {teams.map((team) => (
-          <option key={team.collegeId} value={team.collegeId}>
-            {team.name}
-          </option>
-        ))}
-      </select>
-      <button
-        type="button"
-        onClick={sign}
-        disabled={!collegeId || saving}
-        className="rounded-md bg-burnt px-3 py-1.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
-      >
-        {saving ? "Saving…" : "Sign"}
-      </button>
-    </div>
-  );
-}
 
 // Each user team's grade on the recruit's dealbreaker, by short name ("ULM A+"): every team, so a tie isn't hidden
 // behind one name. A team on his top 5 is in orange; the "Interest from" team is outlined.
@@ -92,15 +48,11 @@ export default function RecruitRow({
   onToggleExpanded,
   watched,
   onToggleWatch,
-  teams,
-  onSign,
   userTeams = [],
   pickedTeam,
   dynastyId,
   seasonId,
 }) {
-  const [signingOpen, setSigningOpen] = useState(false);
-  const canSign = teams != null && !recruit.signedWith;
   const build = [
     formatHeight(recruit.heightInches),
     recruit.weightLbs ? `${recruit.weightLbs} lbs` : null,
@@ -226,30 +178,11 @@ export default function RecruitRow({
               >
                 {expanded ? "Less" : "Details"}
               </button>
-              {canSign && (
-                <button
-                  type="button"
-                  onClick={() => setSigningOpen((open) => !open)}
-                  className="text-textSecondary hover:text-burnt"
-                >
-                  {signingOpen ? "Cancel" : "Sign…"}
-                </button>
-              )}
             </span>
           </div>
         </div>
       </div>
 
-      {canSign && signingOpen && (
-        <div className="mt-2 sm:pl-11">
-          <Signing
-            recruit={recruit}
-            teams={teams}
-            onSign={onSign}
-            onDone={() => setSigningOpen(false)}
-          />
-        </div>
-      )}
       {expanded && (
         <div className="mt-3 sm:pl-11">
           <RecruitDetail
