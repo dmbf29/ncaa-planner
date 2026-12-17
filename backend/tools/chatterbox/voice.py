@@ -44,7 +44,11 @@ def numbers(text):
     out, toks, i = [], tokens(text), 0
     while i < len(toks):
         t = re.sub(r"(st|nd|rd|th)$", "", toks[i]) if re.match(r"^\d+(st|nd|rd|th)$", toks[i]) else toks[i]
-        if t.isdigit():
+        if t.isdigit() and len(t) == 4 and not t.startswith(("19", "20")):
+            out += [int(t[:2]), int(t[2:])]  # Whisper runs a score together: "up 1720" for seventeen-twenty
+        elif t.isdigit() and len(t) == 4:
+            out += [int(t), int(t[:2]), int(t[2:])]  # "2017" may be a year or "twenty, seventeen"
+        elif t.isdigit():
             out.append(int(t))
         elif t in TENS:
             value = TENS[t]
@@ -65,7 +69,8 @@ def names(text):
         run = []
         for i, token in enumerate(re.findall(r"[A-Za-z'][A-Za-z'\-]*", sentence)):
             low = token.lower().strip("'")
-            number_word = all(part in UNITS or part in TENS for part in low.split("-"))
+            first = low.split("-")[0]
+            number_word = first in UNITS or first in TENS  # "Twenty-six", "Seventeen-yard"
             suffix = low in ("third", "jr", "sr", "ii", "iii", "iv")  # "Alex Moore the Third" is heard as "III"
             proper = token[:1].isupper() and len(token) > 1 and not number_word and not suffix and (i > 0 or low not in COMMON)
             if proper:
@@ -94,6 +99,21 @@ def missing(text, heard):
     return out
 
 
+def free_memory():
+    """A long batch otherwise runs the Mac's GPU memory out (seen at ~40 lines): Chatterbox and Whisper share it."""
+    import gc
+
+    gc.collect()
+    if torch.backends.mps.is_available():
+        torch.mps.empty_cache()
+    try:
+        import mlx.core as mx
+
+        mx.clear_cache()
+    except Exception:
+        pass
+
+
 def main(ref, jobs_path):
     import mlx_whisper
     from chatterbox.tts import ChatterboxTTS
@@ -110,7 +130,8 @@ def main(ref, jobs_path):
         started = time.time()
         best = None
         for attempt in range(1, TRIES + 1):
-            wav = model.generate(job["text"], **STYLES.get(job.get("style"), STYLES["setup"]))
+            with torch.inference_mode():
+                wav = model.generate(job["text"], **STYLES.get(job.get("style"), STYLES["setup"]))
             tmp = job["path"] + f".take{attempt}.wav"
             torchaudio.save(tmp, wav, model.sr)
             heard = mlx_whisper.transcribe(tmp, path_or_hf_repo=WHISPER, language="en")["text"]
@@ -121,6 +142,8 @@ def main(ref, jobs_path):
                 best = (tmp, miss, heard)
             else:
                 os.remove(tmp)
+            del wav
+            free_memory()
             if not miss:
                 break
         os.replace(best[0], job["path"])
