@@ -65,7 +65,9 @@ def names(text):
         run = []
         for i, token in enumerate(re.findall(r"[A-Za-z'][A-Za-z'\-]*", sentence)):
             low = token.lower().strip("'")
-            proper = token[:1].isupper() and len(token) > 1 and low not in UNITS and low not in TENS and (i > 0 or low not in COMMON)
+            number_word = all(part in UNITS or part in TENS for part in low.split("-"))
+            suffix = low in ("third", "jr", "sr", "ii", "iii", "iv")  # "Alex Moore the Third" is heard as "III"
+            proper = token[:1].isupper() and len(token) > 1 and not number_word and not suffix and (i > 0 or low not in COMMON)
             if proper:
                 run.append(low.replace("-", ""))
             elif run:
@@ -81,7 +83,7 @@ def heard_as(name, heard):
     "DeSearcy"), close enough to a word or two adjacent words of the transcript."""
     said = tokens(heard)
     candidates = said + [a + b for a, b in zip(said, said[1:])]
-    close = lambda w: any(w == c or difflib.SequenceMatcher(None, w, c).ratio() >= 0.75 for c in candidates)
+    close = lambda w: any(w == c or difflib.SequenceMatcher(None, w, c).ratio() >= 0.7 for c in candidates)
     return close("".join(name)) or all(close(w) for w in name if len(w) > 2)
 
 
