@@ -16,8 +16,17 @@ module Discord
       matchup = "**#{away} at #{home}**"
       matchup += " ||#{away} #{scores[game.away_college_id]}, #{home} #{scores[game.home_college_id]}||" if scores.values_at(game.away_college_id, game.home_college_id).all?
 
-      links = LINES.map { |kind, label| "#{label}: #{videos[kind] ? "https://youtu.be/#{videos[kind].source}" : "Coming soon"}" }
+      links = LINES.map { |kind, label| "#{label_for(kind, label, videos[kind])}: #{videos[kind] ? "https://youtu.be/#{videos[kind].source}" : "Coming soon"}" }
       [ "#{week.season.year} season · #{week.name || "Week #{week.number}"}", matchup, *links ].join("\n")
+    end
+
+    # The highlights line says which cut it links: the quick cut (the Highlights Show is on its way) or the show.
+    def self.label_for(kind, label, video)
+      return label unless video
+      return "🎙️ Highlights Show" if Highlights::ShowPublisher.show?(video)
+      return "🎬 Highlights (quick cut; the Highlights Show is on its way)" if Highlights::ShowPublisher.quick_cut?(video)
+
+      label
     end
 
     def initialize(game, webhook: Webhook.new)

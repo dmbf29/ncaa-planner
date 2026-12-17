@@ -43,3 +43,4 @@ db/.DS_Store
 
 # Roster-video tool: local Python env.
 /tools/roster_video/venv/
+/tools/chatterbox/venv/

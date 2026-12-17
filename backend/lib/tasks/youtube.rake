@@ -115,8 +115,9 @@ namespace :youtube do
           next
         end
         suffix = suffixes.fetch(video.kind)
-        base = snippet.title.sub(/\s+(Highlights|Full Game)\z/, "")
-        title = "#{base} #{suffix}"
+        kept = snippet.title[/\s(Highlights \(Quick Cut\)|Highlights Show)\z/, 1] if video.kind == "highlights"
+        base = snippet.title.sub(/\s+(Highlights \(Quick Cut\)|Highlights Show|Highlights|Full Game)\z/, "")
+        title = "#{base} #{kept || suffix}"
         if snippet.title == title && video.title == title
           puts "OK      #{video.source} #{title}"
           next
@@ -159,6 +160,7 @@ namespace :youtube do
       ENV.delete("ONLY")
     end
     publish.call
+    Highlights::ShowPublisher.catch_up
   end
 
   desc "Upload the stream recording behind every game's scoring summary that has no video yet, oldest week first. " \

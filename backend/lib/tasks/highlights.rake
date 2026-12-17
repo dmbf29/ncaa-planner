@@ -14,4 +14,10 @@ namespace :highlights do
     Highlights::Classic.new(Game.find(args[:game_id])).set_thumbnail(args[:video_id])
     puts "Thumbnail set on https://youtu.be/#{args[:video_id]}"
   end
+
+  desc "Make a game's Highlights Show and swap it in for the quick cut (YouTube, game page, Discord; the quick cut is " \
+       "deleted). Started automatically after a quick cut uploads; one runs at a time: rake highlights:show[GAME_ID]"
+  task :show, [ :game_id ] => :environment do |_task, args|
+    Highlights::ShowPublisher.new(Game.find(args[:game_id])).call
+  end
 end

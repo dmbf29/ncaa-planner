@@ -28,6 +28,7 @@ module Youtube
       video = @game.game_videos.create!(provider: "youtube", source: uploaded.id, title: @title, kind: @kind, source_twitch_vod_id: @twitch_vod_id)
       add_to_playlist(service, uploaded.id)
       announce
+      start_show(video)
       video
     end
 
@@ -49,9 +50,20 @@ module Youtube
       Rails.logger.warn("Playlist for YouTube video #{video_id} failed: #{e.message}")
     end
 
+    # A quick cut of highlights is followed by its Highlights Show (Highlights::ShowPublisher), voiced in the background.
+    def start_show(video)
+      Highlights::ShowPublisher.start(@game) if Highlights::ShowPublisher.quick_cut?(video)
+    rescue StandardError => e
+      Rails.logger.warn("Highlights Show for game #{@game.id} didn't start: #{e.message}")
+    end
+
     def default_title
       week = @game.week
-      "#{@game.away_college.name} at #{@game.home_college.name} - #{week.season.year} #{week.name || "Week #{week.number}"} #{@kind == "highlights" ? "Highlights" : "Full Game"}"
+      suffix = if @kind != "highlights" then "Full Game"
+      elsif Highlights::ShowPublisher.possible?(@game) then "Highlights (Quick Cut)"
+      else "Highlights"
+      end
+      "#{@game.away_college.name} at #{@game.home_college.name} - #{week.season.year} #{week.name || "Week #{week.number}"} #{suffix}"
     end
 
     def description

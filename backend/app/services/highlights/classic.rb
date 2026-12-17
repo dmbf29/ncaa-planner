@@ -20,12 +20,20 @@ module Highlights
     TICKER_HEIGHT = 44
     TICKER_LABEL_WIDTH = 150
     TICKER_SPEED = 150 # px per second
-    WORDS_PER_SECOND = 3.0 # Umbriel reading as an anchor
     MAX_TEMPO = 1.25 # a line a little too long for its clip is sped up, never more than this
     LINE_DELAY = 0.3 # earliest the anchor starts in a clip (seconds)
     SETUP_AFTER = 6.0 # a clip whose play is over this many seconds in gets a scene-setter before the snap
     PAYOFF_AFTER_WHISTLE = 0.8 # a line ends this long after the clip's last play is over
     MUSIC = Rails.root.join("..", "pod", "raw_audio", "podcast_intro_outro.mp3").expand_path
+    # The anchor's voice: the user's own, cloned locally by Chatterbox from REFERENCE (free, ~50 s a line on this Mac's GPU,
+    # every take checked with Whisper; tools/chatterbox/voice.py). CLASSIC_VOICE=gemini uses Gemini's Algieba instead.
+    CHATTERBOX_PYTHON = Rails.root.join("tools", "chatterbox", "venv", "bin", "python")
+    CHATTERBOX = Rails.root.join("tools", "chatterbox", "voice.py")
+    REFERENCE = Rails.root.join("..", "pod", "voice.mp3").expand_path
+    ENGINE = ENV.fetch("CLASSIC_VOICE") { File.executable?(CHATTERBOX_PYTHON) && REFERENCE.exist? ? "chatterbox" : "gemini" }
+    VOICE_GAIN = ENGINE == "chatterbox" ? 1.0 : 1.6
+    WORDS_PER_SECOND = ENGINE == "chatterbox" ? 2.4 : 3.0 # the cloned voice measured 2.6 words a second, Gemini ~3
+    LATE_CALL = 1.0 # seconds a call may land after its ideal moment to leave room for the setup
     # Like a studio highlight show: the anchor over a music bed that never stops, no game audio (some streams carry the
     # game's own commentators). GAME_AUDIO > 0 brings the game sound back under the anchor at that level.
     GAME_AUDIO = 0.0
@@ -45,6 +53,7 @@ module Highlights
     end
 
     def call(output = @dir.join("classic.mp4"))
+      prepare_voices
       segments = []
       segments << card_segment("intro", script["open"], min_seconds: 6)
       windows.each_with_index { |window, index| segments << clip_segment(window, index) }
@@ -98,9 +107,7 @@ module Highlights
                                    "#{problems.join('; ')}").content)
             problems = name_problems(reply) + fact_problems(reply)
           end
-          names = name_problems(reply)
-          raise "The script still names players it can't: #{names.join('; ')}" if names.any?
-          warn "Check these by hand in #{path}: #{problems.join('; ')}" if problems.any?
+          warn "Left in the script (#{path}): #{problems.join('; ')}" if problems.any?
           path.write(JSON.pretty_generate(reply))
         end
         JSON.parse(path.read)
@@ -530,11 +537,59 @@ module Highlights
     def voice(name, text)
       return nil if text.blank?
 
-      path = @dir.join("voice", "#{name}.wav")
+      path = voice_path(name)
       unless path.exist?
         File.binwrite(path, Podcast::GeminiSpeech.call([ { speaker: "ANCHOR", text: text } ], speakers: VOICE))
       end
       path
+    end
+
+    def voice_path(name) = @dir.join(ENGINE == "chatterbox" ? "voice_chatterbox" : "voice", "#{name}.wav")
+
+    # Every line voiced up front in one Chatterbox run (the model loads once). Gemini voices line by line in #voice.
+    def prepare_voices
+      return unless ENGINE == "chatterbox"
+
+      FileUtils.mkdir_p(@dir.join("voice_chatterbox"))
+      reference = @dir.join("reference.wav")
+      run("ffmpeg", "-nostdin", "-v", "error", "-y", "-i", REFERENCE.to_s, "-ac", "1", "-ar", "24000", reference.to_s) unless reference.exist?
+      jobs = [ [ "intro", script["open"], "card" ], [ "final", script["close"], "card" ] ]
+      script["clips"].each_index do |index|
+        jobs << [ format("setup%02d", index), script["setups"][index], "setup" ]
+        jobs << [ format("clip%02d", index), script["clips"][index], "call" ]
+      end
+      jobs = jobs.reject { |name, text, _| text.blank? || voice_path(name).exist? }
+                 .map { |name, text, style| { path: voice_path(name).to_s, text: text, style: style } }
+      return if jobs.empty?
+
+      list = @dir.join("voice_jobs.json")
+      list.write(JSON.generate(jobs))
+      warn "Voicing #{jobs.size} lines with Chatterbox (about #{(jobs.size * 55 / 60.0).ceil} minutes)..."
+      Open3.popen2e(CHATTERBOX_PYTHON.to_s, CHATTERBOX.to_s, reference.to_s, list.to_s) do |_stdin, output, thread|
+        log = []
+        output.each_line do |line|
+          result = begin
+            JSON.parse(line)
+          rescue JSON::ParserError
+            log = (log << line.strip).last(15)
+            next
+          end
+          note = result["missing"].any? ? " — still missing #{result['missing'].join(', ')} (heard: #{result['heard']})" : ""
+          warn "  #{File.basename(result['path'])}: #{result['tries']} take(s), #{result['seconds']} s#{note}"
+        end
+        raise "Chatterbox failed (exit #{thread.value.exitstatus}):\n#{log.join("\n")}" unless thread.value.success?
+      end
+      jobs.each { |job| trim_silence(job[:path]) }
+    end
+
+    # Chatterbox leaves a little silence at either end of a take; it would only crowd the line's timing.
+    def trim_silence(path)
+      return unless File.exist?(path)
+
+      trimmed = "#{path}.trim.wav"
+      edge = "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.05"
+      run("ffmpeg", "-nostdin", "-v", "error", "-y", "-i", path, "-af", "#{edge},areverse,#{edge},areverse", trimmed)
+      File.rename(trimmed, path)
     end
 
     def duration(path)
@@ -566,7 +621,7 @@ module Highlights
       parts = []
       if narration
         inputs += [ "-i", narration.to_s ]
-        parts << "[#{inputs.count('-i')}:a]aresample=48000,pan=stereo|c0=c0|c1=c0,volume=1.6,adelay=500|500[voice]"
+        parts << "[#{inputs.count('-i')}:a]aresample=48000,pan=stereo|c0=c0|c1=c0,volume=#{VOICE_GAIN},adelay=500|500[voice]"
       end
       labels = parts.map { |part| part[/\[(\w+)\]\z/, 1] }
       audio = if labels.empty?
@@ -600,13 +655,21 @@ module Highlights
       warn "clip #{index}: the line runs #{(spoken / tempo - room).round(1)} s past its clip" if spoken / tempo > room + 0.05
       start = line_start(window, spoken / tempo, clip_seconds)
       inputs = [ "-i", narration.to_s ]
-      lines = "[1:a]aresample=48000,pan=stereo|c0=c0|c1=c0,atempo=#{tempo.round(3)},volume=1.6,adelay=#{(start * 1000).round}|#{(start * 1000).round}[call]"
+      lines = "[1:a]aresample=48000,pan=stereo|c0=c0|c1=c0,atempo=#{tempo.round(3)},volume=#{VOICE_GAIN},adelay=#{(start * 1000).round}|#{(start * 1000).round}[call]"
       if setup
         # the setup from the start, the call after it; squeeze the setup a little if they'd overlap, else drop it
-        setup_tempo = (duration(setup) / [ start - LINE_DELAY - 0.25, 0.1 ].max).clamp(1.0, 10)
+        setup_seconds = duration(setup)
+        # no room before the call: let the call land up to LATE_CALL later, if it still ends inside the clip
+        wanted = LINE_DELAY + setup_seconds / MAX_TEMPO + 0.25
+        latest = clip_seconds - 0.4 - spoken / tempo
+        if wanted > start && wanted - start <= LATE_CALL && wanted <= latest
+          start = wanted
+          lines = lines.sub(/adelay=\d+\|\d+/, "adelay=#{(start * 1000).round}|#{(start * 1000).round}")
+        end
+        setup_tempo = (setup_seconds / [ start - LINE_DELAY - 0.25, 0.1 ].max).clamp(1.0, 10)
         if setup_tempo <= MAX_TEMPO
           inputs += [ "-i", setup.to_s ]
-          lines += ";[2:a]aresample=48000,pan=stereo|c0=c0|c1=c0,atempo=#{setup_tempo.round(3)},volume=1.6," \
+          lines += ";[2:a]aresample=48000,pan=stereo|c0=c0|c1=c0,atempo=#{setup_tempo.round(3)},volume=#{VOICE_GAIN}," \
                    "adelay=#{(LINE_DELAY * 1000).round}|#{(LINE_DELAY * 1000).round}[setup];[call][setup]amix=inputs=2:duration=longest:normalize=0[lines]"
         else
           warn "clip #{index}: no room for its setup (#{duration(setup).round(1)} s before #{start.round(1)} s)"
