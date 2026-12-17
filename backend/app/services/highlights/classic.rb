@@ -22,6 +22,45 @@ module Highlights
     TICKER_SPEED = 150 # px per second
     MAX_TEMPO = 1.25 # a line a little too long for its clip is sped up, never more than this
     LINE_DELAY = 0.3 # earliest the anchor starts in a clip (seconds)
+    # Stuart Scott's lines the writer may borrow (sparingly) for the moments they fit.
+    SIGNATURE_LINES = [
+      [ "Boo-yah!", "a spectacular play" ],
+      [ "As cool as the other side of the pillow.", "a player staying composed under pressure, a clutch kick" ],
+      [ "He must be the bus driver, 'cause he was takin' him to school!", "a player embarrassing a defender" ],
+      [ "Just call him butter, 'cause he's on a roll.", "a player named in several clips, on a hot streak" ],
+      [ "You ain't gotta go home, but you gotta get the heck up outta here.", "a big stop or stuff at the line" ],
+      [ "Holla at a playa when you see him in the street!", "giving a player recognition" ],
+      [ "He must be jelly, 'cause jam don't shake like that!", "a nasty juke or cut" ],
+      [ "Can I get a witness from the congregation?", "right after an incredible play" ],
+      [ "And the Lord said you got to rise up!", "a leaping catch or play" ],
+      [ "He treats him like a dog. Sit. Stay.", "leaving a defender helpless" ],
+      [ "See... what had happened was...", "a team's embarrassing mistake (a stop on 4th down, a turnover)" ],
+      [ "Like gravy on a biscuit, it's all good!", "everything going right for a team" ],
+      [ "Everybody better recognize!", "a player or team making a statement" ],
+      [ "It's your world, kid! The rest of us are just paying rent.", "a player making a spectacular play" ],
+      [ "Breaks off something proper!", "a big run" ],
+      [ "Call him carwash, 'cause he's automatic!", "a reliable kicker or quarterback" ],
+      [ "Doing it, doing it, doing it well.", "a player having a big day" ],
+      [ "Make all the kinfolk proud!", "a big touchdown" ],
+      [ "Got to drop some knowledge.", "introducing an impressive stat that's given in the facts" ]
+    ].freeze
+    # Lines in his cadence for the writer to get the feel from; they're checked so none is copied into a script.
+    CADENCE_EXAMPLES = [
+      "Second and long, nobody home in the secondary... and he don't need an invitation. Gone! Cash money!",
+      "Smooth. Like Sunday morning. Twenty-two yards and he didn't even untuck his jersey.",
+      "Fourth and one. You know it, I know it, the guy selling hot dogs knows it. Doesn't matter. Moving the chains.",
+      "The defense had him wrapped up like a Christmas present... and he still found the exit. Nasty!",
+      "Oh, that's a grown-man play right there. Somebody tell the Rebels they can sit down now.",
+      "Kicker trots out, cool as you like, forty-four yards... and that's money. Ching!",
+      "Stuffed! Shut the door, lock it, throw away the key.",
+      "Eagles going to the house — and they're not knocking, they're kicking the door in!"
+    ].freeze
+    # Words of a signature line that mustn't appear without the rest of it.
+    SIGNATURE_FRAGMENTS = [
+      [ "butter", "call him butter" ], [ "biscuit", "gravy on a biscuit" ], [ "bus driver", "must be the bus driver" ],
+      [ "carwash", "call him carwash" ], [ "jelly", "must be jelly" ], [ "pillow", "other side of the pillow" ]
+    ].freeze
+    DECIDING_LEAD = 4.0 # extra seconds before the deciding play's snap, for its setup
     SETUP_AFTER = 6.0 # a clip whose play is over this many seconds in gets a scene-setter before the snap
     PAYOFF_AFTER_WHISTLE = 0.8 # a line ends this long after the clip's last play is over
     MUSIC = Rails.root.join("..", "pod", "raw_audio", "podcast_intro_outro.mp3").expand_path
@@ -42,7 +81,7 @@ module Highlights
     VOICE = {
       "ANCHOR" => {
         name: "Anchor", voice: "Algieba",
-        style: "Fast-paced, authoritative ESPN SportsCenter anchor delivering a late-night highlight rundown. Crisp, punchy cadence with sharp emphasis on big plays, smooth studio transitions, and confident broadcast energy—never rushed or shrill."
+        style: "A late-night highlight-show anchor in the spirit of Stuart Scott: cool, conversational setups, hip-hop and church cadence, and a big, joyful burst on the payoff — never rushed or shrill."
       }
     }.freeze
 
@@ -95,23 +134,26 @@ module Highlights
     def script
       @script ||= begin
         path = @dir.join("script.json")
-        unless path.exist?
-          chat = RubyLLM.chat.with_schema(script_schema)
-          reply = parse(chat.ask(script_prompt).content)
-          problems = name_problems(reply) + fact_problems(reply)
-          2.times do
-            break if problems.empty?
-
-            warn "Rewriting: #{problems.join('; ')}"
-            reply = parse(chat.ask("Fix these lines (keep every other line as it is) and return the whole script again: " \
-                                   "#{problems.join('; ')}").content)
-            problems = name_problems(reply) + fact_problems(reply)
-          end
-          warn "Left in the script (#{path}): #{problems.join('; ')}" if problems.any?
-          path.write(JSON.pretty_generate(reply))
-        end
+        path.write(JSON.pretty_generate(write_script)) unless path.exist?
         JSON.parse(path.read)
       end
+    end
+
+    # A fresh script from the writer, checked (names, facts) and rewritten up to twice; not saved.
+    def write_script
+      chat = RubyLLM.chat.with_schema(script_schema)
+      reply = parse(chat.ask(script_prompt).content)
+      problems = name_problems(reply) + fact_problems(reply)
+      2.times do
+        break if problems.empty?
+
+        warn "Rewriting: #{problems.join('; ')}"
+        reply = parse(chat.ask("Fix these lines (keep every other line as it is) and return the whole script again: " \
+                               "#{problems.join('; ')}").content)
+        problems = name_problems(reply) + fact_problems(reply)
+      end
+      warn "Left in the script: #{problems.join('; ')}" if problems.any?
+      reply
     end
 
     def script_prompt
@@ -121,14 +163,39 @@ module Highlights
         whistle = whistle_at(window)
         setup = whistle >= SETUP_AFTER ? [ ((whistle - 3.5) * WORDS_PER_SECOND).floor, 16 ].min : 0
         room = setup.positive? ? "the play is over #{whistle.round(1)} s in; setup at most #{setup} words, call at most #{[ budget - setup, 14 ].min} words" : "no setup, call at most #{budget} words"
-        "#{index}. #{seconds.round(1)} s clip (#{room}): #{window[:events].map { |event| event[:label] }.join(' / ')}. #{clip_facts(window)}"
+        decider = index == deciding_clip ? " THE DECIDING PLAY: the game was won here." : ""
+        "#{index}. #{seconds.round(1)} s clip (#{room}): #{window[:events].map { |event| event[:label] }.join(' / ')}. #{clip_facts(window)}#{decider}"
       end
       <<~PROMPT
         You're writing the voice-over for a college football highlight segment in the style of a late-1990s / early-2000s
-        TV highlight show: one anchor, quick and punchy, playful, theatrical, fond of puns, nicknames and rhythm, with
-        big energy on the payoff. The anchor is an ORIGINAL character: don't use any real broadcaster's catchphrases or
-        signature calls (no "boo-yah", no "back, back, back", no "he could go all the way", no "cooler than the other
-        side of the pillow"); invent your own lines. Never name a real broadcaster or network.
+        late-night TV highlight show, and the anchor's voice is modeled on Stuart Scott: hip-hop and Black-church cadence,
+        street-smart slang next to polished broadcast diction, pop-culture similes and wordplay, rhythm and repetition
+        ("doing it, doing it, doing it well"), cool and conversational on the setup, then a big, joyful burst on the payoff.
+        He talks to the viewer like a friend on the couch, gives players their flowers, and never sounds rushed or shrill.
+        Don't say his name or any network's on air; it's an homage, not an impersonation.
+
+        His signature lines, for the moments they fit (#{SIGNATURE_LINES.size} below). Use two to four in the whole segment,
+        each at most once, only where the play truly matches the moment described, and adapt the pronoun or wording to
+        the clip. The facts rules below still win: "call him carwash" needs a player the facts name on a sure thing (a
+        kicker who made every kick, a quarterback credited more than once); "butter, on a roll" needs a player named in
+        two or more clips; "drop some knowledge" must be followed by a stat that's given. Don't stack two in one line,
+        and the rest of the writing should still be fresh lines in that same voice, not just catchphrases.
+        #{SIGNATURE_LINES.map { |line, moment| "- \"#{line}\" (#{moment})" }.join("\n        ")}
+
+        The clip marked THE DECIDING PLAY gets the biggest call of the show: the most energy, his best line, and save
+        your strongest catchphrase for it. Build to it; don't spend the big stuff on a first-quarter play.
+
+        Every call needs at least one flourish of his, not just the facts: a simile ("like a cheat code"), a rhythm
+        repeat ("gone, gone, gone"), a nickname riffed off a player's name, slang ("cash money", "nasty", "filthy",
+        "smooth like Sunday morning", "that's a grown-man play"), a church-call ("somebody say amen"), or talking straight
+        to a player ("young man, you can't do that!"). Short bursts, not long sentences; let the payoff hit last. The
+        setups stay cool and conversational, like he's leaning back before the punchline. Examples of the cadence
+        (for the feel only; never reuse a phrase of four or more words from them, and their facts are made up):
+        #{CADENCE_EXAMPLES.map { |line| "- \"#{line}\"" }.join("\n        ")}
+        These flourishes are style only: they never add facts. "He didn't even untuck his jersey" is fine, "he broke
+        three tackles" is a fact and needs to be given. A quarterback named only as "on the field" is never the one who
+        "picks up" yards, "tucks it", "keeps it" or "takes off" unless "Name" says he ran it. Never invent stakes
+        ("season on the line", "must-win", "trophy").
 
         The game: #{facts}
 
@@ -278,6 +345,62 @@ module Highlights
     def fact_problems(reply)
       reply["clips"].zip(reply["setups"]).each_with_index.flat_map do |(call, setup), index|
         line_check(windows[index]).problems(setup, call).map { |problem| "clip #{index}: #{problem}" }
+      end + copy_problems(reply) + signature_problems(reply) + early_end_problems(reply)
+    end
+
+    # Each signature line at most once in the whole script, and only whole (not "butter on biscuits").
+    def signature_problems(reply)
+      text = [ reply["open"], *reply["setups"], *reply["clips"], reply["close"] ].join(" ").downcase
+      SIGNATURE_LINES.filter_map do |line, _|
+        key = line.downcase.scan(/[a-z']+/).first(3).join(" ")
+        count = text.scan(/\b#{Regexp.escape(key).gsub('\\ ', '[^a-z]+')}\b/).size
+        "\"#{line}\" is used #{count} times; keep it for one moment" if count > 1
+      end + SIGNATURE_FRAGMENTS.filter_map do |fragment, whole|
+        "\"#{fragment}\" mixes up the line \"#{whole}\"; say it as written or drop it" if text.include?(fragment) && !text.include?(whole.downcase)
+      end
+    end
+
+    # "That's the ball game" before the last clip.
+    def early_end_problems(reply)
+      last = reply["clips"].size - 1
+      reply["clips"].zip(reply["setups"]).each_with_index.filter_map do |(call, setup), index|
+        next if index >= last
+
+        said = "#{setup} #{call}".downcase[/\b(ball ?game|game over|that's the game|ices it|puts it away|for real for real)\b/]
+        "clip #{index} says '#{said}', but the game isn't over yet" if said
+      end
+    end
+
+    # A run of four words lifted from one of the cadence examples (the signature lines may be quoted; these may not).
+    def copy_problems(reply)
+      words = ->(text) { text.to_s.downcase.scan(/[a-z']+/) }
+      runs = CADENCE_EXAMPLES.flat_map { |line| words.(line).each_cons(4).map { |run| [ run, line ] } }
+      lines = { "the open" => reply["open"], "the close" => reply["close"] }
+      reply["setups"].each_with_index { |text, index| lines["clip #{index}'s setup"] = text }
+      reply["clips"].each_with_index { |text, index| lines["clip #{index}"] = text }
+      lines.flat_map do |where, text|
+        said = words.(text).each_cons(4).to_a
+        runs.select { |run, _| said.include?(run) }.map { |run, _| "#{where} copies \"#{run.join(' ')}\" from an example line; write your own" }
+      end.uniq
+    end
+
+    # The clip that decided the game: the last one when it's a one-score game's final two minutes (a walk-off kick,
+    # a goal-line stand), else the one where the winner took the lead for good.
+    def deciding_clip
+      @deciding_clip ||= deciding_index(windows)
+    end
+
+    def deciding_index(list)
+      final = plays.reverse_each.find { |play| play["score_after"]&.compact&.size == 2 }&.dig("score_after") || [ 0, 0 ]
+      winner_left = final[0] > final[1]
+      lead = ->(score) { score && (winner_left ? score[0] - score[1] : score[1] - score[0]) }
+      clip_plays = list.map { |window| play_at(window[:events].last[:time]) }
+      last = clip_plays.last
+      minutes, seconds = last&.dig("clock").to_s.split(":").map(&:to_i)
+      if last && last["quarter"].to_i >= 4 && (final[0] - final[1]).abs <= 8 && minutes.to_i * 60 + seconds.to_i <= 120
+        clip_plays.size - 1
+      else
+        clip_plays.rindex { |play| play && lead.(play["score_before"]).to_i <= 0 && lead.(play["score_after"]).to_i.positive? }
       end
     end
 
@@ -313,8 +436,21 @@ module Highlights
       @windows ||= begin
         path = @dir.join("windows.json")
         path.write(JSON.generate(builder.windows)) unless path.exist?
-        JSON.parse(path.read, symbolize_names: true)
+        lengthen_deciding(JSON.parse(path.read, symbolize_names: true))
       end
+    end
+
+    # The deciding play's clip starts up to DECIDING_LEAD seconds earlier (never into the play before it), so its setup
+    # has room to build the moment.
+    def lengthen_deciding(list)
+      index = deciding_index(list)
+      return list unless index
+
+      window = list[index]
+      snap = window[:events].first[:time]
+      before = plays.select { |play| play["snap"].to_f < snap.to_f }.map { |play| play["end"].to_f }.max.to_f
+      window[:start] = [ window[:start], [ window[:start] - DECIDING_LEAD, before + 0.3 ].max ].min
+      list
     end
 
     def script_schema

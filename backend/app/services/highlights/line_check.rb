@@ -36,11 +36,14 @@ module Highlights
       out = []
       out += quarter_problems(setup)
       out += clock_problems(setup)
+      out += clock_problems(call, after: true)
       out += field_problems(setup)
       out += down_problems("#{setup} #{call}")
       out += score_problems(setup)
       out += red_zone_problems(setup, call)
       out += repeat_problems(setup, call)
+      out += yards_problems(call)
+      out += stopped_problems(call)
       out.uniq
     end
 
@@ -63,28 +66,32 @@ module Highlights
         (text.downcase.match?(/\bhalftime|before the half|left in the half\b/) && quarter != 2 ? [ "mentions the half, but it was Q#{quarter}" ] : [])
     end
 
-    def clock_problems(text)
+    # In a call (after: true) the play has run some clock, so "a minute left" may be up to 15 s under the snap's clock.
+    def clock_problems(text, after: false)
       return [] unless clock
 
       t = text.downcase
+      # what the clock could read when the line is said, and how far off a phrase may be
+      now = after ? clock - 8 : clock
+      slack = after ? 8 : 0
       out = []
       t.scan(/\b(#{NUMBER}) seconds? (?:left|to go|remaining)/).each do |(n)|
         said = self.class.number(n)
-        out << "says '#{n} seconds left', but the clock was #{@play['clock']}" if (said - clock).abs > 3
+        out << "says '#{n} seconds left', but the clock was #{@play['clock']}" if (said - now).abs > 3 + slack
       end
       t.scan(/\bunder (#{NUMBER}|a) minutes?\b/).each do |(n)|
         said = n == "a" ? 1 : self.class.number(n)
-        out << "says 'under #{n} minute(s)', but the clock was #{@play['clock']}" unless clock < said * 60 && clock >= (said - 1) * 60
+        out << "says 'under #{n} minute(s)', but the clock was #{@play['clock']}" unless now - slack < said * 60 && now + slack >= (said - 1) * 60
       end
       t.scan(/\b(?<!under )(#{NUMBER}|a|one) minutes? (?:left|to go|remaining)/).each do |(n)|
         said = %w[a one].include?(n) ? 1 : self.class.number(n)
-        out << "says '#{n} minute(s) left', but the clock was #{@play['clock']}" if (said * 60 - clock).abs > 20
+        out << "says '#{n} minute(s) left', but the clock was #{@play['clock']}" if (said * 60 - now).abs > 20 + slack
       end
       t.scan(/\b(one|two|three|four|five|six)[- ](#{NUMBER}) (?:left|to go|remaining)/).each do |m, s|
         said = self.class.number(m) * 60 + self.class.number(s)
-        out << "says '#{m}-#{s} left', but the clock was #{@play['clock']}" if (said - clock).abs > 3
+        out << "says '#{m}-#{s} left', but the clock was #{@play['clock']}" if (said - now).abs > 3 + slack
       end
-      out << "says 'final seconds', but the clock was #{@play['clock']}" if t.match?(/\bfinal seconds\b/) && clock > 20
+      out << "says 'final seconds', but the clock was #{@play['clock']}" if t.match?(/\bfinal seconds\b/) && now > 20 + slack
       out
     end
 
@@ -139,7 +146,8 @@ module Highlights
       before = @play["score_before"]
       return [] unless before.is_a?(Array) && before.size == 2
 
-      t = text.downcase
+      # "up seven, two-forty-six left" is a clock, not a score of seven to two
+      t = text.downcase.gsub(/\b(?:one|two|three|four|five|six)[- ](?:#{NUMBER})\s+(?:left|to go|remaining|to play|on the clock)/, " ")
       margin = (before[0].to_i - before[1].to_i).abs
       out = []
       t.scan(/\b(?:up|leading|ahead|trailing|down|behind) by (#{NUMBER})\b/).each do |(n)|
@@ -176,6 +184,32 @@ module Highlights
     def repeat_problems(setup, call)
       said = ->(text) { text.downcase.scan(/\b(?:first|second|third|fourth) (?:and|&) (?:goal|inches|#{NUMBER})\b/) }
       (said.(setup) & said.(call)).map { |phrase| "the call repeats '#{phrase}' from the setup; drop it from the call" }
+    end
+
+    # "fifty-eight yards" on a 48-yard play. Only lengths said as yards count; a down's distance passes too.
+    def yards_problems(call)
+      gained = @play["yards"]
+      return [] unless gained.is_a?(Integer) && gained.positive? && @play["kind"] == "scrimmage"
+
+      allowed = [ gained, @play["dist"].to_i ]
+      call.downcase.scan(/\b(#{NUMBER})(?:[- ]yards?\b|-yarder\b)/).filter_map do |(n)|
+        said = self.class.number(n)
+        "says '#{n} yards', but the play went #{gained} yards" unless allowed.any? { |ok| (ok - said).abs <= 1 }
+      end
+    end
+
+    # On a stop (turnover on downs) the offense is the team stopped: "Ole Miss stops them cold" when Ole Miss had the ball.
+    def stopped_problems(call)
+      return [] unless @play["result"].to_s == "turnover on downs"
+
+      t = call.downcase
+      stop = /\A[\s,—–-]*(?:\w+\s+){0,2}?(?:stops?|stopped|stuffs?|stuffed|holds?|held|shuts?|denies|denied)\b/
+      name = @offense.to_s.downcase
+      return [] if name.empty?
+
+      t.scan(/\b#{Regexp.escape(name)}\b(.{0,40})/).filter_map do |(rest)|
+        "says #{@offense} made the stop, but #{@offense} had the ball and was stopped (#{@defense} made the stop)" if rest.match?(stop)
+      end
     end
 
     def spot_text(ytg)
