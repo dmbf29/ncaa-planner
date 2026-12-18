@@ -134,7 +134,10 @@ def main(ref, jobs_path):
                 wav = model.generate(job["text"], **STYLES.get(job.get("style"), STYLES["setup"]))
             tmp = job["path"] + f".take{attempt}.wav"
             torchaudio.save(tmp, wav, model.sr)
-            heard = mlx_whisper.transcribe(tmp, path_or_hf_repo=WHISPER, language="en")["text"]
+            # from memory, not the file: given a path, Whisper forks ffmpeg to read it, and forking this process
+            # (Torch + MLX loaded) trips a macOS malloc bug that crashes the child ("Python quit unexpectedly")
+            audio = torchaudio.functional.resample(wav, model.sr, 16000)[0].cpu().numpy()
+            heard = mlx_whisper.transcribe(audio, path_or_hf_repo=WHISPER, language="en")["text"]
             miss = missing(job["text"], heard)
             if best is None or len(miss) < len(best[1]):
                 if best:
