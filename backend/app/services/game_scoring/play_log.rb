@@ -90,6 +90,11 @@ module GameScoring
     def moments(summary)
       picked = {}
       scoring.each { |entry| picked[entry["time"]] = moment(entry, "#{quarter(entry)} #{Formatter.line(summary, entry)}") }
+      # the overtime walk-off touchdown the scoreboard never showed (GameScoring::Recordings adds it to the summary)
+      summary["plays"].to_a.select { |entry| entry["extra"] == "walk-off, no try" && entry["time"] }.each do |entry|
+        play = plays.find { |candidate| candidate["snap"] == entry["time"] }
+        picked[entry["time"]] = moment(entry.merge("end" => play&.dig("end") || entry["time"]), "#{quarter(entry)} #{Formatter.line(summary, entry)}")
+      end
       turnovers.each { |event| picked[event["time"]] ||= moment(event, "#{quarter(event)} #{Formatter.line(summary, event)}") }
       tries.each { |try, label| picked[try["snap"]] ||= moment(try.merge("time" => try["snap"]), "#{quarter(try)} #{try['clock'] || '?'} #{label}") }
       plays.each do |play|
