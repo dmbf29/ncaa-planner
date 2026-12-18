@@ -315,13 +315,27 @@ def situation(frames, t0, t1):
     return s
 
 
+def goal_spot(spot):
+    """Goal to go is inside the 10, so a two-digit spot there is a one-digit yard line with its ▲ read as a 4, in front
+    ("▲3" as "43") or behind ("1▲" as "14"). Seen across 2029's recordings: 43, 45, 47, 49, 14, 34, 24."""
+    if spot <= 10:
+        return spot
+    tens, ones = divmod(spot, 10)
+    if tens == 4 and ones:
+        return ones
+    if ones == 4 and tens:
+        return tens
+    return spot
+
+
 def yards_to_goal(s):
     if s.get("spot") is None:
         return None
     if s["spot"] == 50:
         return 50
     if s.get("dist") == "goal":
-        return s["spot"]  # goal to go is always in the opponent's half, whatever the arrow looked like
+        # goal to go is always in the opponent's half, whatever the arrow looked like
+        return goal_spot(s["spot"])
     if s.get("arrow") is None:
         return None
     return s["spot"] if s["arrow"] == "up" else 100 - s["spot"]
@@ -588,7 +602,9 @@ def classify(p):
         result = "field goal"  # 1 or 2 is a score misread on the way to 3; there's no other way to get them on 4th down
     p["result"] = result
     p["flags"] = flags
-    if same_side and p.get("ytg") is not None and nxt.get("ytg") is not None:
+    # measured to the next real snap only: a reading with no down (a replay or banner after a fumble) has a spot whose
+    # arrow can't be trusted, which once made a 4-yard fumble return a 36-yard gain
+    if same_side and nxt.get("down") is not None and p.get("ytg") is not None and nxt.get("ytg") is not None:
         p["yards"] = p["ytg"] - nxt["ytg"]
     dist = p.get("dist") if isinstance(p.get("dist"), int) else 1 if p.get("dist") == "inches" else None
     if result == "first down" and "penalty" in flags and p.get("yards") is not None and dist and p["yards"] < dist - 1:
