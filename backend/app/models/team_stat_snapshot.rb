@@ -47,6 +47,24 @@ class TeamStatSnapshot < ApplicationRecord
       .group_by(&:college_season_id).transform_values(&:first)
   end
 
+  # college_season_id => each team's season-to-date totals entering week `week_number` (Dynasty API rows only):
+  # its latest snapshot filed up to that week that counts no more games than it had played before it
+  # (`games_played`: college_season_id => that count). The snapshot filed under the week before isn't always it: a
+  # period's numbers stop growing when the league advances, so CPU games simulated at the advance first show up in
+  # the next period's snapshot, filed under the week being previewed (in 2029 Week 3's, 18 teams were a game short).
+  # A team with no count given takes its latest snapshot before the week.
+  def self.entering_week(season, week_number, games_played:)
+    joins(:college_season, :week).where(college_seasons: { season_id: season.id }, source: "dynasty_api")
+      .where("weeks.number <= ?", week_number).where("team_stat_snapshots.games_played > 0")
+      .includes(:week, :college_season).order("weeks.number DESC", id: :desc).to_a
+      .group_by(&:college_season_id)
+      .transform_values do |rows|
+        played = games_played[rows.first.college_season_id]
+        played ? rows.find { |row| row.games_played <= played } : rows.find { |row| row.week.number < week_number }
+      end
+      .compact
+  end
+
   def turnover_margin
     takeaways - giveaways if takeaways && giveaways
   end

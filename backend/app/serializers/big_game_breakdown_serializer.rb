@@ -821,12 +821,10 @@ class BigGameBreakdownSerializer
   end
 
   def national_snapshots
-    @national_snapshots ||= TeamStatSnapshot.joins(:college_season, :week)
-                                            .where(college_seasons: { season_id: @season.id }, source: "dynasty_api")
-                                            .where("weeks.number < ?", @week.number)
-                                            .where("team_stat_snapshots.games_played > 0")
-                                            .includes(:week).order("weeks.number DESC", id: :desc).to_a
-                                            .group_by(&:college_season_id).transform_values(&:first)
+    @national_snapshots ||= TeamStatSnapshot.entering_week(
+      @season, @week.number,
+      games_played: college_seasons_by_college_id.to_h { |college_id, college_season| [ college_season.id, results_for(college_id).size ] }
+    )
   end
 
   # Players from this team on the Heisman watch list for this game, with the

@@ -190,7 +190,7 @@ module GamePreviews
         value = value_of.call(snapshot)
         [ key, value.nil? ? nil : { label: label, value: value, text: format_value(value, format), rank: rank_of(key, value), direction: direction } ]
       end
-      { games: snapshot.games_played, through_week_number: snapshot.week.number, teams: snapshots.size, rows: rows }
+      { games: snapshot.games_played, through_week_number: results_for(college_season.college_id).last&.dig(:week_number), teams: snapshots.size, rows: rows }
     end
 
     def format_value(value, format)
@@ -462,14 +462,12 @@ module GamePreviews
       @box_scores.fetch(college_id, [])
     end
 
-    # college_season_id => its Team Stats snapshot through the latest week before this one.
+    # college_season_id => its Team Stats totals entering this week (see TeamStatSnapshot.entering_week).
     def snapshots
-      @snapshots ||= TeamStatSnapshot.joins(:college_season, :week)
-                                     .where(college_seasons: { season_id: @season.id }, source: "dynasty_api")
-                                     .where("weeks.number < ?", @week.number)
-                                     .where("team_stat_snapshots.games_played > 0")
-                                     .includes(:week, :college_season).order("weeks.number DESC", id: :desc).to_a
-                                     .group_by(&:college_season_id).transform_values(&:first)
+      @snapshots ||= TeamStatSnapshot.entering_week(
+        @season, @week.number,
+        games_played: college_seasons.to_h { |college_id, college_season| [ college_season.id, results_for(college_id).size ] }
+      )
     end
 
     def abbrev_for(name)
