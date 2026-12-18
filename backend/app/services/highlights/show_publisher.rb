@@ -74,7 +74,10 @@ module Highlights
         snippet: Google::Apis::YoutubeV3::VideoSnippet.new(title: self.class.title(@game), description: description, category_id: "20"),
         status: Google::Apis::YoutubeV3::VideoStatus.new(privacy_status: "public", self_declared_made_for_kids: false)
       )
-      id = youtube.insert_video("snippet,status", video, upload_source: path.to_s, content_type: "video/*").id
+      # a corrected show replacing one already up doesn't ping subscribers again (YouTube can't swap a video's file)
+      current = @game.game_videos.find { |v| v.kind == "highlights" && v.provider == "youtube" }
+      notify = !(current && self.class.show?(current))
+      id = youtube.insert_video("snippet,status", video, upload_source: path.to_s, content_type: "video/*", notify_subscribers: notify).id
       begin
         Classic.new(@game).set_thumbnail(id)
       rescue Google::Apis::ClientError => e
