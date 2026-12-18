@@ -74,10 +74,11 @@ module GameScoring
       log = play_log(recording_id, home_is_left)
       if log
         plays = log.scoring.map { |play| play.except("end") }
+        plays << walk_off_play(report, log, home_is_left) if walk_off(report)
         summary.merge("play_log" => true, "verified" => log_verified?(plays), "plays" => plays, "turnovers" => log.turnovers.map { |event| event.except("end") },
                       "drives" => log.drives, "drives_complete" => log.complete?)
       else
-        summary.merge("plays" => report["scoring"].map { |play| play_json(play, home_is_left) },
+        summary.merge("plays" => [ *report["scoring"].map { |play| play_json(play, home_is_left) }, (walk_off_play(report, nil, home_is_left) if walk_off(report)) ].compact,
                       "turnovers" => Turnovers.new(@game, report, STREAMS_DIR.join("#{recording_id}.keyplays.json"), home_is_left).call)
       end
     end
@@ -136,7 +137,32 @@ module GameScoring
         return true if pair == final_scores
         return false if pair == final_scores.reverse
       end
+      walk_off(report)&.first
+    end
+
+    # An overtime walk-off touchdown ends the game before the scoreboard shows it (there's no try), so the board's last
+    # score is 6 short for the team that won. Returns [home_is_left, scoring side (0 left, 1 right)] or nil.
+    def walk_off(report)
+      return nil unless final_scores && report["scoring"].last&.dig("quarter").to_i >= 5
+
+      scoreboard_pairs(report).each do |left, right|
+        [ [ true, final_scores ], [ false, final_scores.reverse ] ].each do |home_is_left, (final_left, final_right)|
+          return [ home_is_left, 0 ] if final_left == left + 6 && final_right == right && left <= right
+          return [ home_is_left, 1 ] if final_right == right + 6 && final_left == left && right <= left
+        end
+      end
       nil
+    end
+
+    # The walk-off touchdown the scoreboard never showed, as a scoring play on the recording's last snap.
+    def walk_off_play(report, log, home_is_left)
+      _, side = walk_off(report)
+      return nil unless side
+
+      home, away = final_scores
+      { "kind" => "Touchdown", "team" => (side.zero? == home_is_left ? @game.home_college.name : @game.away_college.name),
+        "time" => log&.last_snap, "quarter" => report["scoring"].last["quarter"], "points" => 6,
+        "extra" => "walk-off, no try", "home_score" => home, "away_score" => away }.compact
     end
 
     def scoreboard_pairs(report)

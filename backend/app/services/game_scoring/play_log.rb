@@ -150,6 +150,11 @@ module GameScoring
         last && last["quarter"].to_i >= 4 && last["score_after"] == final_score
     end
 
+    # The recording's last snap (seconds), where an overtime walk-off the scoreboard never showed is placed.
+    def last_snap
+      plays.last&.dig("snap")
+    end
+
     private
 
     DRIVE_RESULTS = [ "touchdown", "field goal", "punt", "turnover on downs", "interception", "fumble lost",
