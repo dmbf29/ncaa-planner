@@ -61,10 +61,33 @@ module Highlights
         return File.exist?(path) ? path : nil
       end
       warn "Reading player banners from #{File.basename(video)}..."
-      _out, err, status = Open3.capture3(PYTHON, SCANNER.to_s, video)
-      raise "banners.py failed: #{err.lines.last(5).join}" unless status.success?
+      status, err = run_scanner(video)
+      if status.nil? && File.exist?(path)
+        # its worker pool once sat idle for 7 hours (a run by hand takes under a minute); the old scan reads the same video
+        warn "banners.py ran over #{SCAN_LIMIT / 60} minutes; using the previous scan"
+        return path
+      end
+      raise "banners.py failed: #{err.lines.last(5).join}" unless status&.success?
 
       path
+    end
+
+    SCAN_LIMIT = 600
+
+    # [exit status, stderr]; the status is nil when it ran past SCAN_LIMIT and was stopped, worker processes included
+    def run_scanner(video)
+      Open3.popen3(PYTHON, SCANNER.to_s, video, pgroup: true) do |stdin, stdout, stderr, thread|
+        stdin.close
+        out = Thread.new { stdout.read }
+        err = Thread.new { stderr.read }
+        unless thread.join(SCAN_LIMIT)
+          Process.kill("KILL", -thread.pid)
+          thread.join
+          return [ nil, err.value ]
+        end
+        out.join
+        [ thread.value, err.value ]
+      end
     end
 
     private
