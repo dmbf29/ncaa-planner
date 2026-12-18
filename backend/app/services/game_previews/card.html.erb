@@ -286,7 +286,7 @@
         <% end -%>
       </div>
       <% end -%>
-      <div class="tape-note">NATIONAL RANK · GOLD = TOP <%= Report::STANDOUT_RANK %><% if sides.any? { |t| t[:user_coached] } %> · PER-GAME STATS UNRANKED FOR USER TEAMS (SHORT QUARTERS)<% end %></div>
+      <div class="tape-note">NATIONAL RANK AMONG <%= teams %> FBS TEAMS · GOLD = TOP <%= Report::STANDOUT_RANK %></div>
     </div>
   </div>
   <% end -%>

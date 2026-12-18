@@ -28,12 +28,6 @@ module GamePreviews
       [ :turnover_margin, "TURNOVER MARGIN", ->(s) { s.turnover_margin }, :desc, :signed ]
     ].freeze
 
-    # Counting stats that grow with the length of the game. Games our coaches play use short quarters (about 24
-    # minutes of clock) while simulated CPU games run the full 60, so these are ranked among CPU teams only, a coached
-    # team gets no national rank on them, and they're not compared between a coached team and a CPU one. Rates
-    # (yards per play, conversion percentages) are ranked across everyone.
-    VOLUME = %i[points points_allowed yards passing rushing yards_allowed sacks turnover_margin].freeze
-
     # Ranks only mean something among teams that have played; a rank in the top/bottom this many is called out.
     STANDOUT_RANK = 25
 
@@ -194,8 +188,7 @@ module GamePreviews
 
       rows = TAPE.to_h do |key, label, value_of, direction, format|
         value = value_of.call(snapshot)
-        rank = VOLUME.include?(key) && coached?(college_season) ? nil : rank_of(key, value)
-        [ key, value.nil? ? nil : { label: label, value: value, text: format_value(value, format), rank: rank, volume: VOLUME.include?(key), direction: direction } ]
+        [ key, value.nil? ? nil : { label: label, value: value, text: format_value(value, format), rank: rank_of(key, value), direction: direction } ]
       end
       { games: snapshot.games_played, through_week_number: snapshot.week.number, teams: snapshots.size, rows: rows }
     end
@@ -213,8 +206,7 @@ module GamePreviews
     def rank_of(key, value)
       _key, _label, value_of, direction = TAPE.find { |row| row.first == key }
       @values ||= {}
-      pool = VOLUME.include?(key) ? snapshots.values.reject { |snapshot| coached?(snapshot.college_season) } : snapshots.values
-      values = @values[key] ||= pool.filter_map { |snapshot| value_of.call(snapshot) }
+      values = @values[key] ||= snapshots.values.filter_map { |snapshot| value_of.call(snapshot) }
       1 + values.count { |other| direction == :desc ? other > value : other < value }
     end
 
@@ -265,7 +257,7 @@ module GamePreviews
       own.positive? ? own.to_f / (own + opponent) : nil
     end
 
-    # From the run/pass split of the snaps and how well each works (rates only, see VOLUME).
+    # From the run/pass split of the snaps and how well each works.
     def scheme_label(run_share, yards_per_rush, yards_per_pass)
       if run_share >= 0.6 then "GROUND & POUND"
       elsif run_share >= 0.53 then "RUN-FIRST"
@@ -276,8 +268,7 @@ module GamePreviews
       end
     end
 
-    # What the defense is known for, from where it ranks nationally. A coached team has no rank on counting stats
-    # (VOLUME), so only its red-zone defense can earn it a label.
+    # What the defense is known for, from where it ranks nationally.
     def defense_label(college_season)
       candidates = {
         sacks: "PASS RUSH",
@@ -296,8 +287,6 @@ module GamePreviews
 
       candidates[key]
     end
-
-    def coached?(college_season) = college_season&.coach_id.present?
 
     def tape_rank(college_season, key)
       tape(college_season)&.dig(:rows, key, :rank)

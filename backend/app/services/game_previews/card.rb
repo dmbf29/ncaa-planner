@@ -106,8 +106,6 @@ module GamePreviews
       a = @r.dig(:away, :stats, :rows, key)
       b = @r.dig(:home, :stats, :rows, key)
       return nil unless a && b && a[:value] != b[:value]
-      # A counting stat isn't comparable between a coached team (short quarters) and a CPU team (see Report::VOLUME).
-      return nil if a[:volume] && @r.dig(:away, :user_coached) != @r.dig(:home, :user_coached)
 
       better_away = a[:direction] == :desc ? a[:value] > b[:value] : a[:value] < b[:value]
       better_away ? :away : :home
