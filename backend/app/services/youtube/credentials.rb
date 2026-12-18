@@ -27,7 +27,14 @@ module Youtube
 
     # A client that can already upload; raises KeyError naming the missing env var.
     def authorized_client
-      client(refresh_token: ENV.fetch("YOUTUBE_REFRESH_TOKEN")).tap(&:fetch_access_token!)
+      client(refresh_token: refresh_token).tap(&:fetch_access_token!)
+    end
+
+    # Read from backend/.env on every call, not the copy loaded at boot: a long-running server kept the old token after
+    # `rake youtube:authorize` replaced it, and uploaded a podcast episode to the wrong channel. ENV where there's no .env.
+    def refresh_token
+      file = Rails.root.join(".env")
+      (file.exist? && Dotenv.parse(file.to_s)["YOUTUBE_REFRESH_TOKEN"].presence) || ENV.fetch("YOUTUBE_REFRESH_TOKEN")
     end
   end
 end
