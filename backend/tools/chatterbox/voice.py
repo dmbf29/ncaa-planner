@@ -115,8 +115,11 @@ def free_memory():
 
 
 def main(ref, jobs_path):
+    import mlx.core as mx
     import mlx_whisper
     from chatterbox.tts import ChatterboxTTS
+
+    mx.set_cache_limit(512 * 1024 * 1024)
 
     device = "mps" if torch.backends.mps.is_available() else "cpu"
     load = torch.load
@@ -137,6 +140,9 @@ def main(ref, jobs_path):
             # from memory, not the file: given a path, Whisper forks ffmpeg to read it, and forking this process
             # (Torch + MLX loaded) trips a macOS malloc bug that crashes the child ("Python quit unexpectedly")
             audio = torchaudio.functional.resample(wav, model.sr, 16000)[0].cpu().numpy()
+            # Chatterbox's working memory goes back before Whisper runs: the two together took 26 GB and swapped, and a
+            # check that takes a second took three minutes
+            free_memory()
             heard = mlx_whisper.transcribe(audio, path_or_hf_repo=WHISPER, language="en")["text"]
             miss = missing(job["text"], heard)
             if best is None or len(miss) < len(best[1]):
