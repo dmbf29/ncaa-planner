@@ -317,7 +317,43 @@ module GameScoring
         gain = " (#{play['yards']} yards)" if play["yards"].to_i.positive?
         "#{offense(play)} converts 4th & #{distance}#{gain}"
       elsif play["result"] == "turnover on downs"
-        "#{offense(play)} stopped on 4th & #{distance}"
+        case stop_or_kick(play)
+        when :kick then "#{offense(play)} misses a #{play['ytg'].to_i + KICK_DISTANCE}-yard field goal"
+        when :unclear then "#{offense(play)} comes up empty on 4th & #{distance} (stopped, or it kicked or punted: don't say which)"
+        else "#{offense(play)} stopped on 4th & #{distance}"
+        end
+      end
+    end
+
+    # A field goal is about 17 yards longer than the line of scrimmage is from the goal line (7 back, 10 of end zone).
+    KICK_DISTANCE = 17
+
+    # A 4th-down stop, a missed field goal and a short punt can look the same on the scoreboard, so the box score decides
+    # (as in DriveChart). :kick when this team failed no 4th downs and missed at least as many kicks as it has "stops";
+    # :unclear when it has more "stops" than failed 4th downs, so one was a kick or a punt; else :stop. With 4th & 1 or
+    # inches it surely went for it.
+    MAX_KICK_SPOT = 48
+
+    def stop_or_kick(play)
+      failed, missed = fourth_downs_and_kicks(play["side"])
+      return :stop unless failed && play["dist"].to_i > 1
+
+      kickable = missed.positive? && play["ytg"].to_i <= MAX_KICK_SPOT
+      stops = plays.count { |other| other["side"] == play["side"] && other["result"] == "turnover on downs" }
+      return :kick if kickable && failed.zero? && stops <= missed
+
+      stops > failed && (kickable || missed.zero?) ? :unclear : :stop
+    end
+
+    # [failed 4th downs (nil without a box score), missed field goals] for the team on one side of the scoreboard.
+    def fourth_downs_and_kicks(side)
+      @fourth_downs_and_kicks ||= {}
+      @fourth_downs_and_kicks[side] ||= begin
+        college = side_index(side) == home_index ? @game.home_college_id : @game.away_college_id
+        box = @game.college_game_stats.find { |stat| stat.college_id == college }
+        kicks = @game.student_game_stats.select { |stat| stat.kicking_fga.to_i.positive? && stat.student_season.college_season.college_id == college }
+        [ (box.fourth_down_attempts - box.fourth_down_conversions.to_i if box&.fourth_down_attempts),
+          kicks.sum { |stat| stat.kicking_fga.to_i - stat.kicking_fgm.to_i } ]
       end
     end
 
