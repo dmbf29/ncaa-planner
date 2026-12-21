@@ -405,6 +405,10 @@ def build(tape):
     for k, p in enumerate(plays):
         nxt = plays[k + 1] if k + 1 < len(plays) else None
         until = nxt["snap"] if nxt else frames[-1]["t"]
+        # the stream cut out before the next snap: what came of this play was never recorded
+        gap = next((g for g in tape.get("gaps", []) if p["snap"] <= g < until), None)
+        if gap is not None:
+            nxt, until = None, gap
         p["after_labels"] = sorted({lb for f in frames if p["snap"] <= f["t"] < until for lb in f.get("labels", [])})
         p["score_after"] = [score_at(tr, until - 0.5) for tr in tracks]
         p["next"] = {key: nxt.get(key) for key in ("snap", "side", "down", "dist", "ytg", "spot", "labels")} if nxt else None
@@ -642,7 +646,11 @@ def public(p):
 def plays_file(path):
     base = path[:-3] if path.endswith(".ts") else path
     tape = json.load(gzip.open(base + ".tape.json.gz", "rt"))
+    if os.path.exists(base + ".gaps.json"):  # a game joined from two recordings: the seconds where the stream cut out
+        tape["gaps"] = json.load(open(base + ".gaps.json"))
     log = build(tape)
+    if tape.get("gaps"):
+        log["gaps"] = tape["gaps"]
     with open(base + ".plays.json", "w") as fh:
         json.dump(log, fh, indent=1)
     return base + ".plays.json", log

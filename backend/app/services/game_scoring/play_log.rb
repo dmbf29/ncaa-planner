@@ -149,6 +149,8 @@ module GameScoring
 
     # Whether the log runs from the opening kickoff to the final whistle, so counting its punts or turnovers means something.
     def complete?
+      return false if @log["gaps"].present? # joined from two recordings, with the time between them missing
+
       first = plays.find { |play| %w[kickoff scrimmage].include?(play["kind"]) }
       last = plays.reverse.find { |play| play["kind"] == "scrimmage" }
       first && first["kind"] == "kickoff" && first["quarter"].to_i == 1 && first["score_before"] == [ 0, 0 ] &&
