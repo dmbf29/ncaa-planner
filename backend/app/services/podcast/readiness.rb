@@ -29,8 +29,8 @@ module Podcast
     }.freeze
 
     TIMING = {
-      "weekly" => "After the week's games are played and the game is advanced to the next week: sync results, box " \
-                  "scores and the Top 25 from Dynasty Rewired, then the Heisman watch and injuries.",
+      "weekly" => "After the week's games are played and the game is advanced to the next week. The League Sync brings " \
+                  "in results, box scores, the Top 25, the Heisman watch and injuries.",
       "win_totals" => "Preseason, before any games are played, once every coached team's full schedule is set. " \
                       "CPU teams' schedules aren't required: only conference rivals' win totals need them.",
       "roster_breakdown" => "Preseason (it's framed as right after spring practice), once this season's rosters are in. " \

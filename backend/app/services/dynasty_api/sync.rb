@@ -43,7 +43,8 @@ module DynastyApi
         @season.touch
       end
       saved[:heisman] = HeismanWatch.commit(extra[:heisman]) if sections.include?("heisman")
-      saved[:injuries] = Injuries.commit(extra[:injuries]) if sections.include?("injuries")
+      # Worked out again now that the results are saved: a game this sync just created (a bowl) may be where he was hurt.
+      saved[:injuries] = Injuries.commit(Injuries.new(@client, @season).call) if sections.include?("injuries")
       saved[:all_americans] = AllAmericans.commit(extra[:all_americans][:rows]) if sections.include?("all_americans")
       saved[:team_stats] = TeamStats.commit(extra[:team_stats]) if sections.include?("team_stats")
       saved[:recruit_interest] = RecruitInterest.commit(extra[:recruit_interest], @season) if sections.include?("recruit_interest")

@@ -1,12 +1,13 @@
 module DynastyApi
   # Every injured player on Dynasty API's rosters (all FBS teams; the player card's injury type and "OUT N WEEKS") as
   # Injury rows. An injury needs the game it happened in: the in-game injury report lists one the week after it happens,
-  # so a player first seen injured in the current week was hurt in his team's latest played game before it, and
+  # so a player first seen injured in the current week was hurt in his team's latest game before it, and
   # `weeks_out` is set so Injury#return_week_number is this week plus the card's count. (An injury already on the card
   # the first time Dynasty API read the league, in 2029 Week 3, is put on the team's game before that week even if it
   # happened earlier; its return week is still right.)
   # A player who already has an injury that is still active this week is skipped (the same injury, seen again on a
-  # later sync); a healed player isn't touched, since injuries are history.
+  # later sync); a healed player isn't touched, since injuries are history. So is one whose same injury already had him
+  # out for that latest game: he can't have been hurt in it, the roster is just a sync behind the week.
   class Injuries
     # EA's injury type => the wording of the game's injury report (the descriptions saved from its screenshots).
     DESCRIPTIONS = {
@@ -54,6 +55,7 @@ module DynastyApi
         game = last_game(student_season.college_season.college_id, week)
         description = self.class.describe(player.dig("injury", "type"))
         next result.no_game << "#{student_season.student.name} (#{description})" unless game
+        next result.already += 1 if already_out?(student_season, description, game)
 
         # The card counts from this week; Injury counts from the week after the game. After a bye those differ.
         weeks_out = [ player.dig("injury", "weeks_out").to_i, 1 ].max + (week.number - 1 - game.week.number)
@@ -71,14 +73,22 @@ module DynastyApi
 
     private
 
-    # The college's latest played game before `week`.
+    # Hurt before `game` with the same injury and not back until after it.
+    def already_out?(student_season, description, game)
+      student_season.injuries.any? do |injury|
+        injury.description == description && injury.game.week.number < game.week.number && injury.active_as_of?(game.week)
+      end
+    end
+
+    # The college's latest game before `week`. Its score isn't required: the league has moved on, so it was played,
+    # and its result may be waiting in this same sync.
     def last_game(college_id, week)
-      played_games.select { |game| game.week.number < week.number && [ game.home_college_id, game.away_college_id ].include?(college_id) }
+      games.select { |game| game.week.number < week.number && [ game.home_college_id, game.away_college_id ].include?(college_id) }
                   .max_by { |game| game.week.number }
     end
 
-    def played_games
-      @played_games ||= Game.joins(:week).where(weeks: { season_id: @season.id }).includes(:week, :college_game_stats).select(&:played?)
+    def games
+      @games ||= Game.joins(:week).where(weeks: { season_id: @season.id }).includes(:week).to_a
     end
   end
 end
