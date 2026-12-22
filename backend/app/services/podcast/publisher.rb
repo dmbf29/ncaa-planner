@@ -39,6 +39,11 @@ module Podcast
       manifest.find { |existing| existing["key"] == key }
     end
 
+    # The newest episode with this title.
+    def entry_titled(title)
+      manifest.reverse.find { |existing| existing["title"] == title }
+    end
+
     # Saves an episode's YouTube video id in the episode list. The feed doesn't use it, so it isn't rebuilt.
     def record_youtube_id(key, video_id)
       episodes = manifest

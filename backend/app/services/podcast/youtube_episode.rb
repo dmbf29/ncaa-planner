@@ -35,6 +35,7 @@ module Podcast
         id = upload(entry, video)
         Publisher.new.record_youtube_id(@key, id)
         @log.call("uploaded #{entry['title']} -> https://youtu.be/#{id}")
+        link_on_discord
         id
       end
     end
@@ -63,6 +64,13 @@ module Podcast
     end
 
     private
+
+    # Adds the YouTube link to the episode's Discord announcement. A Discord or Spotify problem never fails the upload.
+    def link_on_discord
+      @log.call("linked it on Discord") if Discord::PodcastEpisodePost.refresh(@key)
+    rescue StandardError => e
+      @log.call("couldn't add the YouTube link on Discord: #{e.message}")
+    end
 
     def upload(entry, path)
       @log.call("uploading to YouTube (#{PRIVACY})")

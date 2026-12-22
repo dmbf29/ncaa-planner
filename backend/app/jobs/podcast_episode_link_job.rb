@@ -11,6 +11,7 @@ class PodcastEpisodeLinkJob < ApplicationJob
 
   def perform(message_id:, title:, season:, episode:)
     url = Spotify::Episodes.new.url_for(title) or raise NotListedYet
-    Discord::PodcastEpisodePost.new(title: title, season: season, episode: episode).link_episode(message_id, url)
+    youtube_id = Podcast::Publisher.new.entry_titled(title)&.dig("youtube_id") # already up, or it's added when it is
+    Discord::PodcastEpisodePost.new(title: title, season: season, episode: episode).link_episode(message_id, url, youtube_id: youtube_id)
   end
 end
