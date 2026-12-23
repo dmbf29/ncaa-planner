@@ -1089,7 +1089,11 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
                   <div className="flex flex-wrap gap-2">
                   {needsEdit && (
                     <button type="button" disabled={busy} onClick={() => start("make", withNotes)} className={buttonPrimary}>
-                      {running && job.name === "make" ? "Working..." : "Check the script, then make the audio"}
+                      {running && job.name === "make"
+                        ? "Working..."
+                        : failed && job.name === "make"
+                          ? "Retry the check, then make the audio"
+                          : "Check the script, then make the audio"}
                     </button>
                   )}
                   <button
@@ -1098,13 +1102,16 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
                     onClick={() => start("produce", { redo: Boolean(episode.audioStale) })}
                     className={needsEdit ? buttonSecondary : buttonPrimary}
                   >
-                    {running && ["produce", "make"].includes(job.name)
+                    {/* Before the check is done, this button skips it, so it never reads as a retry of "make". */}
+                    {running && (job.name === "produce" || (job.name === "make" && !needsEdit))
                       ? "Producing..."
-                      : failed && ["produce", "make"].includes(job.name)
-                        ? "Retry"
-                        : episode.audioStale
-                          ? "Produce the audio again"
-                          : "Produce audio"}
+                      : needsEdit
+                        ? "Make the audio without the check"
+                        : failed && ["produce", "make"].includes(job.name)
+                          ? "Retry"
+                          : episode.audioStale
+                            ? "Produce the audio again"
+                            : "Produce audio"}
                   </button>
                   </div>
                   <p className="text-xs text-textSecondary">
