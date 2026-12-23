@@ -5,7 +5,8 @@
 #             recruit who now shows up on the roster (last year's class arriving) is also moved to rostered.
 # - missing:  dynasty roster players the planner doesn't have yet; created as rostered players.
 # - recruits: the school's signed recruits for the latest season the planner doesn't have yet; created as
-#             signed recruits. Also run on its own for teams with auto_import_signed_recruits on, whenever a
+#             signed recruits flagged Commited (the flag is what the squad board counts as a commit). One already on a
+#             board as an unsigned target becomes that commit instead. Also run on its own for teams with auto_import_signed_recruits on, whenever a
 #             SignedRecruit is saved (.import_signed_recruit).
 # - seniors:  rostered SR/SR(RS) players, to mark graduated. Doesn't need a dynasty.
 # - extras:   rostered players and recruits who are on neither the dynasty roster nor the current signing class
@@ -32,6 +33,10 @@ class TeamDynastySync
     "injury" => ->(ss) { ss.ratings&.dig("PINJ") },
     "stamina" => ->(ss) { ss.ratings&.dig("PSTA") }
   }.freeze
+
+  # The squad board's Recruit/Commited status, which are flags. A player has at most one, and none once rostered.
+  COMMIT_FLAG = "commited".freeze
+  STATUS_FLAG_NAMES = RosterUpdates::CommitService::STATUS_FLAG_NAMES
 
   FIELDS = %w[class_year overall dev_trait archetype nil_amount height_inches weight_lbs].freeze
 
@@ -80,7 +85,7 @@ class TeamDynastySync
       recruit_season_year: recruit_college_season&.season&.year,
       updates: planned_updates.map { |row| row.except(:student_season, :player, :assign) },
       missing: planned_missing.map { |row| row.except(:student_season) },
-      recruits: planned_recruits.map { |row| row.except(:recruit) },
+      recruits: planned_recruits.map { |row| row.except(:recruit, :player) },
       seniors: planned_seniors.map { |row| row.except(:player) },
       extras: planned_extras.map { |row| row.except(:player) },
       alumni_on_dynasty_roster: alumni_on_dynasty_roster
@@ -143,10 +148,14 @@ class TeamDynastySync
   def planned_recruits
     @planned_recruits ||= begin
       recruits = recruit_college_season ? recruit_college_season.signed_recruits.order(:id).to_a : []
-      recruits.reject { |recruit| match_recruit(recruit) }.map do |recruit|
+      recruits.filter_map do |recruit|
+        target = match_recruit(recruit)
+        next if target && !awaiting_signing?(target)
+
         { key: recruit.id, name: recruit.name, position: recruit.position, star_rating: recruit.star_rating,
           class_year: recruit.class_year, transfer: recruit.transfer, overall: recruit.overall,
-          board: board_meta(recruit.position)&.dig(:board), recruit: recruit }
+          board: target ? target.position_board&.name : board_meta(recruit.position)&.dig(:board),
+          on_board: target.present?, recruit: recruit, player: target }
       end
     end
   end
@@ -217,10 +226,12 @@ class TeamDynastySync
     assign = row[:assign]
     FIELDS.each { |field| player[field] = assign[field] unless assign[field].nil? }
     player.attribute_values = (player.attribute_values || {}).merge(assign["attribute_values"])
-    player.status = "rostered" if player.recruit?
+    arriving = player.recruit?
+    player.status = "rostered" if arriving
     player.student_id = row[:student_season].student_id
     player.position_board ||= board_for(row[:student_season].position)
     player.save!
+    set_status_flag(player, nil) if arriving
     row[:placed] = player
   end
 
@@ -253,13 +264,31 @@ class TeamDynastySync
 
   def apply_recruit(row)
     recruit = row[:recruit]
+    return sign_target(row[:player], recruit) if row[:player]
+
     player = @team.players.create!(
       name: recruit.name, status: "recruit", signed: true, star_rating: recruit.star_rating,
       class_year: recruit.class_year, overall: recruit.overall, nil_amount: recruit.nil_amount,
       signed_recruit_id: recruit.id, student_id: recruit.student_id, position_board: board_for(recruit.position),
       notes: recruit_note(recruit)
     )
+    set_status_flag(player, COMMIT_FLAG)
     remember(player)
+  end
+
+  # A target already on a board has signed with the school. Only his signing is recorded; the board, notes and numbers
+  # the user keeps on him stay as they are.
+  def sign_target(player, recruit)
+    player.update!(signed: true, signed_recruit_id: recruit.id, student_id: player.student_id || recruit.student_id)
+    set_status_flag(player, COMMIT_FLAG)
+    remember(player)
+  end
+
+  # Swaps the player's Recruit/Commited flag for the given one (nil just clears it); other flags are left alone.
+  def set_status_flag(player, name)
+    player.player_flags.joins(:flag).where(flags: { name: STATUS_FLAG_NAMES - [ name ] }).destroy_all
+    flag = Flag.find_by(name: name) if name
+    player.player_flags.find_or_create_by!(flag: flag) if flag
   end
 
   def apply_senior(row)
@@ -350,12 +379,18 @@ class TeamDynastySync
   end
 
   def remember(player)
-    players << player
+    players << player unless players.include?(player)
     @by_student = @by_signed_recruit = @by_name = nil
   end
 
   def active?(player)
     player.recruit? || player.rostered?
+  end
+
+  # A target whose signing isn't recorded yet. Once it is, he's never touched again here, so a Commited flag the user
+  # takes off stays off.
+  def awaiting_signing?(player)
+    player.recruit? && !player.signed
   end
 
   def by_student

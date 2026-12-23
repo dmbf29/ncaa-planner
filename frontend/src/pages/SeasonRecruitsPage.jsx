@@ -3,7 +3,9 @@ import { Link, useParams } from "react-router-dom";
 import PageHeader from "../components/PageHeader";
 import Card from "../components/Card";
 import MultiSelect from "../components/MultiSelect";
+import AddRecruitModal from "../components/recruits/AddRecruitModal";
 import RecruitRow from "../components/recruits/RecruitRow";
+import useRecruitBoards from "../components/recruits/useRecruitBoards";
 import {
   FIT_CUTOFF,
   LEAD_MARGIN,
@@ -87,6 +89,8 @@ function SeasonRecruitsPage() {
   const [shownCount, setShownCount] = useState(PAGE_SIZE);
   const [expanded, setExpanded] = useState(() => new Set());
   // Recruit ranks are only stable within a class, so each season keeps its own list.
+  const { boardsFor, offerAdd, defaultTeamId, recordAdded } = useRecruitBoards(dynastyId);
+  const [adding, setAdding] = useState(null); // the recruit being put on a squad board
   const [watchlist, toggleWatch] = useWatchlist(`recruit-watchlist:${dynastyId}:${seasonId}`);
 
   useEffect(() => {
@@ -390,6 +394,8 @@ function SeasonRecruitsPage() {
                   gradeColumn={hasFits}
                   userTeams={data.userTeamAbbrevs ?? (data.userTeams ?? []).map((name) => ({ name, abbrev: name }))}
                   pickedTeam={filters.interestTeam}
+                  boards={boardsFor(recruit)}
+                  onAdd={offerAdd(recruit) ? () => setAdding(recruit) : undefined}
                   dynastyId={dynastyId}
                   seasonId={seasonId}
                 />
@@ -408,6 +414,15 @@ function SeasonRecruitsPage() {
             )}
           </Card>
         </div>
+      )}
+      {adding && (
+        <AddRecruitModal
+          recruit={adding}
+          dynastyId={dynastyId}
+          defaultTeamId={defaultTeamId}
+          onClose={() => setAdding(null)}
+          onAdded={(added) => recordAdded(adding, added)}
+        />
       )}
     </div>
   );

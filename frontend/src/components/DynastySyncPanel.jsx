@@ -57,10 +57,10 @@ const ACTIONS = [
     kind: "recruits",
     needsDynasty: true,
     label: "Import signed recruits",
-    help: "This season's signing class, added as signed recruits.",
+    help: "This season's signing class, added as commits. Targets already on a board who signed with you become commits.",
     applyLabel: "Import",
     describe: (row) =>
-      [row.starRating && `${row.starRating}★`, row.position, row.classYear, row.transfer && "transfer", row.board && `→ ${row.board} board`]
+      [row.starRating && `${row.starRating}★`, row.position, row.classYear, row.transfer && "transfer", row.onBoard ? `already on ${row.board ? `the ${row.board}` : "your"} board → commit` : row.board && `→ ${row.board} board`]
         .filter(Boolean)
         .join(" · "),
   },

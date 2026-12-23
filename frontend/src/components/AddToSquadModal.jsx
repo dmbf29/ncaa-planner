@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { fetchTeams, fetchSquadBoards, createPlayer } from "../lib/apiClient";
 
@@ -47,6 +47,18 @@ function boardMatchesPosition(board, position) {
   return aliases.some((alias) => name === alias) || aliases.some((alias) => alias.length > 2 && name.includes(alias));
 }
 
+// The board a player most likely belongs on: a board named exactly for one of the position's aliases, in the aliases'
+// order (so an LEDG lands on LE before RE), else the first looser match.
+function bestBoard(boards, position) {
+  if (!position) return null;
+  const aliases = POSITION_ALIASES[position.toUpperCase()] || [position.toLowerCase()];
+  for (const alias of aliases) {
+    const exact = boards.find((board) => board.name.toLowerCase().trim() === alias);
+    if (exact) return exact;
+  }
+  return boards.find((board) => boardMatchesPosition(board, position)) ?? null;
+}
+
 // Team -> position-board picker that creates a planner Player from some
 // outside source (a signed recruit, a portal target, ...). The caller owns
 // what the new player looks like via `buildPayload`; this only adds the
@@ -61,6 +73,10 @@ function boardMatchesPosition(board, position) {
 //   name         — the player's name, for the success message
 //   actionLabel  — submit button text ("Import")
 //   buildPayload — () => player attributes (camelCase), minus positionBoardId
+//   dynastyId      — list the teams connected to this dynasty first, under their own heading
+//   defaultTeamId  — team to open on (ignored if it isn't one of the user's)
+//   preselectBoard — also pick the board that best fits the position whenever a team is picked
+//   onAdded        — ({ team, board, player }) => void, after it saves
 function AddToSquadModal({
   position,
   name,
@@ -70,6 +86,9 @@ function AddToSquadModal({
   doneMessage,
   actionLabel = "Add",
   buildPayload,
+  dynastyId = null,
+  defaultTeamId = "",
+  preselectBoard = false,
   onClose,
   onAdded,
 }) {
@@ -85,35 +104,59 @@ function AddToSquadModal({
   const [submitError, setSubmitError] = useState(null);
   const [done, setDone] = useState(null); // { teamName, boardName, squadId }
 
-  useEffect(() => {
-    let cancelled = false;
-    fetchTeams()
-      .then((data) => !cancelled && setTeams(data))
-      .catch((err) => !cancelled && setLoadError(err.message));
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  // The team last picked, so boards that arrive late for an earlier pick don't choose a board for this one.
+  const pickedTeamRef = useRef("");
 
   const team = useMemo(() => (teams || []).find((t) => String(t.id) === String(teamId)) || null, [teams, teamId]);
   const boards = boardsByTeam[teamId] || null;
+  const connectedTeams = (teams || []).filter((t) => dynastyId != null && String(t.dynastyId) === String(dynastyId)).sort((a, b) => a.id - b.id);
+  const otherTeams = (teams || []).filter((t) => !connectedTeams.includes(t));
+  const teamOptions = (list) =>
+    list.map((t) => (
+      <option key={t.id} value={t.id}>
+        {t.name}
+      </option>
+    ));
 
   const handleTeamChange = async (nextTeamId) => {
+    pickedTeamRef.current = String(nextTeamId);
+    const pickBoard = (list) => preselectBoard && pickedTeamRef.current === String(nextTeamId) && setBoardId(String(bestBoard(list, position)?.id ?? ""));
     setTeamId(nextTeamId);
     setBoardId("");
     setSubmitError(null);
-    if (!nextTeamId || boardsByTeam[nextTeamId]) return;
+    if (!nextTeamId) return;
+    if (boardsByTeam[nextTeamId]) {
+      pickBoard(boardsByTeam[nextTeamId]);
+      return;
+    }
 
     setLoadingBoards(true);
     try {
       const data = await fetchSquadBoards(nextTeamId);
       setBoardsByTeam((prev) => ({ ...prev, [nextTeamId]: data }));
+      pickBoard(data);
     } catch (err) {
       setSubmitError(err.message);
     } finally {
       setLoadingBoards(false);
     }
   };
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchTeams()
+      .then((data) => {
+        if (cancelled) return;
+        setTeams(data);
+        if (defaultTeamId && data.some((t) => String(t.id) === String(defaultTeamId))) handleTeamChange(String(defaultTeamId));
+      })
+      .catch((err) => !cancelled && setLoadError(err.message));
+    return () => {
+      cancelled = true;
+    };
+    // Only on open: the default is a starting point, not something to follow.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Squads (in the team's own order) paired with their boards; a board that
   // looks like it fits the player's position sorts first and gets tagged.
@@ -140,10 +183,10 @@ function AddToSquadModal({
     setSubmitting(true);
     setSubmitError(null);
     try {
-      await createPlayer(teamId, { ...buildPayload(), positionBoardId: Number(boardId) });
+      const player = await createPlayer(teamId, { ...buildPayload(), positionBoardId: Number(boardId) });
       const squadId = selectedBoard?.squadId ?? selectedBoard?.squad_id ?? null;
       setDone({ teamName: team?.name, boardName: selectedBoard?.name, squadId });
-      onAdded?.();
+      onAdded?.({ team, board: selectedBoard, player });
     } catch (err) {
       setSubmitError(err.message);
     } finally {
@@ -217,11 +260,14 @@ function AddToSquadModal({
                 disabled={!teams}
               >
                 <option value="">{teams ? "— choose a team —" : "Loading…"}</option>
-                {(teams || []).map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
+                {connectedTeams.length > 0 ? (
+                  <>
+                    <optgroup label="Connected to this league">{teamOptions(connectedTeams)}</optgroup>
+                    {otherTeams.length > 0 && <optgroup label="Other teams">{teamOptions(otherTeams)}</optgroup>}
+                  </>
+                ) : (
+                  teamOptions(otherTeams)
+                )}
               </select>
             </label>
 

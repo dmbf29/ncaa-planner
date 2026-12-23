@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { formatHeight } from "../../lib/height";
 import InterestBars from "./InterestBars";
 import RecruitDetail from "./RecruitDetail";
@@ -49,6 +50,8 @@ export default function RecruitRow({
   watched,
   onToggleWatch,
   userTeams = [],
+  boards = [],
+  onAdd,
   pickedTeam,
   dynastyId,
   seasonId,
@@ -169,7 +172,7 @@ export default function RecruitRow({
                 </span>
               )
             )}
-            <span className="ml-auto flex items-center gap-3 font-semibold lg:ml-0 lg:pt-0.5">
+            <span className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1 font-semibold lg:ml-0 lg:pt-0.5">
               <button
                 type="button"
                 onClick={onToggleExpanded}
@@ -178,6 +181,22 @@ export default function RecruitRow({
               >
                 {expanded ? "Less" : "Details"}
               </button>
+              {boards.map((entry) => (
+                <Link
+                  key={entry.teamId}
+                  to={entry.squadId ? `/teams/${entry.teamId}/squads/${entry.squadId}` : "/teams"}
+                  className="flex items-center gap-1 text-success hover:underline"
+                  title={`On ${entry.teamName}'s board`}
+                >
+                  <i className="fa-solid fa-check text-[10px]" aria-hidden="true" />
+                  {entry.teamName}
+                </Link>
+              ))}
+              {onAdd && (
+                <button type="button" onClick={onAdd} className="text-textSecondary hover:text-burnt" title="Add to one of your squad boards">
+                  <i className="fa-solid fa-plus text-[10px]" aria-hidden="true" /> Add to board
+                </button>
+              )}
             </span>
           </div>
         </div>
