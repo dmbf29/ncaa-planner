@@ -680,7 +680,7 @@ function SquadBoardPage() {
         />
       )}
 
-      <div className="grid items-start gap-3 md:grid-cols-2 2xl:grid-cols-3">
+      <div className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {sortedBoards.map((board) => (
           <PositionCard
             key={board.id}
