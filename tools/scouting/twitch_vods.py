@@ -18,6 +18,10 @@ account, longer for Affiliates and Partners) and, for each one it hasn't settled
   time like the recorder's files. It is written as .ts.part and renamed when complete, so scout_watch.py only sees
   finished files, then scouts it like any recording.
 
+A stream that ended with nothing saved to show for it gets a macOS notification (again every REMIND_HOURS until it turns
+up or a recording covers it): on some networks Twitch lists no saved broadcasts at all without a VPN, which otherwise
+looks the same as nothing new. The streams seen live on earlier runs are kept in streams/.twitch_streams.json.
+
 A failed download (Twitch VODs don't play on some networks without a VPN) is tried again on every run, with a macOS
 notification the first time. What each broadcast came to is kept in streams/.twitch_vods.json.
 """
@@ -35,7 +39,11 @@ import twitch_api as api  # noqa: E402
 
 STATE = os.path.join(api.STREAMS, ".twitch_vods.json")
 LOCK = os.path.join(api.STREAMS, ".twitch_vods.lock")
+SEEN = os.path.join(api.STREAMS, ".twitch_streams.json")
 RECENT_DAYS = 10
+KEPT_DAYS = 7  # how long Twitch keeps a regular account's broadcasts; no reminders after that
+ENDED_MINUTES = 5  # a broadcast can take a moment to be listed after the stream ends
+REMIND_HOURS = 6
 MIN_MINUTES = 15
 COVER_MINUTES = 15
 COVER_SHARE = 0.9
@@ -106,6 +114,40 @@ def download(video, channel, path):
     raise api.TwitchError(error[-1] if error else f"streamlink exited {result.returncode}")
 
 
+def remember_live(seen, channels, live, now):
+    """Notes every stream that is live now: {stream id: {channel, started_at, last_live}}. `channels`: {user id: name}."""
+    for user_id, stream in live.items():
+        entry = seen.setdefault(stream["id"], {"channel": channels[user_id], "started_at": stream["started_at"]})
+        entry["last_live"] = now.isoformat()
+
+
+def warn_missing(seen, live, listed, now):
+    """Notify about streams that ended without a saved broadcast or a recording. `listed`: {channel: stream ids Twitch lists}.
+    Streams that are settled or too old are dropped from `seen`."""
+    live_ids = {stream["id"] for stream in live.values()}
+    for stream_id, entry in list(seen.items()):
+        channel = entry["channel"]
+        start = datetime.datetime.fromisoformat(entry["started_at"].replace("Z", "+00:00"))
+        last = datetime.datetime.fromisoformat(entry["last_live"])
+        seconds = (last - start).total_seconds()
+        if stream_id in live_ids or now - last < datetime.timedelta(minutes=ENDED_MINUTES):
+            continue
+        category = api.category_of(stream_id)
+        if (stream_id in listed.get(channel, ()) or now - start > datetime.timedelta(days=KEPT_DAYS)
+                or seconds < MIN_MINUTES * 60 or (category and not re.search(ALLOWED_CATEGORY, category, re.I))
+                or covering_file(channel, start, seconds)):
+            del seen[stream_id]
+            continue
+        warned = entry.get("warned_at")
+        if warned and now - datetime.datetime.fromisoformat(warned) < datetime.timedelta(hours=REMIND_HOURS):
+            continue
+        # with no broadcast listed for anyone it's the network; otherwise this channel may just not save them
+        advice = "It may not save past broadcasts." if any(listed.values()) else "Turn on the US VPN and it will download."
+        print(f"MISSING {channel} {entry['started_at']} (stream {stream_id}): no saved broadcast listed. {advice}", flush=True)
+        notify(f"No saved broadcast of {channel}'s {start.astimezone().strftime('%b %-d %-I:%M %p')} stream. {advice}")
+        entry["warned_at"] = now.isoformat()
+
+
 def settle(video, channel, live, dry):
     """What to do with one saved broadcast: (status, details)."""
     if video["stream_id"] and live.get(video["user_id"], {}).get("id") == video["stream_id"]:
@@ -140,9 +182,15 @@ def main():
         ids = api.user_ids(api.channels())
         live = api.live_streams(list(ids.values()))
         api.remember_categories(live.values())
-        cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=RECENT_DAYS)
+        now = datetime.datetime.now(datetime.timezone.utc)
+        seen_live, listed = api.read_json(SEEN, {}), {}
+        remember_live(seen_live, {user_id: channel for channel, user_id in ids.items()}, live, now)
+        if not dry:
+            api.write_json(SEEN, seen_live)  # before any download, which can take a while or be cut short
+        cutoff = now - datetime.timedelta(days=RECENT_DAYS)
         for channel, user_id in sorted(ids.items()):
             videos = api.helix("videos", [("user_id", user_id), ("type", "archive"), ("first", 20)])["data"]
+            listed[channel] = {video["stream_id"] for video in videos}
             for video in videos:
                 seen = state.get(video["id"], {})
                 if seen.get("status") in SETTLED or started(video) < cutoff:
@@ -162,6 +210,8 @@ def main():
                     state[video["id"]] = {"channel": channel, "status": status, "created_at": video["created_at"], **details}
         if not dry:
             api.write_json(STATE, state)
+            warn_missing(seen_live, live, listed, now)
+            api.write_json(SEEN, seen_live)
     finally:
         if not dry and os.path.exists(LOCK):
             os.remove(LOCK)
