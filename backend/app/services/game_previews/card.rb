@@ -20,7 +20,7 @@ module GamePreviews
     def call
       html_path = @out_path.sub(/\.png\z/, "_cover.html")
       File.write(html_path, html)
-      @height = [ HEIGHT, content_height(html_path) ].max
+      @height = [ least_height, content_height(html_path) ].max
       screenshot(html_path)
       @out_path
     end
@@ -32,11 +32,19 @@ module GamePreviews
 
     private
 
-    def window_size = "#{WIDTH},#{@height || HEIGHT}"
+    # The styles and the fit-the-text script, shared with the Game Review card (GameReviews::Card). They get an output
+    # buffer of their own: with the default one, a partial would wipe the page rendered so far.
+    def partial(file, template_binding)
+      ERB.new(File.read(File.expand_path(file, __dir__)), trim_mode: "-", eoutvar: "@partial_out").result(template_binding)
+    end
+
+    def least_height = HEIGHT
+
+    def window_size = "#{WIDTH},#{@height || least_height}"
 
     def content_height(html_path)
       dom, _err, status = Open3.capture3(CHROME, "--headless=new", "--disable-gpu", "--allow-file-access-from-files",
-                                         "--window-size=#{WIDTH},#{HEIGHT}", "--virtual-time-budget=3000", "--dump-dom", "file://#{html_path}")
+                                         "--window-size=#{WIDTH},#{least_height}", "--virtual-time-budget=3000", "--dump-dom", "file://#{html_path}")
       status.success? ? dom[/data-content-height="(\d+)"/, 1].to_i : 0
     end
 

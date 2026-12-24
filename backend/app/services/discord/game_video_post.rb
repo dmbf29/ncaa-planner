@@ -1,6 +1,10 @@
 module Discord
   # One Discord post per game with its highlights and full-game videos, hiding the score in a spoiler. It is posted when the
   # first video is uploaded (the other one reads "Coming soon") and edited (games.discord_message_id) when the other one arrives. Safe to call after every upload.
+  #
+  # The post carries the game's Game Review card (GameReviews::Card), blurred as a spoiler like the score. It's drawn again on
+  # every edit, so it picks up a corrected box score or a narrative written since. A card that can't be drawn or sent
+  # never holds the post up: the text goes out on its own (and an edit leaves the earlier card in place).
   class GameVideoPost
     # Games before this season and week are never posted, so uploading older replays doesn't flood the channel.
     FIRST_POSTED = [ 2028, 12 ].freeze
@@ -38,16 +42,7 @@ module Discord
     def call
       return false unless Webhook.configured? && ready?
 
-      content = self.class.message(@game)
-      if @game.discord_message_id
-        begin
-          @webhook.edit(@game.discord_message_id, content)
-          return true
-        rescue Webhook::NotFound
-          # The post was deleted in Discord; fall through and post it again.
-        end
-      end
-      @game.update_columns(discord_message_id: @webhook.post(content))
+      Dir.mktmpdir("game_review") { |dir| send_post(self.class.message(@game), review_card(dir)) }
       true
     end
 
@@ -55,6 +50,42 @@ module Discord
       return false if ([ @game.week.season.year, @game.week.number ] <=> FIRST_POSTED).negative?
 
       @game.game_videos.any? { |video| video.provider == "youtube" }
+    end
+
+    private
+
+    def send_post(content, files)
+      if @game.discord_message_id
+        begin
+          with_or_without(files) { |attached| @webhook.edit(@game.discord_message_id, content, files: attached) }
+          return
+        rescue Webhook::NotFound
+          # The post was deleted in Discord; fall through and post it again.
+        end
+      end
+      @game.update_columns(discord_message_id: with_or_without(files) { |attached| @webhook.post(content, files: attached) })
+    end
+
+    # Discord refusing the image (too large, say) shouldn't cost the post: it's sent again as text only.
+    def with_or_without(files)
+      yield files
+    rescue Webhook::NotFound
+      raise
+    rescue Webhook::Error => e
+      raise if files.empty?
+
+      Rails.logger.warn("Game Review card for game #{@game.id} wasn't accepted: #{e.message}")
+      yield []
+    end
+
+    # [path of the card], or [] when the game has no box score or the card can't be drawn here (no Chrome on a server).
+    def review_card(dir)
+      return [] unless GameReviews::Report.possible?(@game)
+
+      [ GameReviews::Card.draw(@game, dir: dir) ]
+    rescue StandardError => e
+      Rails.logger.warn("Game Review card for game #{@game.id} failed: #{e.class}: #{e.message}")
+      []
     end
   end
 end

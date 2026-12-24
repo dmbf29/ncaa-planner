@@ -1,0 +1,15 @@
+  <script>
+    // How tall the content is (GamePreviews::Card renders a taller image when it doesn't fit the usual height).
+    const measure = () => [...document.body.children]
+      .filter((el) => !el.classList.contains("bg") && !el.classList.contains("spacer") && el.tagName !== "SCRIPT")
+      .reduce((sum, el) => sum + el.getBoundingClientRect().height, 0);
+    document.querySelectorAll(".fit").forEach((el) => {
+      let size = parseFloat(getComputedStyle(el).fontSize);
+      const box = el.parentElement;
+      while ((el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > box.getBoundingClientRect().right + 1) && size > 10) {
+        size -= 1;
+        el.style.fontSize = size + "px";
+      }
+    });
+    document.body.dataset.contentHeight = Math.ceil(measure());
+  </script>

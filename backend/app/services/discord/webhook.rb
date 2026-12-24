@@ -27,11 +27,11 @@ module Discord
       JSON.parse(send_request(Net::HTTP::Post, uri, payload(content), files).body).fetch("id")
     end
 
-    # Changes the text only; the message keeps its attachments.
-    def edit(message_id, content)
+    # Changes the text. The message keeps its attachments, unless `files` are given to replace them.
+    def edit(message_id, content, files: [])
       raise Error, "DISCORD_WEBHOOK_URL is not set." if @url.blank?
 
-      send_request(Net::HTTP::Patch, URI("#{@url}/messages/#{message_id}"), payload(content))
+      send_request(Net::HTTP::Patch, URI("#{@url}/messages/#{message_id}"), payload(content), files)
     end
 
     # Replaces the message's attachments with `files` (none removes them), keeping its text.

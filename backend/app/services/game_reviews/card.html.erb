@@ -1,0 +1,225 @@
+<%#- One Game Review card (GameReviews::Card), 1080 wide and as tall as the game needs: the final in team colors, the
+       story, quarter by quarter, how the lead moved, every score, players of the game, the box score and the leaders.
+       Away team left, home team right. Styles shared with the Game Preview card. -%>
+<% away, home = sides; sa = style(away); sh = style(home) -%>
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+<%= partial("_styles.css.erb", binding) -%>
+
+  /* ---- final score hero ---- */
+  .hero.final { height: 452px; }
+  .final .team { padding-bottom: 18px; }
+  .final .team .logo { height: 124px; margin-bottom: 6px; }
+  .final .team .name { font-size: 46px; }
+  .final .team .pts { position: relative; z-index: 1; font-family: var(--num); font-size: 170px; line-height: 1; height: 146px; padding-top: 8px; text-shadow: 0 6px 20px rgba(0,0,0,.5); }
+  .final .team .meta { margin-top: 4px; }
+  .final .team.lost::after { content: ""; position: absolute; inset: 0; background: rgba(5,11,29,.5); }
+  .final .team.lost .pts, .final .team.lost .name { opacity: .8; }
+  .final .vs { width: 116px; height: 116px; font-size: 32px; text-align: center; line-height: 1; top: 50%; }
+
+  .story { padding: 16px 40px 14px; background: #050B1D; border-bottom: 2px solid var(--line); font-weight: 600; font-size: 25px; line-height: 1.28; color: #DDE4F3; text-align: center; }
+
+  /* ---- line score ---- */
+  .lines { width: 100%; table-layout: fixed; border-collapse: collapse; }
+  .lines th:first-child { width: 330px; } .lines th:last-child { width: 130px; }
+  .lines th { font-weight: 800; font-size: 16px; letter-spacing: .12em; color: var(--muted); padding: 6px 0 2px; background: rgba(0,0,0,.25); }
+  .lines td { text-align: center; font-family: var(--num); font-size: 36px; line-height: 1; padding: 8px 0 3px; border-top: 1px solid var(--line); color: #C9D2E6; }
+  .lines td.t { text-align: left; font-family: var(--cond); font-weight: 800; font-size: 25px; padding-left: 20px; color: var(--white); }
+  .lines td.t i { display: inline-block; width: 12px; height: 22px; margin-right: 12px; vertical-align: -3px; }
+  .lines td.f { color: var(--white); font-size: 42px; background: rgba(255,255,255,.06); }
+  .lines tr.w td.f { color: var(--gold); }
+
+  /* ---- lead chart, scores ---- */
+  .flow { padding: 0; }
+  .flow svg { display: block; width: 100%; height: auto; }
+  .flow text { font-family: "Avenir Next Condensed", sans-serif; font-weight: 800; }
+  .facts { display: flex; border-top: 1px solid var(--line); background: rgba(0,0,0,.25); }
+  .facts div { flex: 1; text-align: center; padding: 8px 6px 6px; white-space: nowrap; }
+  .facts div + div { border-left: 1px solid var(--line); }
+  .facts small { display: block; font-weight: 800; font-size: 15px; letter-spacing: .14em; color: var(--muted); }
+  .facts b { font-family: var(--num); font-size: 31px; line-height: 1.1; font-weight: 400; }
+  .facts em { font-style: normal; font-weight: 800; font-size: 17px; letter-spacing: .06em; color: var(--gold); margin-left: 8px; }
+  .scores { display: grid; grid-template-columns: 1fr 1fr; grid-auto-flow: column; column-gap: 16px; margin-top: 10px; }
+  .sc { display: grid; grid-template-columns: 70px 72px minmax(0, 1fr) auto; align-items: center; gap: 10px; height: 40px; padding: 0 14px 0 10px; background: var(--panel); border-left: 6px solid var(--side); }
+  .sc + .sc { border-top: 1px solid var(--line); }
+  .sc .c { font-weight: 700; font-size: 17px; color: var(--muted); white-space: nowrap; }
+  .sc .a { font-weight: 800; font-size: 21px; white-space: nowrap; }
+  .sc .d { font-weight: 700; font-size: 17px; color: #C9D2E6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sc .d b { color: var(--white); font-weight: 800; font-size: 20px; margin-right: 8px; }
+  .sc .s { font-family: var(--num); font-size: 28px; line-height: 1; padding-top: 4px; white-space: nowrap; }
+
+  /* ---- players of the game ---- */
+  .stars { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .star { border-top: 5px solid var(--side); padding: 10px 14px 12px; display: grid; grid-template-columns: minmax(0, 1fr) 66px; column-gap: 12px;
+          background: linear-gradient(120deg, color-mix(in srgb, var(--side) 34%, var(--panel)), var(--panel) 75%); }
+  .star .k { font-weight: 800; font-size: 16px; letter-spacing: .1em; color: var(--gold); }
+  .star .n { font-weight: 800; font-size: 32px; line-height: 1.1; white-space: nowrap; }
+  .star .m { font-weight: 700; font-size: 16px; letter-spacing: .06em; color: var(--muted); text-transform: uppercase; white-space: nowrap; }
+  .star .l { font-weight: 800; font-size: 22px; white-space: nowrap; margin-top: 4px; }
+  .star .ovr { align-self: center; height: 78px; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 6px; border: 2px solid var(--side); background: rgba(5,11,29,.4); }
+  .star .ovr b { font-family: var(--num); font-size: 40px; line-height: .9; }
+  .star .ovr small { font-weight: 800; font-size: 13px; letter-spacing: .14em; color: var(--muted); }
+
+  .thead.box-head { height: 34px; }
+
+  /* ---- leaders ---- */
+  .lead { display: grid; grid-template-columns: minmax(0, 1fr) 128px minmax(0, 1fr); align-items: center; height: 62px; }
+  .lead + .lead { border-top: 1px solid var(--line); }
+  .lead .cat { text-align: center; font-weight: 800; font-size: 17px; letter-spacing: .1em; color: var(--muted); }
+  .lead .p { padding: 0 18px; min-width: 0; }
+  .lead .p.home { text-align: right; }
+  .lead .p .n { font-weight: 800; font-size: 24px; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lead .p .n small { font-size: 16px; font-weight: 700; color: var(--muted); }
+  .lead .p .l { font-weight: 600; font-size: 19px; color: #C9D2E6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bottom-gap { height: 18px; }
+</style>
+</head>
+<body>
+  <div class="bg"><div class="glow-a"></div><div class="glow-h"></div><div class="stripes"></div></div>
+
+  <div class="top">
+    <div class="badge"><img src="<%= logo_url %>" alt=""></div>
+    <div class="title">
+      <div class="eyebrow"><%= h(@r[:week_label].upcase) %> · <%= @r[:year] %> SEASON</div>
+      <div class="headline fit">GAME REVIEW</div>
+    </div>
+  </div>
+
+  <% if @r[:tags].any? %><div class="tags"><% @r[:tags].each_with_index do |tag, i| %><% if i.positive? %><i></i><% end %><span><%= h(tag) %></span><% end %></div><% end %>
+
+  <div class="hero final">
+    <% sides.each do |t| s = style(t) -%>
+    <div class="team <%= t[:side] %> <%= "lost" unless t[:won] %>" style="background: <%= s[:primary] %>">
+      <div class="grain"></div><div class="stripe" style="background: <%= s[:secondary] %>"></div>
+      <div class="logo"><% if s[:logo] %><img <% if s[:outline] %>class="outline"<% end %> src="<%= s[:logo] %>" alt=""><% else %><div class="mark" style="color: <%= s[:ink] %>"><%= h(s[:abbrev]) %></div><% end %></div>
+      <div class="name fit"><% if t[:rank] %><span class="rk">#<%= t[:rank] %></span><% end %><%= h(s[:name]) %></div>
+      <div class="pts"><%= t[:score] %></div>
+      <div class="meta"><span class="rec"><%= record_text(t[:record]) %></span>(<%= record_text(t[:conference_record]) %> <%= h(conference_short(t[:conference])) %>)</div>
+      <div class="coach fit"><%= t[:coach] ? "COACH #{h(t[:coach].upcase)}" : "CPU" %></div>
+    </div>
+    <% end -%>
+    <div class="vs">FINAL<%= "<br>OT" if @r[:overtime] %></div>
+  </div>
+
+  <% if @r[:story] %><div class="story"><%= h(@r[:story]) %></div><% end %>
+
+  <% if @r[:periods].any? -%>
+  <div class="section" style="padding-top: 16px">
+    <div class="box">
+      <table class="lines">
+        <tr><th></th><% @r[:periods].each do |p| %><th><%= p[:label] %></th><% end %><th>FINAL</th></tr>
+        <% sides.each do |t| -%>
+        <tr class="<%= "w" if t[:won] %>"><td class="t"><i style="background: var(--<%= t[:side] %>)"></i><%= h(style(t)[:name]) %></td><% @r[:periods].each do |p| %><td><%= p[t[:side]] %></td><% end %><td class="f"><%= t[:score] %></td></tr>
+        <% end -%>
+      </table>
+    </div>
+  </div>
+  <% end -%>
+
+  <% if @r[:flow] || @r[:facts].any? -%>
+  <div class="section">
+    <div class="sh"><span><%= @r[:flow] ? "HOW THE LEAD MOVED" : "BY THE NUMBERS" %></span></div>
+    <div class="box flow">
+      <% if @r[:flow] -%>
+      <% c = chart; w = GameReviews::Card::CHART[:width]; ht = GameReviews::Card::CHART[:height]; left = GameReviews::Card::CHART[:left] -%>
+      <svg viewBox="0 0 <%= w %> <%= ht %>">
+        <% quarter_labels.each do |label, from, to| -%>
+        <line x1="<%= c[:x].(from) %>" x2="<%= c[:x].(from) %>" y1="0" y2="<%= ht %>" stroke="rgba(255,255,255,.12)"/>
+        <text x="<%= (c[:x].(from) + c[:x].(to)) / 2 %>" y="<%= ht - 9 %>" text-anchor="middle" font-size="17" letter-spacing="2" fill="#9AA6C2"><%= label %></text>
+        <% end -%>
+        <% c[:steps].each do |s| next unless s[:leader] -%>
+        <rect x="<%= s[:from] %>" y="<%= [ s[:y], c[:zero] ].min %>" width="<%= (s[:to] - s[:from]).round(1) %>" height="<%= (s[:y] - c[:zero]).abs.round(1) %>" fill="var(--<%= s[:leader] %>)" opacity=".42"/>
+        <% end -%>
+        <line x1="<%= left %>" x2="<%= w %>" y1="<%= c[:zero] %>" y2="<%= c[:zero] %>" stroke="rgba(255,255,255,.45)" stroke-width="1.5"/>
+        <path d="M<%= left %> <%= c[:zero] %> <% c[:steps].each do |s| %>H<%= s[:from] %> V<%= s[:y] %> <% end %>H<%= w %>" fill="none" stroke="#F7F5F0" stroke-width="2.5" stroke-linejoin="round"/>
+        <% c[:steps].each do |s| -%>
+        <circle cx="<%= [ s[:from], w - 9 ].min %>" cy="<%= s[:y] %>" r="6.5" fill="var(--<%= s[:side] %>)" stroke="#101C38" stroke-width="2"/>
+        <% end -%>
+        <% c[:peaks].each do |s| end_anchor = s[:from] > w - 60 -%>
+        <text x="<%= end_anchor ? s[:from] - 12 : s[:from] + 12 %>" y="<%= s[:leader] == :away ? s[:y] - 6 : s[:y] + 19 %>" <% if end_anchor %>text-anchor="end"<% end %> font-size="20" fill="#F7F5F0">+<%= s[:margin].abs %></text>
+        <% end -%>
+        <text x="16" y="<%= c[:zero] - 12 %>" font-size="19" letter-spacing="1" fill="#F7F5F0">▲ <%= h(sa[:abbrev]) %></text>
+        <text x="16" y="<%= c[:zero] + 26 %>" font-size="19" letter-spacing="1" fill="#F7F5F0">▼ <%= h(sh[:abbrev]) %></text>
+      </svg>
+      <% end -%>
+      <% if @r[:facts].any? -%>
+      <div class="facts"><% @r[:facts].each do |f| %><div><small><%= f[:label] %></small><b><%= "#{h(side_abbrev(f[:side]))} " if f[:side] %><%= h(f[:value]) %></b><% if f[:result] %><em><%= h(f[:result]) %></em><% end %></div><% end %></div>
+      <% end -%>
+    </div>
+    <% if @r[:flow] -%>
+    <div class="scores" style="grid-template-rows: repeat(<%= (@r[:flow][:scores].size / 2.0).ceil %>, auto)">
+      <% @r[:flow][:scores].each do |e| -%>
+      <div class="sc" style="--side: var(--<%= e[:side] %>)"><span class="c"><%= h(score_clock(e)) %></span><span class="a"><%= h(side_abbrev(e[:side])) %></span><span class="d"><b><%= h(score_label(e)) %></b><%= drive_text(e[:drive]) %></span><span class="s"><%= e[:away] %>-<%= e[:home] %></span></div>
+      <% end -%>
+    </div>
+    <% end -%>
+  </div>
+  <% end -%>
+
+  <% if @r[:stars].any? -%>
+  <div class="section">
+    <div class="sh"><span>PLAYERS OF THE GAME</span></div>
+    <div class="stars">
+      <% @r[:stars].each do |p| -%>
+      <div class="box star" style="--side: var(--<%= p[:side] %>)">
+        <div style="min-width: 0">
+          <div class="k"><%= p[:title] %></div>
+          <div class="n fit"><%= h(p[:name]) %></div>
+          <div class="m fit"><%= h([ side_abbrev(p[:side]), position_label(p[:position]), p[:archetype], p[:class_year] ].compact_blank.join(" · ")) %></div>
+          <div class="l fit"><%= h(p[:line]) %></div>
+        </div>
+        <div class="ovr"><b><%= p[:overall] || "—" %></b><small>OVR</small></div>
+      </div>
+      <% end -%>
+    </div>
+  </div>
+  <% end -%>
+
+  <div class="section">
+    <div class="sh"><span>BOX SCORE</span></div>
+    <div class="box tape" style="padding-top: 0">
+      <div class="thead box-head">
+        <div class="away" style="color: var(--white)"><%= h(sa[:abbrev]) %></div><div></div><div class="home" style="color: var(--white)"><%= h(sh[:abbrev]) %></div>
+      </div>
+      <% @r[:box].each do |row| -%>
+      <div class="trow">
+        <div class="tv away <%= row[:better] == :away ? "win" : (row[:better] ? "dim" : "") %>"><div class="v"><%= row[:away] %></div></div>
+        <div class="lab"><%= row[:label] %></div>
+        <div class="tv home <%= row[:better] == :home ? "win" : (row[:better] ? "dim" : "") %>"><div class="v"><%= row[:home] %></div></div>
+      </div>
+      <% end -%>
+    </div>
+  </div>
+
+  <% if @r[:leaders].any? -%>
+  <div class="section">
+    <div class="sh"><span>GAME LEADERS</span></div>
+    <div class="box">
+      <% @r[:leaders].each do |row| -%>
+      <div class="lead">
+        <% [ :away, nil, :home ].each do |side| -%>
+        <% if side.nil? -%>
+        <div class="cat"><%= row[:label] %></div>
+        <% else p = row[side] -%>
+        <div class="p <%= side %>"><% if p %><div class="n"><%= h(p[:name]) %> <small><%= h(position_label(p[:position])) %> <%= p[:overall] %></small></div><div class="l"><%= h(p[:line]) %></div><% else %><div class="l">—</div><% end %></div>
+        <% end -%>
+        <% end -%>
+      </div>
+      <% end -%>
+    </div>
+  </div>
+  <% end -%>
+
+  <div class="bottom-gap"></div>
+  <div class="spacer"></div>
+  <footer>
+    <span class="series"><% nexts = sides.filter_map { |t| next_text(t) } %><%= "NEXT: #{h(nexts.join(' · '))}" if nexts.any? %></span>
+    <span><b>RISING FROM THE SUN BELT</b></span>
+  </footer>
+
+<%= partial("_fit.html.erb", binding) -%>
+</body>
+</html>

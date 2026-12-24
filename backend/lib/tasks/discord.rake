@@ -20,4 +20,14 @@ namespace :discord do
     end
     puts "#{games.size} game(s)#{" (dry run)" if ENV["DRY_RUN"].present?}"
   end
+
+  desc "Draw a game's Game Review card into tmp/game_reviews and print its path: rake discord:game_review[GAME_ID]. " \
+       "SEND=1 also puts it on the game's Discord post (posting the game if it isn't there yet)."
+  task :game_review, [ :game_id ] => :environment do |_task, args|
+    game = Game.find(args[:game_id])
+    puts GameReviews::Card.draw(game, dir: Rails.root.join("tmp/game_reviews").to_s)
+    next if ENV["SEND"].blank?
+
+    puts Discord::GameVideoPost.new(game).call ? "Sent to Discord" : "Not sent: no webhook, no YouTube video yet, or a game from before the posts began"
+  end
 end
