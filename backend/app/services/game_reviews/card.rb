@@ -67,7 +67,7 @@ module GameReviews
 
     def drive_text(drive) = drive && "#{drive[:plays]} PLAY#{'S' unless drive[:plays] == 1}, #{drive[:yards]} YDS"
 
-    def score_clock(entry) = entry[:quarter] > 4 ? "OT" : "Q#{entry[:quarter]} #{entry[:clock]}"
+    def score_clock(entry) = entry[:quarter] > 4 ? "OT" : "Q#{entry[:quarter]} #{entry[:clock]}".strip
 
     def next_text(team)
       return nil unless team[:next_game]

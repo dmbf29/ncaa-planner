@@ -170,7 +170,7 @@ module GameReviews
       overtimes = plays.select { |play| play["quarter"].to_i > 4 }
       previous = { "away_score" => 0, "home_score" => 0 }
       scores = plays.map do |play|
-        at = overtimes.include?(play) ? 4 + OVERTIME_WIDTH * (overtimes.index(play) + 1) / (overtimes.size + 1) : clock_position(play)
+        at = overtimes.include?(play) ? 4 + OVERTIME_WIDTH * (overtimes.index(play) + 1) / (overtimes.size + 1) : clock_position(play, previous)
         entry = {
           side: play["team"] == college(:home).name ? :home : :away, kind: play["kind"], points: play["points"].to_i,
           quarter: play["quarter"].to_i, clock: play["clock"], at: at, away: play["away_score"], home: play["home_score"],
@@ -179,14 +179,30 @@ module GameReviews
         previous = play
         entry
       end
-      return nil if scores.any? { |entry| entry[:at].nil? }
-
       { scores: scores, length: overtime? ? 4 + OVERTIME_WIDTH : 4 }
     end
 
-    def clock_position(play)
-      seconds = clock_seconds(play["clock"]) or return nil
+    def clock_position(play, previous)
+      seconds = clock_seconds(play["clock"]) || estimated_seconds(play, previous)
       play["quarter"].to_i - (seconds.to_f / quarter_seconds)
+    end
+
+    # Where a score goes on the chart when its clock couldn't be read off the recording: at the start of the next drive,
+    # which begins right after it, or else halfway between the clocks known on either side of it that quarter. Only the
+    # chart uses it; the list of scores shows the quarter alone.
+    def estimated_seconds(play, previous)
+      following = drive_clock(play, play)
+      return following if following
+
+      before = drive_clock(play, previous) || (clock_seconds(previous["clock"]) if previous["quarter"] == play["quarter"]) || quarter_seconds
+      after = plays[(plays.index(play) + 1)..].select { |other| other["quarter"] == play["quarter"] }.filter_map { |other| clock_seconds(other["clock"]) }.first || 0
+      (before + after) / 2.0
+    end
+
+    # The clock when the first drive at `score`'s score began, if that was in the play's quarter.
+    def drive_clock(play, score)
+      drive = drives.find { |candidate| candidate.values_at("away_score", "home_score") == score.values_at("away_score", "home_score") }
+      drive && drive["quarter"] == play["quarter"] ? clock_seconds(drive["clock"]) : nil
     end
 
     # Our games' quarter length, from the latest clock seen in the log, rounded up to a whole minute.
