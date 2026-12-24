@@ -57,8 +57,8 @@ namespace :youtube do
     end
   end
 
-  desc "One-time sign-in: opens Google's consent page, catches the redirect on a local port, and prints " \
-       "the refresh token to put in backend/.env as YOUTUBE_REFRESH_TOKEN. Needs YOUTUBE_CLIENT_ID and YOUTUBE_CLIENT_SECRET."
+  desc "One-time sign-in: opens Google's consent page, catches the redirect on a local port, checks the " \
+       "Rising from the Sun Belt channel was picked, and saves YOUTUBE_REFRESH_TOKEN in backend/.env. Needs YOUTUBE_CLIENT_ID and YOUTUBE_CLIENT_SECRET."
   task authorize: :environment do
     server = TCPServer.new("127.0.0.1", 0)
     redirect_uri = "http://127.0.0.1:#{server.addr[1]}"
@@ -86,7 +86,18 @@ namespace :youtube do
     client.fetch_access_token!
     abort "Google returned no refresh token. Remove the app at myaccount.google.com/permissions and run this again." if client.refresh_token.blank?
 
-    puts "Add this line to backend/.env:\n\nYOUTUBE_REFRESH_TOKEN=#{client.refresh_token}\n"
+    require "google/apis/youtube_v3"
+    service = Google::Apis::YoutubeV3::YouTubeService.new
+    service.authorization = client
+    channel = service.list_channels("snippet", mine: true).items&.first
+    unless channel&.id == Youtube::Credentials::CHANNEL_ID
+      abort "That signed in to #{channel ? "\"#{channel.snippet.title}\"" : "an account with no channel"}, not Rising from the Sun Belt. " \
+            "Nothing was saved. Run this again and pick the other account in Google's list."
+    end
+
+    Youtube::Credentials.save_refresh_token(client.refresh_token)
+    puts "Signed in to \"#{channel.snippet.title}\" and saved the new token in backend/.env. No restart needed."
+    puts "Upload anything that was waiting with: bin/rails youtube:publish_pending"
   end
 
   desc "Upload a video file for a game as public: rake youtube:upload[GAME_ID,/path/to/game.mp4,Optional title]. TWITCH_VOD=<id> is optional."

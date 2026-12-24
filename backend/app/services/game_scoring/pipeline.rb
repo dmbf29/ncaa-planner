@@ -246,7 +246,7 @@ module GameScoring
       if publishing?
         stage(key, label, "active", built ? "Built; uploading to YouTube." : (kind == "full" ? "Uploading (after the highlights)." : "Cutting clips."))
       elsif youtube_signed_out?
-        stage(key, label, "failed", "YouTube sign-in expired. Run bin/rails youtube:authorize, put the new YOUTUBE_REFRESH_TOKEN in backend/.env, then publish again.")
+        stage(key, label, "failed", "YouTube sign-in expired. Run bin/rails youtube:authorize, then publish again.")
       elsif failure
         stage(key, label, "failed", failure)
       else
