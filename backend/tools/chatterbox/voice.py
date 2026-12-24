@@ -145,6 +145,8 @@ def main(ref, jobs_path):
             free_memory()
             heard = mlx_whisper.transcribe(audio, path_or_hf_repo=WHISPER, language="en")["text"]
             miss = missing(job["text"], heard)
+            if len(tokens(heard)) > 2 * len(tokens(job["text"])) + 2:  # it sometimes rambles on after a very short line
+                miss.append("(extra words)")
             if best is None or len(miss) < len(best[1]):
                 if best:
                     os.remove(best[0])

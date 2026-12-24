@@ -1,9 +1,12 @@
 require "open3"
 
 module Highlights
-  # Local-only prototype: a game's highlights redone as a late-'90s/early-2000s TV highlight segment. An intro card with
-  # both teams, the same clips Highlights::Builder cuts (untouched) with an anchor's voice-over and the game audio ducked
-  # under it, then a final scoreboard card with each team's leaders, both with a scrolling ticker of the week's scores.
+  # Local-only: a game's highlights redone as a late-'90s/early-2000s TV highlight segment. The studio anchor opens the
+  # show at his desk (Highlights::Anchor), then come the same clips Highlights::Builder cuts (untouched) with his
+  # voice-over, a final scoreboard card with each team's leaders and a scrolling ticker of the week's scores under his
+  # recap, and a quick cut back to him for the sign-off. Without the studio anchor (not set up, or his render failed) an
+  # intro card with both teams opens the show instead and it ends on the scoreboard. That intro card is always the
+  # YouTube thumbnail.
   #
   # The anchor is an original character in that style (no real broadcaster's voice or catchphrases): Gemini voice
   # Umbriel, script by the default RubyLLM model from the play log's clip labels, the drive chart and the box score.
@@ -76,6 +79,7 @@ module Highlights
     # Like a studio highlight show: the anchor over a music bed that never stops, no game audio (some streams carry the
     # game's own commentators). GAME_AUDIO > 0 brings the game sound back under the anchor at that level.
     GAME_AUDIO = 0.0
+    STATS_SECONDS = 13 # the least the box score card stays up, long enough to read
     QUARTER_MINUTES = 6 # the dynasty's game setting
     MUSIC_BED = 0.22 # the bed's level between lines; it ducks further while the anchor talks
     VOICE = {
@@ -93,11 +97,11 @@ module Highlights
 
     def call(output = @dir.join("classic.mp4"))
       prepare_voices
-      segments = []
-      segments << card_segment("intro", script["open"], min_seconds: 6)
-      windows.each_with_index { |window, index| segments << clip_segment(window, index) }
-      segments << card_segment("final", script["close"], min_seconds: 11)
-      join(segments, output)
+      clips = windows.each_with_index.map { |window, index| clip_segment(window, index) }
+      # everything else is made the clips' size: recordings are 720p or 1080p
+      @frame_size = video_size(clips.first) if clips.any?
+      opening, ending = anchor_segments || card_segments
+      join([ *opening, *clips, *ending ], output)
       output
     end
 
@@ -202,8 +206,8 @@ module Highlights
         The game: #{facts}
 
         The segment, in order:
-        - "open": over an intro card showing both teams (about 7 seconds, 16-22 words): set the scene, tease the drama,
-          don't give away the final score.
+        - "open": the anchor at his desk, talking to the camera (about 7 seconds, 16-22 words): set the scene, tease the
+          drama, don't give away the final score.
         - "clips": one call per highlight clip below, in order (exactly #{windows.size} strings). Each clip starts about
           2.5 seconds before the snap; the call is timed to END just as the play ends, so it lands the payoff.
         - "setups": one per clip, same order (exactly #{windows.size} strings): a short scene-setter spoken from the
@@ -216,7 +220,9 @@ module Highlights
           (time LEFT in the quarter);
           scores after "-" are the score after the play (use them, don't recompute). A setup is spoken before the snap,
           so any score in it is the score BEFORE the play.
-        - "close": over the final scoreboard card (about 10 seconds, 24-30 words): the final, the hero, and a send-off.
+        - "close": over the final scoreboard card (about 9 seconds, 20-26 words): the final and the hero. No goodbye here.
+        - "signoff": back at the desk for the last word, 3 to 6 words, his goodbye to the viewer ("Stay up, y'all.",
+          "Y'all be easy, goodnight!"). No names, scores or facts.
 
         Facts only from what's given here. Each clip says who may be named: its quarterback on the field, and "Name: ..."
         for who made the play (say exactly what it says: who threw, caught, ran, tackled). With "Name: nobody else", name
@@ -242,7 +248,7 @@ module Highlights
       <<~FORMAT
 
         Reply with only a JSON object, no other text: {"open": "...", "clips": ["...", ...], "setups": ["...", ...],
-        "close": "..."}, with exactly #{windows.size} clips and #{windows.size} setups ("" for a setup where none fits).
+        "close": "...", "signoff": "..."}, with exactly #{windows.size} clips and #{windows.size} setups ("" for a setup where none fits).
       FORMAT
     end
 
@@ -345,7 +351,7 @@ module Highlights
           problems << "clip #{index} names #{name}, but its facts say #{allowed}"
         end
       end
-      [ reply["open"], reply["close"] ].each do |line|
+      [ reply["open"], reply["close"], reply["signoff"].to_s ].each do |line|
         everyone.each do |name|
           last = name.split.last
           problems << "the open/close names #{name}, who isn't a leader or kicker" if line.match?(/\b#{Regexp.escape(last)}\b/i) && !allowed_anywhere.include?(name)
@@ -363,7 +369,7 @@ module Highlights
 
     # Each signature line at most once in the whole script, and only whole (not "butter on biscuits").
     def signature_problems(reply)
-      text = [ reply["open"], *reply["setups"], *reply["clips"], reply["close"] ].join(" ").downcase
+      text = [ reply["open"], *reply["setups"], *reply["clips"], reply["close"], reply["signoff"] ].join(" ").downcase
       SIGNATURE_LINES.filter_map do |line, _|
         key = line.downcase.scan(/[a-z']+/).first(3).join(" ")
         count = text.scan(/\b#{Regexp.escape(key).gsub('\\ ', '[^a-z]+')}\b/).size
@@ -388,7 +394,7 @@ module Highlights
     def copy_problems(reply)
       words = ->(text) { text.to_s.downcase.scan(/[a-z']+/) }
       runs = CADENCE_EXAMPLES.flat_map { |line| words.(line).each_cons(4).map { |run| [ run, line ] } }
-      lines = { "the open" => reply["open"], "the close" => reply["close"] }
+      lines = { "the open" => reply["open"], "the close" => reply["close"], "the signoff" => reply["signoff"] }
       reply["setups"].each_with_index { |text, index| lines["clip #{index}'s setup"] = text }
       reply["clips"].each_with_index { |text, index| lines["clip #{index}"] = text }
       lines.flat_map do |where, text|
@@ -468,10 +474,11 @@ module Highlights
 
     def script_schema
       Class.new(RubyLLM::Schema) do
-        string :open, description: "Voice-over for the intro card"
+        string :open, description: "The anchor's opening line, to the camera"
         array :clips, of: :string, description: "One call per highlight clip, in order (may be empty)"
         array :setups, of: :string, description: "One scene-setter per highlight clip, in order (empty where none fits)"
         string :close, description: "Voice-over for the final scoreboard card"
+        string :signoff, description: "The anchor's goodbye, to the camera"
       end
     end
 
@@ -655,11 +662,11 @@ module Highlights
 
     # ---- graphics -----------------------------------------------------------------------------------------------------
 
-    def render_card(name, transparent: false, width: WIDTH, height: HEIGHT)
+    def render_card(name, template: name, transparent: false, width: WIDTH, height: HEIGHT)
       png = @dir.join("#{name}.png")
       html = @dir.join("#{name}.html")
-      template = File.read(File.expand_path("classic_#{name}.html.erb", __dir__))
-      html.write(ERB.new(template, trim_mode: "-").result(binding))
+      source = File.read(File.expand_path("classic_#{template}.html.erb", __dir__))
+      html.write(ERB.new(source, trim_mode: "-").result(binding))
       flags = [ "--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=1",
                 "--allow-file-access-from-files", "--window-size=#{width},#{height}", "--virtual-time-budget=3000",
                 "--screenshot=#{png}" ]
@@ -702,7 +709,8 @@ module Highlights
       FileUtils.mkdir_p(@dir.join("voice_chatterbox"))
       reference = @dir.join("reference.wav")
       run("ffmpeg", "-nostdin", "-v", "error", "-y", "-i", REFERENCE.to_s, "-ac", "1", "-ar", "24000", reference.to_s) unless reference.exist?
-      jobs = [ [ "intro", script["open"], "card" ], [ "final", script["close"], "card" ] ]
+      jobs = [ [ "intro", script["open"], "card" ], [ "final", script["close"], "card" ],
+               [ "signoff", script["signoff"], "card" ] ]
       script["clips"].each_index do |index|
         jobs << [ format("setup%02d", index), script["setups"][index], "setup" ]
         jobs << [ format("clip%02d", index), script["clips"][index], "call" ]
@@ -748,19 +756,89 @@ module Highlights
 
     # ---- video --------------------------------------------------------------------------------------------------------
 
+    # The show with the studio anchor: him opening it, then after the clips the box score card under his recap and a quick
+    # cut back to him for the sign-off (a script without one ends on the box score). Returns [ opening, ending ], or nil
+    # when he isn't available or anything about him fails, so the show still goes out with its cards.
+    def anchor_segments
+      return unless Anchor.available? && script["open"].present?
+
+      lines = { "open" => [ padded("intro", script["open"], lead: 0.5, tail: 0.7), studio_screen(:matchup) ] }
+      if script["signoff"].present?
+        lines["signoff"] = [ padded("signoff", script["signoff"], lead: 0.35, tail: 1.1), studio_screen(:final) ]
+      end
+      shots = Anchor.new(@dir).shots(lines).to_h { |name, shot| [ name, anchor_segment(name, shot) ] }
+      [ [ shots["open"] ], [ card_segment("final", voice("final", script["close"]), min_seconds: STATS_SECONDS), shots["signoff"] ].compact ]
+    rescue StandardError => e
+      warn "No studio anchor, using the graphics cards: #{e.message}"
+      nil
+    end
+
+    # The show without him: the matchup card under the open, the box score card under the close and the sign-off.
+    def card_segments
+      [ [ card_segment("intro", voice("intro", script["open"]), min_seconds: 6) ],
+        [ card_segment("final", closing_voice, min_seconds: STATS_SECONDS) ] ]
+    end
+
+    # The close and the sign-off as one recording.
+    def closing_voice
+      close = voice("final", script["close"])
+      signoff = voice("signoff", script["signoff"])
+      return close || signoff unless close && signoff
+
+      both = @dir.join("closing.wav")
+      run("ffmpeg", "-nostdin", "-v", "error", "-y", "-i", close.to_s, "-i", signoff.to_s, "-filter_complex",
+          "[0:a]apad=pad_dur=0.35[close];[close][1:a]concat=n=2:v=0:a=1[a]", "-map", "[a]", both.to_s)
+      both
+    end
+
+    # A line with silence either side, so he isn't already talking when the shot starts or cut off as it ends.
+    def padded(name, text, lead:, tail:)
+      out = @dir.join("#{name}_padded.wav")
+      run("ffmpeg", "-nostdin", "-v", "error", "-y", "-i", voice(name, text).to_s,
+          "-af", "adelay=#{(lead * 1000).round}:all=1,apad=pad_dur=#{tail}", "-ar", "24000", "-ac", "1", out.to_s)
+      out
+    end
+
+    def studio_screen(kind)
+      @screen = kind
+      width, height = Anchor::SCREEN_SIZE
+      render_card("screen_#{kind}", template: "screen", width: width, height: height)
+    end
+
+    # The winner was ranked below the loser, or wasn't ranked at all.
+    def upset?
+      winner, loser = data.values_at(:winner, :loser).map { |team| team[:rank] }
+      loser.present? && (winner.nil? || winner > loser)
+    end
+
+    def anchor_segment(name, shot)
+      out = @dir.join("segment_#{name}.mp4")
+      run("ffmpeg", "-nostdin", "-v", "error", "-y", "-i", shot.video.to_s, "-i", shot.overlay.to_s, "-i", shot.voice.to_s, "-filter_complex",
+          "[0:v][1:v]overlay,#{Anchor::LOOK},scale=#{frame_size.join(':')}:flags=bicubic,setsar=1,format=yuv420p[v];" \
+          "[2:a]aresample=48000,pan=stereo|c0=c0|c1=c0,volume=#{VOICE_GAIN},adelay=#{(Anchor::VOICE_DELAY * 1000).round}:all=1,apad[a]",
+          "-map", "[v]", "-map", "[a]", "-t", duration(shot.voice).round(3).to_s, *encode, out.to_s)
+      out
+    end
+
+    def frame_size = @frame_size || [ WIDTH, HEIGHT ]
+
+    def video_size(path)
+      out, = Open3.capture2("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", path.to_s)
+      out.strip.split("x").map(&:to_i)
+    end
+
     # A graphics card held while the anchor reads, the ticker scrolling along the bottom; a little noise for that
     # broadcast-tape look.
-    def card_segment(name, line, min_seconds: 6)
+    def card_segment(name, narration, min_seconds: 6)
       card = render_card(name)
       strip = ticker_strip
-      narration = voice(name, line)
       seconds = [ (narration ? duration(narration) + 1.6 : 0), min_seconds ].max
       out = @dir.join("segment_#{name}.mp4")
       silent = @dir.join("segment_#{name}_video.mp4")
       label_y = HEIGHT - TICKER_HEIGHT
       video = "[0:v]split[bg][cut];[cut]crop=#{TICKER_LABEL_WIDTH}:#{TICKER_HEIGHT}:0:#{label_y}[label];" \
               "[bg][1:v]overlay=x='#{WIDTH}-t*#{TICKER_SPEED}':y=#{label_y}:eof_action=pass[moving];[moving][label]overlay=0:#{label_y}," \
-              "noise=alls=7:allf=t,fade=t=in:st=0:d=0.3,fade=t=out:st=#{(seconds - 0.3).round(2)}:d=0.3,format=yuv420p[v]"
+              "scale=#{frame_size.join(':')}:flags=lanczos,setsar=1,noise=alls=7:allf=t,fade=t=in:st=0:d=0.3,fade=t=out:st=#{(seconds - 0.3).round(2)}:d=0.3,format=yuv420p[v]"
       # Step 1, the picture alone: the looped card and ticker, cut to length.
       run("ffmpeg", "-nostdin", "-v", "error", "-y", "-loop", "1", "-framerate", FPS, "-i", card.to_s,
           "-loop", "1", "-framerate", FPS, "-i", strip.to_s, "-filter_complex", video, "-map", "[v]", "-an",

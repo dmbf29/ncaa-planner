@@ -1,0 +1,38 @@
+<%# Highlights::Classic: what's on the tall screen beside the studio anchor. @screen is :matchup (his open) or :final (his
+    sign-off). 608x1086; Highlights::Anchor fits it to the screen in his picture. -%>
+<% final = @screen == :final -%>
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 608px; height: 1086px; overflow: hidden; font-family: Impact, "Arial Black", sans-serif; color: #fff; text-align: center;
+         background: radial-gradient(circle at 50% 50%, #ffb347, #d9601a 45%, #14214a 100%); }
+  .top { height: 96px; line-height: 90px; font-size: 50px; letter-spacing: 4px; background: #0d1734; border-bottom: 6px solid #ff9a1f; white-space: nowrap; overflow: hidden; }
+  .team { height: 400px; margin: 14px 20px 0; border-radius: 18px; border: 5px solid rgba(255,255,255,.35); display: flex; flex-wrap: wrap;
+          align-items: center; justify-content: space-around; padding: 0 10px; }
+  .team img { height: 225px; max-width: 420px; object-fit: contain; filter: drop-shadow(0 5px 6px rgba(0,0,0,.6)); }
+  .abbrev { font-size: 130px; }
+  .name { width: 100%; line-height: 90px; white-space: nowrap; text-shadow: 4px 4px 0 #000; }
+  .name small { font-size: 50px; color: #ffd27a; margin-right: 14px; }
+  .middle { height: 76px; line-height: 86px; font-size: 52px; text-shadow: 3px 3px 0 #000; }
+  .score { font-size: 200px; line-height: 230px; text-shadow: 6px 6px 0 #000; }
+  .final .team img { height: 190px; max-width: 250px; } .final .abbrev { font-size: 90px; }
+  .final .lost { opacity: .8; }
+</style>
+</head>
+<body class="<%= "final" if final %>">
+  <div class="top"><%= final ? "FINAL" : h(data[:week_label].upcase) %></div>
+  <% data.values_at(:away, :home).each_with_index do |team, index| -%>
+  <% if index == 1 -%>
+  <div class="middle"><%= final ? ("UPSET!" if upset?) : "AT" %></div>
+  <% end -%>
+  <div class="team <%= "lost" unless team[:won] %>" style="background: <%= team[:primary] %>;">
+    <% if team[:logo] %><img src="<%= file_url(team[:logo]) %>"><% else %><span class="abbrev"><%= h(team[:abbrev]) %></span><% end %>
+    <% if final %><div class="score"><%= team[:score] %></div><% end %>
+    <div class="name" style="font-size: <%= [ 80, 980 / team[:short].length ].min %>px;"><% if team[:rank] %><small><%= team[:rank] %></small><% end %><%= h(team[:short].upcase) %></div>
+  </div>
+  <% end -%>
+</body>
+</html>
