@@ -74,9 +74,10 @@ module GameScoring
       log = play_log(recording_id, home_is_left)
       if log
         plays = log.scoring.map { |play| play.except("end") }
-        plays << walk_off_play(report, log, home_is_left) if walk_off(report)
+        final_touchdown = walk_off_play(report, log, home_is_left) if walk_off(report)
+        plays << final_touchdown if final_touchdown
         summary.merge("play_log" => true, "verified" => log_verified?(plays), "plays" => plays, "turnovers" => log.turnovers.map { |event| event.except("end") },
-                      "drives" => log.drives, "drives_complete" => log.complete?)
+                      "drives" => drives(log, final_touchdown), "drives_complete" => log.complete?)
       else
         summary.merge("plays" => [ *report["scoring"].map { |play| play_json(play, home_is_left) }, (walk_off_play(report, nil, home_is_left) if walk_off(report)) ].compact,
                       "turnovers" => Turnovers.new(@game, report, STREAMS_DIR.join("#{recording_id}.keyplays.json"), home_is_left).call)
@@ -93,9 +94,10 @@ module GameScoring
       log if scoreboard_pairs(report).include?(log.final_score)
     end
 
-    # Whether the recording's final score is this game's (needs the box score).
+    # Whether the recording's final score is this game's (needs the box score). LeagueSync::Auto attaches on this alone, so a
+    # touchdown on regulation's last play, which is inferred, doesn't count here: that recording is attached by hand.
     def matches?(report)
-      !orientation(report).nil?
+      !orientation(report, inferred: false).nil?
     end
 
     # Builds the game's summary again from its own recording, once the box score is in (a provisional one assumed the layout).
@@ -130,39 +132,88 @@ module GameScoring
     # true: scoreboard left = home team, false: left = away team, nil: this recording isn't of this game. The last
     # scoreboard reading can be stale or misread (27-17 when the game ended 27-24), so the score after the last
     # scoring play counts too.
-    def orientation(report)
+    def orientation(report, inferred: true)
       return nil unless final_scores
 
       scoreboard_pairs(report).each do |pair|
         return true if pair == final_scores
         return false if pair == final_scores.reverse
       end
-      walk_off(report)&.first
+      walk_off(report, regulation: inferred)&.first
     end
 
-    # An overtime walk-off touchdown ends the game before the scoreboard shows it (there's no try), so the board's last
-    # score is 6 short for the team that won. Returns [home_is_left, scoring side (0 left, 1 right)] or nil.
-    def walk_off(report)
-      return nil unless final_scores && report["scoring"].last&.dig("quarter").to_i >= 5
+    # A touchdown that ends the game (an overtime walk-off, or one on the 4th quarter's last play) is never shown on the
+    # scoreboard: there's no try, so the broadcast cuts away with the board's last score 6 short for the team that won.
+    # Returns [home_is_left, scoring side (0 left, 1 right)] or nil.
+    def walk_off(report, regulation: true)
+      return nil unless final_scores
+
+      overtime = report["scoring"].last&.dig("quarter").to_i >= 5
+      last_side = last_play_side(report) if regulation && !overtime
+      return nil unless overtime || last_side
 
       scoreboard_pairs(report).each do |left, right|
         [ [ true, final_scores ], [ false, final_scores.reverse ] ].each do |home_is_left, (final_left, final_right)|
-          return [ home_is_left, 0 ] if final_left == left + 6 && final_right == right && left <= right
-          return [ home_is_left, 1 ] if final_right == right + 6 && final_left == left && right <= left
+          return [ home_is_left, 0 ] if final_left == left + 6 && final_right == right && (overtime ? left <= right : last_side.zero? && final_left > final_right && scored_from?(report, home_is_left))
+          return [ home_is_left, 1 ] if final_right == right + 6 && final_left == left && (overtime ? right <= left : last_side == 1 && final_right > final_left && scored_from?(report, !home_is_left))
         end
       end
       nil
     end
 
-    # The walk-off touchdown the scoreboard never showed, as a scoring play on the recording's last snap.
+    LAST_PLAY_CLOCK = 10
+
+    # The side (0 left, 1 right) that had the ball when a recording's play log stops on a snap in the 4th quarter's last
+    # LAST_PLAY_CLOCK seconds, under a banner (TOUCHDOWN covers the board); nil otherwise. Most recordings end that way (a kneel-down), so
+    # in regulation that and a score 6 short prove nothing on their own: scored_from? has to hold too.
+    def last_play_side(report)
+      play = last_logged_play(report)
+      return nil unless play && play["kind"] == "scrimmage" && play["quarter"] == 4 && play["result"].nil? && play["end_reason"] == "banner" && play["side"]
+
+      minutes, seconds = play["clock"].to_s.split(":").map(&:to_i)
+      return nil unless seconds && minutes * 60 + seconds <= LAST_PLAY_CLOCK
+
+      play["side"] == "L" ? 0 : 1
+    end
+
+    # Whether the box score has someone on that team (home: true for the home team) who could have scored from where the last
+    # play began: a touchdown, and a longest run or catch of at least that many yards.
+    def scored_from?(report, home)
+      yards = last_logged_play(report)["ytg"] or return false
+      college_id = home ? @game.home_college_id : @game.away_college_id
+      @game.student_game_stats.includes(student_season: :college_season).any? do |row|
+        row.student_season.college_season.college_id == college_id &&
+          %w[rushing receiving].any? { |kind| row["#{kind}_tds"].to_i.positive? && row["#{kind}_longest"].to_i >= yards }
+      end
+    end
+
+    def last_logged_play(report)
+      return nil if report["file"].blank?
+
+      path = PlayLog.path("#{File.basename(File.dirname(report["file"]))}/#{File.basename(report["file"], ".*")}")
+      path.file? ? JSON.parse(path.read)["plays"]&.last : nil
+    end
+
+    # The game-ending touchdown the scoreboard never showed, as a scoring play on the recording's last snap.
     def walk_off_play(report, log, home_is_left)
       _, side = walk_off(report)
       return nil unless side
 
       home, away = final_scores
+      overtime = report["scoring"].last["quarter"].to_i >= 5
       { "kind" => "Touchdown", "team" => (side.zero? == home_is_left ? @game.home_college.name : @game.away_college.name),
-        "time" => log&.last_snap, "quarter" => report["scoring"].last["quarter"], "points" => 6,
-        "extra" => "walk-off, no try", "home_score" => home, "away_score" => away }.compact
+        "time" => log&.last_snap, "quarter" => overtime ? report["scoring"].last["quarter"] : 4,
+        "clock" => (last_logged_play(report)["clock"] unless overtime), "points" => 6,
+        "extra" => overtime ? PlayLog::WALK_OFF : PlayLog::TIME_EXPIRED, "home_score" => home, "away_score" => away }.compact
+    end
+
+    # The log's drives, with the one the game-ending touchdown finished ending in it (the log stops at its snap).
+    def drives(log, final_touchdown)
+      list = log.drives
+      last = list.last
+      return list unless final_touchdown && last && last["team"] == final_touchdown["team"] && [ nil, "end of game" ].include?(last["result"])
+
+      [ *list[0...-1], last.merge("result" => "touchdown", "end" => 0) ]
     end
 
     def scoreboard_pairs(report)

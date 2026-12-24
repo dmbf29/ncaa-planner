@@ -22,6 +22,10 @@ module GameScoring
     TURNOVER_RESULTS = %w[interception fumble\ lost defensive\ touchdown].freeze
     CONVERTED = [ "first down", "touchdown" ].freeze
 
+    # "extra" of a touchdown that ended the game before the scoreboard showed it (GameScoring::Recordings adds these).
+    WALK_OFF = "walk-off, no try".freeze
+    TIME_EXPIRED = "as time expired, no try".freeze
+
     def self.path(source)
       Recordings::STREAMS_DIR.join("#{source}.plays.json")
     end
@@ -90,8 +94,8 @@ module GameScoring
     def moments(summary)
       picked = {}
       scoring.each { |entry| picked[entry["time"]] = moment(entry, "#{quarter(entry)} #{Formatter.line(summary, entry)}") }
-      # the overtime walk-off touchdown the scoreboard never showed (GameScoring::Recordings adds it to the summary)
-      summary["plays"].to_a.select { |entry| entry["extra"] == "walk-off, no try" && entry["time"] }.each do |entry|
+      # the game-ending touchdown the scoreboard never showed (GameScoring::Recordings adds it to the summary)
+      summary["plays"].to_a.select { |entry| [ WALK_OFF, TIME_EXPIRED ].include?(entry["extra"]) && entry["time"] }.each do |entry|
         play = plays.find { |candidate| candidate["snap"] == entry["time"] }
         picked[entry["time"]] = moment(entry.merge("end" => play&.dig("end") || entry["time"]), "#{quarter(entry)} #{Formatter.line(summary, entry)}")
       end
