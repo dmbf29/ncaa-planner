@@ -5,7 +5,7 @@ module Api
       skip_after_action :verify_authorized
       skip_before_action :authenticate_user!, only: :show
       before_action :set_game
-      before_action :require_local_capture, only: %i[capture_start capture_status capture_finish capture_cancel capture_mute scoring_recordings attach_scoring_summary pipeline_status]
+      before_action :require_local_capture, only: %i[capture_start capture_status capture_finish capture_cancel capture_mute scoring_recordings attach_scoring_summary pipeline_status check_stream]
 
       SECTION_ATTACHMENTS = {
         "box_score" => :box_score_screenshots,
@@ -190,6 +190,15 @@ module Api
       def pipeline_status
         authorize @game, :scoring_recordings?
         render json: GameScoring::Pipeline.new(@game).call
+      end
+
+      # Local-only: looks for the coaches' newly finished streams on Twitch now. See GameScoring::StreamCheck.
+      def check_stream
+        authorize @game, :attach_scoring_summary?
+        GameScoring::StreamCheck.start
+        render json: GameScoring::Pipeline.new(@game).call
+      rescue GameScoring::StreamCheck::Error => e
+        render json: { error: e.message, code: "stream_check_failed" }, status: :unprocessable_entity
       end
 
       def detach_scoring_summary

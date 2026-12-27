@@ -157,6 +157,7 @@ Rails.application.routes.draw do
           post :attach_scoring_summary
           delete :detach_scoring_summary
           get :pipeline_status
+          post :check_stream
         end
       end
 

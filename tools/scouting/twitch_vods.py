@@ -23,7 +23,8 @@ up or a recording covers it): on some networks Twitch lists no saved broadcasts 
 looks the same as nothing new. The streams seen live on earlier runs are kept in streams/.twitch_streams.json.
 
 A failed download (Twitch VODs don't play on some networks without a VPN) is tried again on every run, with a macOS
-notification the first time. What each broadcast came to is kept in streams/.twitch_vods.json.
+notification the first time. What each broadcast came to is kept in streams/.twitch_vods.json, and what the last run
+found per channel in streams/.twitch_check.json, for the game page's Video Pipeline card (GameScoring::StreamCheck).
 """
 import datetime
 import glob
@@ -40,6 +41,7 @@ import twitch_api as api  # noqa: E402
 STATE = os.path.join(api.STREAMS, ".twitch_vods.json")
 LOCK = os.path.join(api.STREAMS, ".twitch_vods.lock")
 SEEN = os.path.join(api.STREAMS, ".twitch_streams.json")
+CHECK = os.path.join(api.STREAMS, ".twitch_check.json")
 RECENT_DAYS = 10
 KEPT_DAYS = 7  # how long Twitch keeps a regular account's broadcasts; no reminders after that
 ENDED_MINUTES = 5  # a broadcast can take a moment to be listed after the stream ends
@@ -177,6 +179,7 @@ def main():
         return
     if not dry:
         open(LOCK, "w").close()
+    check = {"channels": {}, "error": None}
     try:
         state = api.read_json(STATE, {})
         ids = api.user_ids(api.channels())
@@ -191,6 +194,7 @@ def main():
         for channel, user_id in sorted(ids.items()):
             videos = api.helix("videos", [("user_id", user_id), ("type", "archive"), ("first", 20)])["data"]
             listed[channel] = {video["stream_id"] for video in videos}
+            found = check["channels"][channel] = {"listed": len(videos), "live": user_id in live, "failed": None}
             for video in videos:
                 seen = state.get(video["id"], {})
                 if seen.get("status") in SETTLED or started(video) < cutoff:
@@ -200,6 +204,7 @@ def main():
                     status, details = settle(video, channel, live, dry)
                 except api.TwitchError as e:
                     attempts = seen.get("attempts", 0) + 1
+                    found["failed"] = str(e)[:300]
                     print(f"FAILED {label}: {e}", flush=True)
                     if attempts == 1:
                         notify(f"Couldn't download {channel}'s broadcast. Will retry; Twitch VODs may need the VPN.")
@@ -212,9 +217,15 @@ def main():
             api.write_json(STATE, state)
             warn_missing(seen_live, live, listed, now)
             api.write_json(SEEN, seen_live)
+    except Exception as e:
+        check["error"] = str(e)[:300] or type(e).__name__
+        raise
     finally:
-        if not dry and os.path.exists(LOCK):
-            os.remove(LOCK)
+        if not dry:
+            check["finished_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            api.write_json(CHECK, check)
+            if os.path.exists(LOCK):
+                os.remove(LOCK)
 
 
 if __name__ == "__main__":

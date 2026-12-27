@@ -2,7 +2,8 @@ module GameScoring
   # Local-only: where one game's stream recording is on its way to YouTube, for the status card on the game page.
   # Every step is read off what the tools leave behind; nothing here starts or changes anything:
   #
-  #   recording   streams/<channel>/<start>.ts, still growing while the stream is live (twitch-recorder.sh)
+  #   recording   streams/<channel>/<start>.ts, still growing while the stream is live (twitch-recorder.sh),
+  #               or <start>.ts.part while the saved broadcast downloads (twitch_vods.py, every 10 minutes or StreamCheck)
   #   scoreboard  <start>.scout.json + .plays.json + .keyplays.json + .edges.json (tools/scouting/scout_watch.py, every
   #               5 minutes; the last two are written last)
   #   attach      games.scoring_summary (the game page or the dashboard's recording inbox)
@@ -34,7 +35,8 @@ module GameScoring
         recordings: candidates.map { |recording| recording.except(:path) },
         current: current&.dig(:id),
         stages: [ recording_stage, scout_stage, attach_stage, video_stage("highlights"), video_stage("full") ],
-        publishing: publishing?
+        publishing: publishing?,
+        checking_twitch: checking_twitch?
       }
     end
 
@@ -71,10 +73,9 @@ module GameScoring
       @candidates ||= if attached_source
         [ recording_json(STREAMS_DIR.join("#{attached_source}.ts")) ].compact
       else
-        attached_elsewhere = Game.where.not(id: @game.id).where.not(scoring_summary: nil).pluck(:scoring_summary).map { |s| s["source"] }
         cutoff = RECENT_DAYS.days.ago
         channels.flat_map do |channel|
-          newest_other = attached_elsewhere.select { |source| source.start_with?("#{channel}/") }.filter_map { |source| started_at(source) }.max
+          newest_other = newest_attached_elsewhere(channel)
           Dir[STREAMS_DIR.join(channel, "*.ts")].filter_map do |path|
             id = "#{channel}/#{File.basename(path, '.ts')}"
             start = started_at(id)
@@ -85,6 +86,14 @@ module GameScoring
           end
         end.sort_by { |recording| recording[:started_at] }.reverse
       end
+    end
+
+    def attached_elsewhere
+      @attached_elsewhere ||= Game.where.not(id: @game.id).where.not(scoring_summary: nil).pluck(:scoring_summary).map { |s| s["source"] }
+    end
+
+    def newest_attached_elsewhere(channel)
+      attached_elsewhere.select { |source| source.start_with?("#{channel}/") }.filter_map { |source| started_at(source) }.max
     end
 
     # The recording this game is waiting on: the attached one, else the oldest one still in play (not dismissed or
@@ -175,13 +184,60 @@ module GameScoring
 
     def recording_stage
       recording = current
-      return stage("recording", "Recording", "pending", "Nothing recorded yet from #{channels.join(', ').presence || 'this game\'s coaches (no Twitch channel known)'}.") unless recording
+      return missing_recording_stage unless recording
 
       if recording[:state] == "recording"
         stage("recording", "Recording", "active", "Live on #{recording[:channel]}, #{recording[:minutes]} min so far.")
       else
         stage("recording", "Recording", "done", "#{recording[:id]}: #{recording[:minutes]} min, #{recording[:gigabytes]} GB.")
       end
+    end
+
+    def missing_recording_stage
+      if (part = downloading)
+        return stage("recording", "Recording", "active", "Downloading #{part.dirname.basename}'s saved broadcast from Twitch, #{(part.size / 1e9).round(2)} GB so far.")
+      end
+
+      nothing = "Nothing recorded yet from #{channels.join(', ').presence || 'this game\'s coaches (no Twitch channel known)'}."
+      note = checking_twitch? ? "Checking Twitch for saved broadcasts now." : last_check_note
+      stage("recording", "Recording", "pending", [ nothing, note ].compact.join(" "))
+    end
+
+    def checking_twitch?
+      return @checking_twitch if defined?(@checking_twitch)
+
+      @checking_twitch = StreamCheck.running?
+    end
+
+    # The saved broadcast being downloaded for this game, if any (a leftover part file has no run behind it).
+    def downloading
+      return unless checking_twitch?
+
+      channels.flat_map { |channel| Dir[STREAMS_DIR.join(channel, "*.ts.part")] }.map { |path| Pathname(path) }.select do |path|
+        channel = path.dirname.basename.to_s
+        start = started_at("#{channel}/#{path.basename('.ts.part')}")
+        newest_other = newest_attached_elsewhere(channel)
+        start && start >= RECENT_DAYS.days.ago && (newest_other.nil? || start > newest_other)
+      end.max_by(&:mtime)
+    end
+
+    # What the last look at Twitch found for this game's channels. With nothing listed for any coach it's the network:
+    # without a US VPN Twitch lists no saved broadcasts in some countries, and gives no error.
+    def last_check_note
+      result = StreamCheck.last_result
+      return unless result && channels.any?
+
+      mine = result["channels"].slice(*channels)
+      failed = mine.values.filter_map { |found| found["failed"] }.first
+      finding = if result["error"] then "the check failed (#{result['error']})"
+      elsif failed then "the download failed (#{failed}). Is the US VPN on?"
+      elsif mine.empty? then "this channel isn't in twitch-recorder.sh's list"
+      elsif mine.values.any? { |found| found["live"] } then "still live; it downloads once the stream ends"
+      elsif result["channels"].values.sum { |found| found["listed"] }.zero? then "Twitch lists no saved broadcasts for any coach. Is the US VPN on?"
+      elsif mine.values.sum { |found| found["listed"] }.zero? then "Twitch lists no saved broadcasts for this channel"
+      else "no new saved broadcast"
+      end
+      "Last checked #{Time.parse(result['finished_at']).localtime.strftime('%-I:%M %p')}: #{finding.sub(/(?<![.?])\z/, '.')}"
     end
 
     def live?(path)

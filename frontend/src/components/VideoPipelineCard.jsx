@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import Card from "./Card";
-import { attachScoringSummary, fetchVideoPipeline } from "../lib/apiClient";
+import { attachScoringSummary, checkForStream, fetchVideoPipeline } from "../lib/apiClient";
 
 const POLL_MS = 15000;
+const CHECKING_POLL_MS = 3000;
 
 const STATUS_STYLE = {
   done: { dot: "bg-success", text: "Done" },
@@ -45,6 +46,7 @@ function VideoPipelineCard({ gameId, onAttached }) {
   );
 
   const finished = status?.stages.every((stage) => stage.status === "done");
+  const checking = Boolean(status?.checkingTwitch);
 
   useEffect(() => {
     load();
@@ -52,9 +54,21 @@ function VideoPipelineCard({ gameId, onAttached }) {
 
   useEffect(() => {
     if (finished) return undefined;
-    const timer = setInterval(load, POLL_MS);
+    const timer = setInterval(load, checking ? CHECKING_POLL_MS : POLL_MS);
     return () => clearInterval(timer);
-  }, [finished, load]);
+  }, [finished, checking, load]);
+
+  const checkTwitch = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setStatus(await checkForStream(gameId));
+    } catch (e) {
+      setError(e.response?.data?.error || "Couldn't check Twitch.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const attach = async () => {
     setBusy(true);
@@ -79,7 +93,7 @@ function VideoPipelineCard({ gameId, onAttached }) {
             <p className="mt-0.5 text-xs text-textSecondary">
               Local only. Stream recording to YouTube
               {status?.channels?.length ? ` · ${status.channels.join(", ")}` : ""}
-              {finished ? "" : " · refreshes every 15s"}
+              {finished ? "" : ` · refreshes every ${(checking ? CHECKING_POLL_MS : POLL_MS) / 1000}s`}
             </p>
           </div>
           <button
@@ -115,6 +129,16 @@ function VideoPipelineCard({ gameId, onAttached }) {
                       )}
                     </p>
                   </div>
+                  {stage.key === "recording" && stage.status === "pending" && (
+                    <button
+                      type="button"
+                      onClick={checkTwitch}
+                      disabled={busy || checking}
+                      className="shrink-0 rounded-md bg-burnt px-3 py-1.5 text-xs font-semibold text-white shadow-card transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {checking ? "Checking Twitch…" : "Check for finished stream"}
+                    </button>
+                  )}
                   {stage.key === "attach" && stage.status === "ready" && (
                     <button
                       type="button"

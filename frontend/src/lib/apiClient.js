@@ -621,8 +621,11 @@ export const fetchScoringRecordings = (id) => api.get(`/api/v1/games/${id}/scori
 export const attachScoringSummary = (id, recording) => api.post(`/api/v1/games/${id}/attach_scoring_summary`, { recording }).then((r) => r.data);
 
 // Local-only: this game's recording on its way to YouTube
-// => { channels, current, publishing, recordings: [{ id, channel, minutes, state, finalScore }], stages: [{ key, label, status, detail }] }
+// => { channels, current, publishing, checkingTwitch, recordings: [{ id, channel, minutes, state, finalScore }], stages: [{ key, label, status, detail }] }
 export const fetchVideoPipeline = (id) => api.get(`/api/v1/games/${id}/pipeline_status`).then((r) => r.data);
+
+// Local-only: look for newly finished streams on Twitch now (and download them); same response as fetchVideoPipeline
+export const checkForStream = (id) => api.post(`/api/v1/games/${id}/check_stream`).then((r) => r.data);
 
 // Local-only inbox of scouted stream recordings not attached to a game yet, each with the game it probably is
 // => { recordings: [{ id, channel, startedAt, teams, plays, finalScore, suggestion: { gameId, label } | null, openGames: [{ gameId, label }] }] }
