@@ -374,14 +374,15 @@ class MidseasonReportCardSerializer
 
   # The team stats behind the non-points ranks come from the league sync's Team Stats section, so they can be left from
   # an earlier week if it wasn't run. They're current when each coached team's latest snapshot covers its games (all
-  # of them, or all but the postseason, for a season whose stats were taken before the bowls). One entry per team
-  # that isn't.
+  # of them, or all but the postseason, for a season whose stats were taken before the bowls), or all but a game from
+  # the week still being played, which is added from its box score (see games_since_snapshot). One entry per team that
+  # isn't.
   def team_stats_staleness
     coached_college_seasons.filter_map do |cs|
       played = scheduled_games(cs).select { |g| g[:played] }
       counts = [ played.size, played.reject { |g| g[:week].post_season }.size ]
       snapshot = latest_snapshots[cs.id]
-      next if snapshot && counts.include?(snapshot.games_played)
+      next if snapshot && (counts.include?(snapshot.games_played) || games_since_snapshot(cs).any?)
 
       { team: cs.college.name, saved_games: snapshot&.games_played, actual_games: counts.first,
         through: snapshot&.week && week_label_for(snapshot.week) }
@@ -443,7 +444,43 @@ class MidseasonReportCardSerializer
     return score_per_game(college_season, column) if SCORE_STATS.include?(column)
 
     snapshot = latest_snapshots[college_season.id] or return nil
-    column == :yards_per_play ? snapshot.yards_per_play : snapshot.per_game(column)
+    added = games_since_snapshot(college_season)
+    return column == :yards_per_play ? snapshot.yards_per_play : snapshot.per_game(column) if added.empty?
+    return yards_per_play_with(snapshot, added) if column == :yards_per_play
+
+    total = snapshot.public_send(column)
+    values = added.map { |own, opp, sacks| BOX_SCORE_STATS.fetch(column).call(own, opp, sacks) || 0 }
+    (total + values.sum).to_f / (snapshot.games_played + added.size) if total
+  end
+
+  # The game only adds a week's games to its Team Stats when the league advances, so a team that has already played
+  # this week is a game short however often the stats are synced. Those games' box scores (as box_score_games gives
+  # them) when that's exactly what the team's latest snapshot is missing: it counts every game before its own week and
+  # none from it. Empty when nothing is missing, or when the gap is anything else (which is then really out of date).
+  def games_since_snapshot(college_season)
+    @games_since_snapshot ||= {}
+    @games_since_snapshot[college_season.id] ||= begin
+      week = latest_snapshots[college_season.id]&.week
+      played = scheduled_games(college_season).select { |g| g[:played] }
+      earlier = week ? played.count { |g| g[:week].number < week.number } : 0
+      this_week = week ? played.select { |g| g[:week].number == week.number } : []
+      if this_week.any? && played.size == earlier + this_week.size && latest_snapshots[college_season.id].games_played == earlier
+        ids = this_week.map { |g| g[:game].id }
+        added = box_score_games(college_season).select { |own, _opp, _sacks| ids.include?(own.game_id) }
+        added.all? { |own, opp, _sacks| own.total_offense && opp&.total_offense } ? added : []
+      else
+        []
+      end
+    end
+  end
+
+  # The snapshot has no play count, but its yards and yards per play give it.
+  def yards_per_play_with(snapshot, added)
+    return nil unless snapshot.total_offensive_yards && snapshot.yards_per_play.to_f.positive?
+
+    added = added.select { |own, _opp, _sacks| own.total_plays.to_i.positive? }
+    plays = snapshot.total_offensive_yards / snapshot.yards_per_play + added.sum { |own, _, _| own.total_plays }
+    (snapshot.total_offensive_yards + added.sum { |own, _, _| own.total_offense }) / plays
   end
 
   def latest_snapshots
