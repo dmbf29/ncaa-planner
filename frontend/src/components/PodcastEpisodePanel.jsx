@@ -913,7 +913,9 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
                 ) : (
                   <div className="flex h-full items-center justify-center p-6 text-center text-sm text-textSecondary">
                     {running && ["prepare", "make", "regenerate_art"].includes(job.name)
-                      ? "Artwork is generated early in the run..."
+                      ? slug.endsWith("_report_cards")
+                        ? "The cover shows the hosts' grades, so it's drawn once the script is done..."
+                        : "Artwork is generated early in the run..."
                       : "The cover art shows up here once the episode is prepared."}
                   </div>
                 )}

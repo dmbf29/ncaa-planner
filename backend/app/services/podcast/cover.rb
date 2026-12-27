@@ -8,7 +8,8 @@ require "open3"
 # cover_layout.html.erb is the shared frame (background, show badge, headline, footer); each subclass renders its own
 # body template into it:
 #   PreviewCover       weekly recap + preview: one panel per previewed game, with lines and both hosts' picks
-#   ShowCover          season-long shows (win totals, report cards, ...): one panel per coached team
+#   ShowCover          season-long shows (win totals, signing day, ...): one panel per coached team
+#   GradesCover        the report card shows: the letter grade each host gave each coached team
 #   ChampionshipCover  the national champion
 #
 # Assets, all optional except the show logo:

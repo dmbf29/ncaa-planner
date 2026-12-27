@@ -235,6 +235,9 @@ module Podcast
 
     def show = SHOWS.fetch(kind)
 
+    # The shows where each host grades every team; their cover is those grades (GradesCover).
+    def report_cards? = kind.end_with?("_report_cards")
+
     def dir = File.join(Show::ROOT, "episodes", "#{year}_#{slug}")
 
     # The feed guid. Weekly keeps the keys already published ("...-2027-week-11").

@@ -7,7 +7,7 @@ require "json"
 #   make          prepare + produce in one go
 #   edit          the last read by headless Claude Code (see ScriptEditor), again, with any new notes
 #   prepare       source markdown (from the app's own serializers), cover art, script, fact-check, edit. Cheap, and
-#                 ends with a pause for the human to review.
+#                 ends with a pause for the human to review. The report card shows' art comes last: it's their grades.
 #   produce       voices and mix, then the description. Costs real money, so it only runs once approved.
 #   publish       adds the episode to the feed (uploads when live: true, otherwise a dry run).
 #   regenerate_art
@@ -37,10 +37,11 @@ module Podcast
 
     def prepare
       write_markdown
-      make_art
+      make_art unless @spec.report_cards?
       write_script
       fact_check
       edit_script
+      make_grades_art if @spec.report_cards?
     end
 
     # Runs the edit even though it has run before: for a note added after reading the script.
@@ -49,6 +50,7 @@ module Podcast
 
       FileUtils.rm_f(path("edit.md"))
       edit_script
+      refresh_grades_art
     end
 
     # Everything up to a finished, listenable episode in one go (the Export page's single button). Publishing stays
@@ -59,12 +61,15 @@ module Podcast
     end
 
     def produce(redo_audio: false)
+      refresh_grades_art
       clear_audio if redo_audio
       produce_audio
       description_info.description
     end
 
     def regenerate_art
+      return make_grades_art(redraw: true) if @spec.report_cards?
+
       FileUtils.rm_f(art_path)
       make_art
     end
@@ -84,6 +89,7 @@ module Podcast
     def publish
       raise "Voices haven't been produced yet" unless File.exist?(path("episode.mp3"))
 
+      refresh_grades_art
       log "adding the episode to the feed#{' (dry run)' unless @live}"
       info = description_info
       final = @spec.final_audio_path
@@ -352,6 +358,30 @@ module Podcast
       log "Rendering the cover art"
       PreviewCover.new(game_ids: previewed_game_ids, out_path: art_path, opener: @spec.opener?, year: @year,
                        recap_label: @spec.recap_label, preview_label: @spec.preview_label.presence || "Week #{@spec.preview_week}").call
+    end
+
+    # The report card shows' cover is the grades the hosts give, so it's drawn from the reviewed script, after everything
+    # else, and drawn again whenever the script has changed since (even if "keep cover" left an old one there).
+    def make_grades_art(redraw: false)
+      raise "Write the script first: this cover shows the hosts' grades" unless File.exist?(path("script.checked.txt"))
+      return if !redraw && File.exist?(art_path) && host_grades.current?
+
+      log "Reading the hosts' grades from the script"
+      FileUtils.rm_f(art_path) # so a failed render is drawn again on the next run
+      grades = host_grades.call
+      missing = grades.flat_map { |team, given| given.select { |_host, grade| grade.nil? }.keys.map { |host| "#{host.capitalize} on #{team}" } }
+      Rails.logger.warn("[podcast] No grade in the script from #{missing.join(', ')}") if missing.any?
+      log "Rendering the cover art"
+      GradesCover.new(spec: @spec, data: show_data, grades: grades, recap_path: path("recap.md"), out_path: art_path).call
+    end
+
+    # After a hand edit. Episodes made before the grades cover have no saved grades and keep the art they went out with.
+    def refresh_grades_art
+      make_grades_art if @spec.report_cards? && File.exist?(path(HostGrades::FILE))
+    end
+
+    def host_grades
+      HostGrades.new(dir: @dir, teams: show_data[:teams].map { |row| row.dig(:college, :name) }, model: @model)
     end
 
     def write_script

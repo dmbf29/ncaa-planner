@@ -1,0 +1,50 @@
+<%#- The report card shows' grades table (Podcast::GradesCover), inside cover_layout.html.erb: the hosts' photos head
+       the columns, one row per coached team. Row text is sized from the row's own box, so 1 to 6 teams all fit. -%>
+<style>
+  main { grid-template-columns: minmax(0, 1fr); grid-template-rows: 236px repeat(<%= rows.size %>, minmax(0, 260px)); align-content: center; gap: 16px; }
+  .hosts, .row { display: grid; grid-template-columns: 250px minmax(0, 1fr) 290px 290px; }
+  .host { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .host:first-child { grid-column: 3; }
+  .host .photo { width: 180px; height: 180px; border-radius: 50%; border: 5px solid var(--gold); background: var(--panel-2); object-fit: cover;
+                 display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 100px; box-shadow: 0 10px 26px rgba(0,0,0,.5); }
+  .host b { font-weight: 800; font-style: italic; font-size: 42px; line-height: 1; }
+
+  .box { container-type: size; min-height: 0; }
+  .row { height: 100%; background: linear-gradient(180deg, var(--panel-2), var(--panel)); border: 2px solid rgba(255,255,255,.12); border-radius: 10px;
+         overflow: hidden; box-shadow: 0 10px 24px rgba(0,0,0,.4); }
+  .tile { display: flex; align-items: center; justify-content: center; min-height: 0; border-left: 9px solid; clip-path: polygon(0 0, 100% 0, calc(100% - 22px) 100%, 0 100%); }
+  .tile img { width: 180px; height: 80cqh; object-fit: contain; filter: drop-shadow(0 4px 8px rgba(0,0,0,.4)); }
+  .tile img.outline { filter: drop-shadow(2px 0 0 #fff) drop-shadow(-2px 0 0 #fff) drop-shadow(0 2px 0 #fff) drop-shadow(0 -2px 0 #fff); }
+  .tile .mark { font-family: var(--num); font-size: min(90px, 60cqh); line-height: 1; }
+  .team { min-width: 0; display: flex; flex-direction: column; justify-content: center; padding: 0 22px 0 26px; }
+  .team .name { font-weight: 800; font-style: italic; font-size: min(64px, 38cqh); line-height: 1; white-space: nowrap; }
+  .team .record { margin-top: 6px; font-weight: 700; font-size: min(44px, 26cqh); line-height: 1.1; color: var(--gold); }
+
+  .grade { display: flex; align-items: center; justify-content: center; border-left: 2px solid rgba(255,255,255,.12); background: rgba(0,0,0,.2); }
+  .grade span { position: relative; font-weight: 800; font-size: min(140px, 74cqh); line-height: 1; }
+  .grade i { position: absolute; left: 100%; top: .03em; margin-left: .05em; font-style: normal; font-size: .57em; line-height: 1; }
+  .A { color: #5BD68A; } .B { color: var(--gold); } .C { color: #FF7A3D; } .D, .F { color: #FF5252; } .none { color: var(--muted); }
+</style>
+<div class="hosts">
+<% hosts.each do |host| -%>
+  <div class="host">
+    <% if host[:photo] %><img class="photo" src="<%= host[:photo] %>" alt=""><% else %><div class="photo"><%= h(host[:name][0]) %></div><% end %>
+    <b><%= h(host[:name]) %></b>
+  </div>
+<% end -%>
+</div>
+<% rows.each do |t| -%>
+<div class="box"><section class="row">
+  <div class="tile" style="background: linear-gradient(160deg, rgba(255,255,255,.2), transparent 50%), <%= t[:primary] %>; border-color: <%= t[:secondary] %>">
+    <% if t[:logo] %><img <% if t[:outline] %>class="outline"<% end %> src="<%= t[:logo] %>" alt=""><% else %><div class="mark" style="color: <%= t[:ink] %>"><%= h(t[:abbrev]) %></div><% end %>
+  </div>
+  <div class="team"><div class="name fit"><%= h(t[:full_name]) %></div><div class="record"><%= h(t[:record]) %></div></div>
+  <% t[:grades].each do |grade| -%>
+  <% if grade; letter, sign = letter_and_sign(grade) -%>
+  <div class="grade <%= letter %>"><span><%= letter %><i><%= sign %></i></span></div>
+  <% else -%>
+  <div class="grade none"><span>–</span></div>
+  <% end -%>
+  <% end -%>
+</section></div>
+<% end -%>
