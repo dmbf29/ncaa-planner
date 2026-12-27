@@ -113,7 +113,7 @@ module Api
                                                     .call(college_stats: payload[:college_stats] || [], player_stats: payload[:player_stats] || [],
                                                           additional_context: payload[:additional_context], scoring_summary: @game.scoring_summary)
         render json: { narrative: narrative }
-      rescue RubyLLM::Error => e
+      rescue RubyLLM::Error, Podcast::ClaudeCode::Error => e
         render json: { error: "AI analysis failed: #{e.message}", code: "narrative_failed" }, status: :unprocessable_entity
       end
 

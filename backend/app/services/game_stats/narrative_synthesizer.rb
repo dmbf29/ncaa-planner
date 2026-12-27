@@ -2,7 +2,7 @@ module GameStats
   # Text-only pass over already-extracted stats to synthesize the game's
   # narrative summary and offense/defense player-of-the-game picks. Runs
   # after BoxScoreExtractor / PlayerCategoryExtractor, not against the
-  # images themselves.
+  # images themselves. Runs on Claude Code on this Mac, the API on a deployed server (Podcast::Llm).
   class NarrativeSynthesizer
     SYSTEM_PROMPT = <<~PROMPT.freeze
       You are a college football beat writer producing short, punchy game-recap notes for a podcast
@@ -45,25 +45,26 @@ module GameStats
     end
 
     def chat
-      RubyLLM.chat.with_instructions(SYSTEM_PROMPT).with_schema(schema)
+      Podcast::Llm.chat.with_instructions(SYSTEM_PROMPT).with_schema(schema)
     end
 
     def schema
       RubyLLM::Schema.create do
         string :narrative_summary,
-               description: "2-4 sentence recap of how the game went — key runs, turning points, final margin. " \
+               description: "Recap of how the game went — key runs, turning points, final margin — in 2 to 4 sentences, never more. " \
+                            "Tell the story, not a play-by-play: pick the few moments that decided it, and skip clock times. " \
                             "Ground turning-point claims in the quarter-by-quarter scoring, time of possession, " \
                             "third-down and red-zone numbers given below; don't invent plays that aren't in the data."
         integer :offense_player_of_game_student_season_id, required: false,
                 description: "student_season_id of the best offensive performer, from either team. " \
                              "Only set this if that player has a student_season_id in the data given below."
         string :offense_player_stat_line, required: false,
-               description: "Short human-readable stat line, e.g. '18 carries, 142 yards, 2 TD'"
+               description: "Short human-readable stat line without the player's name, e.g. '18 carries, 142 yards, 2 TD'"
         integer :defense_player_of_game_student_season_id, required: false,
                 description: "student_season_id of the best defensive performer, from either team. " \
                              "Only set this if that player has a student_season_id in the data given below."
         string :defense_player_stat_line, required: false,
-               description: "Short human-readable stat line, e.g. '9 tackles, 1 INT'"
+               description: "Short human-readable stat line without the player's name, e.g. '9 tackles, 1 INT'"
       end
     end
 
