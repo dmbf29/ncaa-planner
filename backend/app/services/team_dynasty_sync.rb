@@ -31,7 +31,13 @@ class TeamDynastySync
     "strength" => ->(ss) { ss.strength },
     "awareness" => ->(ss) { ss.awareness },
     "injury" => ->(ss) { ss.ratings&.dig("PINJ") },
-    "stamina" => ->(ss) { ss.ratings&.dig("PSTA") }
+    "stamina" => ->(ss) { ss.ratings&.dig("PSTA") },
+    # The rest of what a board can show (defaultAttributeOptions in the frontend's squadPlayers.js), by the same names.
+    **%w[catching release throw_power carrying pass_block run_block tackle pursuit play_recognition man_coverage
+         zone_coverage press kick_power kick_accuracy].to_h do |name|
+      code = StudentSeason::RATING_CODES.key(name)
+      [ name, ->(ss) { ss.ratings&.dig(code) } ]
+    end
   }.freeze
 
   # The squad board's Recruit/Commited status, which are flags. A player has at most one, and none once rostered.

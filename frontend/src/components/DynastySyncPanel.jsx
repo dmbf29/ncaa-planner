@@ -26,8 +26,25 @@ const FIELD_LABELS = {
   awareness: "AWR",
   injury: "INJ",
   stamina: "STA",
+  catching: "CTH",
+  release: "RLS",
+  throw_power: "THP",
+  carrying: "CAR",
+  pass_block: "PBK",
+  run_block: "RBK",
+  tackle: "TAK",
+  pursuit: "PUR",
+  play_recognition: "PRC",
+  man_coverage: "MCV",
+  zone_coverage: "ZCV",
+  press: "PRS",
+  kick_power: "KPW",
+  kick_accuracy: "KAC",
   status: "Status",
 };
+
+// Changes that aren't ratings.
+const PLAYER_FIELDS = new Set(["class_year", "overall", "dev_trait", "archetype", "nil_amount", "height_inches", "weight_lbs", "status"]);
 
 // Each sync action: the preview list it reads, its button text, and how a row is described.
 const ACTIONS = [
@@ -37,13 +54,20 @@ const ACTIONS = [
     label: "Update existing players",
     help: "Ratings, class year, dev trait, NIL, height and weight from the dynasty roster. Recruits who now appear on it become rostered.",
     applyLabel: "Update",
-    describe: (row) =>
-      row.changes
-        .map((c) => {
-          const show = (v) => (c.field === "height_inches" && v != null ? formatHeight(v) : v ?? "—");
-          return `${FIELD_LABELS[c.field] || c.field} ${show(c.from)} → ${show(c.to)}`;
-        })
-        .join(" · "),
+    describe: (row) => {
+      const show = (c, v) => (c.field === "height_inches" && v != null ? formatHeight(v) : v ?? "—");
+      // Ratings the player never had are only counted, so they don't bury what actually changed.
+      const isNewRating = (c) => c.from == null && !PLAYER_FIELDS.has(c.field);
+      const added = row.changes.filter(isNewRating).length;
+      return [
+        ...row.changes
+          .filter((c) => !isNewRating(c))
+          .map((c) => `${FIELD_LABELS[c.field] || c.field} ${show(c, c.from)} → ${show(c, c.to)}`),
+        added > 0 && `${added} new rating${added === 1 ? "" : "s"}`,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    },
   },
   {
     kind: "missing",
