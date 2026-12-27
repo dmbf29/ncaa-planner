@@ -297,6 +297,12 @@ class SeasonWeeksMarkdownPresenter
   def recruitment_trail_segment(next_number)
     return nil unless any_new_recruits?
 
+    if all_teams.flat_map { |team| team[:recruiting_trail] || [] }.any? { |recruit| unsigned_commitment?(recruit) }
+      return "Recruitment Trail — Keep it brief, about 30 seconds total: name the new commitments and the highest-rated " \
+        "one or two, then move on. Say \"committed\" or \"verbally committed\" as each is listed; nobody listed that way " \
+        "has signed yet. No position-group or depth-chart breakdown."
+    end
+
     "Recruitment Trail — Keep it brief, about 30 seconds total: name the new signees and the highest-rated one or " \
       "two, mention a notable NIL figure only if it stands out, then move on. No position-group or depth-chart " \
       "breakdown."
@@ -1130,7 +1136,7 @@ class SeasonWeeksMarkdownPresenter
     "#{parts.join('; ')} in #{games} game#{'s' unless games == 1}"
   end
 
-  # Only rendered when this team signed at least one recruit that was first
+  # Only rendered when this team signed or got a commitment from at least one recruit that was first
   # recorded in the preview week (see SeasonWeeksSerializer#recruiting_trail_json
   # for the N+1 convention) — silent otherwise, same convention as every
   # other optional section.
@@ -1143,8 +1149,19 @@ class SeasonWeeksMarkdownPresenter
     lines
   end
 
+  def unsigned_commitment?(recruit)
+    %w[verbal committed].include?(recruit[:status])
+  end
+
+  # A commitment comes from the weekly snapshot, which doesn't say HS or JUCO, so its status goes in that spot.
   def recruit_line(recruit)
-    parts = [ "#{recruit[:name]} (#{recruit[:position]}, #{recruit_descriptor(recruit)})" ]
+    descriptor =
+      if unsigned_commitment?(recruit)
+        recruit[:status] == "verbal" ? "verbally committed" : "committed"
+      else
+        recruit_descriptor(recruit)
+      end
+    parts = [ "#{recruit[:name]} (#{recruit[:position]}, #{descriptor})" ]
     parts << "#{recruit[:star_rating]}★" if recruit[:star_rating]
     ranks = []
     ranks << "#{ordinalize(recruit[:national_rank])} nationally" if recruit[:national_rank]

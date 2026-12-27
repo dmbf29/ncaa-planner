@@ -587,14 +587,42 @@ class SeasonWeeksSerializer
   # after Week 14 wrapped (Week 15) alike. Rendered only in the primary
   # week's section (see team_week_json) so it isn't repeated. Silent (empty
   # array) when no reviewed week has a preview week with signings.
+  #
+  # In season that's commitments (RecruitSnapshot, saved weekly by the league sync): nobody is marked signed until
+  # signing day, so SignedRecruit has nothing from the current season until then. Earlier seasons' weekly snapshots are
+  # gone and their signings were logged week by week, so those come from SignedRecruit.
   def combined_recruiting_trail_json(college_season)
     week_ids = recruiting_preview_week_ids
     return [] if week_ids.empty?
 
-    college_season.signed_recruits
-                  .select { |recruit| week_ids.include?(recruit.week_id) }
-                  .sort_by { |recruit| [ -(recruit.star_rating || 0), recruit.national_rank || Float::INFINITY, recruit.last_name.to_s ] }
-                  .map { |recruit| recruit_json(recruit, college_season) }
+    commitments = new_commitments.fetch(college_season.college_id, [])
+    keys = commitments.map(&:prospect_key).to_set
+    ranks = commitments.filter_map(&:national_rank).to_set # a signing logged by hand has no key
+    signed = college_season.signed_recruits.select do |recruit|
+      week_ids.include?(recruit.week_id) && !keys.include?(recruit.dynasty_api_prospect_key) &&
+        !ranks.include?(recruit.national_rank)
+    end
+
+    (signed.map { |recruit| recruit_json(recruit, college_season) } + commitments.map { |snapshot| commitment_json(snapshot) })
+      .sort_by { |recruit| [ -(recruit[:star_rating] || 0), recruit[:national_rank] || Float::INFINITY, recruit[:name].to_s.split.last.to_s ] }
+  end
+
+  # college_id => the recruits whose commitment to that coached school first shows in a preview week. One already
+  # committed there in an earlier week was that week's news, so a verbal turning firm isn't mentioned again.
+  def new_commitments
+    @new_commitments ||= begin
+      committed = RecruitSnapshot.where(season: @season, final: false, committed_college_id: coached_college_ids.to_a)
+      first_number = @season.weeks.where(id: recruiting_preview_week_ids).minimum(:number)
+      known = committed.joins(:week).where("weeks.number < ?", first_number).pluck(:prospect_key, :committed_college_id).to_set
+      committed.where(week_id: recruiting_preview_week_ids).order(:dynasty_api_period_id).index_by(&:prospect_key).values
+               .reject { |snapshot| known.include?([ snapshot.prospect_key, snapshot.committed_college_id ]) }
+               .group_by(&:committed_college_id)
+    end
+  end
+
+  def commitment_json(snapshot)
+    status = snapshot.signed ? "signed" : (snapshot.stage == "Verbal" ? "verbal" : "committed")
+    { name: snapshot.name, position: snapshot.position, star_rating: snapshot.stars, national_rank: snapshot.national_rank, status: status }
   end
 
   def recruiting_preview_week_ids
@@ -605,6 +633,7 @@ class SeasonWeeksSerializer
     {
       name: recruit.name,
       position: recruit.position,
+      status: "signed",
       transfer: recruit.transfer,
       class_year: recruit.class_year,
       star_rating: recruit.star_rating,

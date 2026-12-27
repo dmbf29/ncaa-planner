@@ -143,7 +143,8 @@ module Podcast
         (preview_schedule_item(preview_numbers) if preview_numbers.any?),
         (preview_poll_item(preview_numbers.first) if preview_numbers.any?),
         (heisman_item(preview_numbers.first) if preview_numbers.any? && !@spec.preview_postseason),
-        (injuries_item(recap_week) unless @spec.opener?)
+        (injuries_item(recap_week) unless @spec.opener?),
+        (commitments_item(recap_week) unless @spec.opener?)
       ]
     end
 
@@ -410,6 +411,17 @@ module Podcast
       count = week ? Injury.joins(:game).where(games: { week_id: week.id }).count : 0
       item("#{label(week)} injuries", count.positive? ? "done" : "check",
            count.positive? ? "#{count} injuries registered" : "None registered (fine if nobody got hurt)", :injuries, required: false)
+    end
+
+    # The Recruitment Trail covers commitments first seen the week after the games, and is left out without a word when
+    # that week's recruits aren't synced. Bowl weeks have no such segment, and older seasons no weekly snapshots.
+    def commitments_item(week)
+      return if week.nil? || week.post_season || !RecruitSnapshot.exists?(season: @season, final: false)
+
+      following = @season.weeks.find_by(number: week.number + 1) or return
+      synced = RecruitSnapshot.exists?(season: @season, week: following)
+      item("Recruit commitments entering #{label(following)}", synced ? "done" : "missing",
+           synced ? "Synced" : "Not synced yet, so the show would have no Recruitment Trail", :sync, required: false)
     end
 
     # ---- helpers -------------------------------------------------------------------
