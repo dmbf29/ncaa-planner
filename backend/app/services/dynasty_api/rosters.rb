@@ -19,6 +19,8 @@ module DynastyApi
   #   11,674 players of 2029). Existing players' class years are never touched.
   # - Dev traits are left out on purpose: the API has every school's, but StudentSeason is what the dynasty pages read,
   #   and in the game you only know your own players' (TeamDynastySync puts them on the linked team's planner players).
+  # - Home state and hometown are saved on the Student (they never change), so they outlast his time on a roster: the
+  #   API only has current players.
   # - Ratings come as names (`throwPower`); they're saved under EA's four-letter codes (RATING_CODES), the form the
   #   `ratings` column has always had, merged over what's there so codes this API lacks (LONG) are kept.
   class Rosters
@@ -62,6 +64,11 @@ module DynastyApi
 
     def self.ratings(player)
       Array(player["ratings"]).filter_map { |name, value| [ RATING_CODES[name], value ] if RATING_CODES[name] && value.is_a?(Integer) }.to_h
+    end
+
+    # The Student columns this player's home fills; a blank from the API is left out, so it never erases a saved one.
+    def self.home(player)
+      { home_state: player["state"].presence, hometown: player["hometown"].to_s.strip.presence }.compact
     end
 
     def self.full_name(player)
@@ -119,7 +126,10 @@ module DynastyApi
     def self.commit(schools)
       StudentSeason.transaction do
         schools.sum do |school|
-          school.updates.each { |update| update[:student_season].update!(update[:changes]) }
+          school.updates.each do |update|
+            update[:student_season].update!(update[:changes])
+            update[:student_season].student.update!(update[:home])
+          end
           school.creates.each { |creation| create_player(school.college_season, creation) }
           school.college_season.refresh_nil_spend_from_players!
           school.updates.size + school.creates.size
@@ -130,6 +140,7 @@ module DynastyApi
     def self.create_player(college_season, creation)
       player = creation[:player]
       student = creation[:student] || Student.create!(first_name: player["first_name"], last_name: player["last_name"])
+      student.update!(home(player))
       student_season = student.student_seasons.find_or_initialize_by(college_season: college_season)
       student_season.assign_attributes(creation.slice(:position, :class_year))
       student_season.assign_attributes(COLUMNS.transform_values { |read| read.call(player) }.compact)
@@ -186,9 +197,10 @@ module DynastyApi
       ratings = self.class.ratings(player)
       incoming[:ratings] = (student_season.ratings || {}).merge(ratings) if ratings.any?
       changes = incoming.reject { |column, value| student_season[column] == value }
-      return school.unchanged += 1 if changes.empty?
+      home = self.class.home(player).reject { |column, value| student_season.student[column] == value }
+      return school.unchanged += 1 if changes.empty? && home.empty?
 
-      school.updates << { student_season: student_season, changes: changes }
+      school.updates << { student_season: student_season, changes: changes, home: home }
     end
 
     def plan_creation(school, player)

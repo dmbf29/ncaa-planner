@@ -35,4 +35,32 @@ namespace :dynasty_api do
     end
     puts "Saved. #{student_seasons.where.not(archetype: nil).count} of #{student_seasons.count} #{season.year} players now have an archetype."
   end
+
+  # Writes only students.home_state and hometown, matched by dynasty_api_player_key like the task above. The roster
+  # import keeps them current; this fills them in without changing anyone's ratings. A player who has left every roster
+  # isn't in the API, so his can't be filled in.
+  desc "Fill in players' home state and hometown from Dynasty API, and nothing else: rake dynasty_api:homes[YEAR] " \
+       "(default: the latest season). DRY_RUN=1 shows the counts without saving."
+  task :homes, [ :year ] => :environment do |_task, args|
+    season = args[:year] ? Season.find_by!(year: args[:year]) : Season.order(:year).last
+    homes = DynastyApi::Client.new.rosters(season.year)
+                              .to_h { |player| [ player["player_key"].to_s, DynastyApi::Rosters.home(player) ] }
+    abort "Dynasty API has no #{season.year} rosters." if homes.empty?
+
+    keyed = StudentSeason.joins(:college_season).where(college_seasons: { season_id: season.id })
+                         .where.not(dynasty_api_player_key: nil).includes(:student)
+    changes = keyed.filter_map do |student_season|
+      student = student_season.student
+      home = (homes[student_season.dynasty_api_player_key] || {}).reject { |column, value| student[column] == value }
+      [ student, home ] if home.any?
+    end
+
+    puts "#{season.year}: #{keyed.size} players with a Dynasty API key, #{changes.size} home(s) to write."
+    next if changes.empty?
+    next puts("DRY_RUN: nothing saved.") if ENV["DRY_RUN"] == "1"
+
+    Student.transaction { changes.each { |student, home| student.update!(home) } }
+    missing = keyed.map(&:student_id).uniq.size - Student.where(id: keyed.map(&:student_id)).where.not(home_state: nil).count
+    puts "Saved. #{missing} of them still have no home state (the API has none for them)."
+  end
 end
