@@ -199,6 +199,11 @@ export const fetchRoster = (dynastyId, seasonId, collegeSeasonId) =>
     .get(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/college_seasons/${collegeSeasonId}/roster`)
     .then((r) => r.data);
 
+export const fetchTeamSchedule = (dynastyId, seasonId, collegeSeasonId) =>
+  api
+    .get(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/college_seasons/${collegeSeasonId}/schedule`)
+    .then((r) => r.data);
+
 export const fetchSigningClass = (dynastyId, seasonId, collegeSeasonId) =>
   api
     .get(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/college_seasons/${collegeSeasonId}/signing_class`)

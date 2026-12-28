@@ -13,7 +13,7 @@ const CFP_ROUND_LABELS = {
   championship: "National Championship",
 };
 
-const bowlLabel = (game) => CFP_ROUND_LABELS[game.cfpRound] || game.bowlName;
+export const bowlLabel = (game) => CFP_ROUND_LABELS[game.cfpRound] || game.bowlName;
 
 function TeamName({ side }) {
   return (

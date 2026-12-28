@@ -5,6 +5,7 @@ import Card from "../components/Card";
 import { keysToSnake } from "../lib/case";
 import OverallBadge from "../components/OverallBadge";
 import ExportTeamBuilderForm from "../components/ExportTeamBuilderForm";
+import TeamSchedule from "../components/TeamSchedule";
 import { CATEGORY_LABELS, StatCategoryTable } from "../components/PlayerStatTables";
 import {
   fetchRoster,
@@ -1199,8 +1200,9 @@ function RosterPage() {
   const [showExport, setShowExport] = useState(false);
   const authed = Boolean(localStorage.getItem("jwt"));
   const [searchParams, setSearchParams] = useSearchParams();
-  const view = searchParams.get("view") === "stats" ? "stats" : "ratings";
-  const setView = (next) => setSearchParams(next === "stats" ? { view: "stats" } : {}, { replace: true });
+  const requestedView = searchParams.get("view");
+  const view = ["stats", "schedule"].includes(requestedView) ? requestedView : "ratings";
+  const setView = (next) => setSearchParams(next === "ratings" ? {} : { view: next }, { replace: true });
 
   const reload = useCallback(() => {
     setLoading(true);
@@ -1219,7 +1221,7 @@ function RosterPage() {
     <div className="mx-auto max-w-5xl">
       <PageHeader
         eyebrow={data ? `${data.collegeSeason.season.year} Season` : undefined}
-        title={data ? `${data.collegeSeason.college.name} Roster` : "Roster"}
+        title={data ? `${data.collegeSeason.college.name} ${view === "schedule" ? "Schedule" : "Roster"}` : "Roster"}
         actions={
           <>
             {authed && (
@@ -1303,6 +1305,9 @@ function RosterPage() {
           <button type="button" className={viewTabClass(view === "stats")} onClick={() => setView("stats")}>
             Stats
           </button>
+          <button type="button" className={viewTabClass(view === "schedule")} onClick={() => setView("schedule")}>
+            Schedule
+          </button>
         </div>
       )}
 
@@ -1312,6 +1317,10 @@ function RosterPage() {
           collegeId={data.collegeSeason.college.id}
           year={data.collegeSeason.season.year}
         />
+      )}
+
+      {data && view === "schedule" && (
+        <TeamSchedule key={collegeSeasonId} dynastyId={dynastyId} seasonId={seasonId} collegeSeasonId={collegeSeasonId} />
       )}
 
       {data && view === "ratings" && (

@@ -41,6 +41,11 @@ module Api
         render json: ::CollegeSeasonRosterSerializer.new(college_season).as_json
       end
 
+      def schedule
+        college_season = set_season.college_seasons.find(params[:college_season_id])
+        render json: ::CollegeSeasonScheduleSerializer.new(college_season).as_json
+      end
+
       def signing_class
         college_season = set_season.college_seasons.find(params[:college_season_id])
         render json: ::SigningClassSerializer.new(college_season).as_json
