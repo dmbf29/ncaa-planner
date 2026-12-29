@@ -21,6 +21,7 @@ class CfpRankingsRevealSerializer
   BUBBLE_SIZE = 4
   MEDIA_GAP = 3 # spots between the committee and the media poll worth talking about
   BIG_MOVE = 3
+  SOS_GAP = 15 # national spots between two schedules before one counts as tougher
   FEATURED_GAMES = 5 # week-ahead games the hosts talk through; the rest are listed in a line
   POLL_SIZE = 25
 
@@ -290,11 +291,22 @@ class CfpRankingsRevealSerializer
     "#{game[:score]} to #{who} (#{game[:site]}, #{game[:week]})"
   end
 
-  # Strength of schedule ranked among this release's Top 25 (1 = toughest), by opponents' combined winning percentage.
-  def sos_rank(id)
-    @sos_ranks ||= ranked_ids.sort_by { |rid| -resume(rid)[:opponents_win_pct] }.each_with_index.to_h { |rid, i| [ rid, i + 1 ] }
-    @sos_ranks[id]
+  # Stat ranks are national (every FBS team), not within the Top 25: "25th of 25" could be a middling schedule or one of
+  # the softest in the country. Ties share a rank.
+  def national_ids = @national_ids ||= college_seasons.keys.reject { |id| conference(id) == "FCS" || resume(id)[:games].empty? }
+
+  def national_rank(stat, id)
+    @national_values ||= Hash.new { |h, key| h[key] = national_ids.map { |team| resume(team)[key] } }
+    return nil unless national_ids.include?(id)
+
+    @national_values[stat].count { |value| value > resume(id)[stat] } + 1
   end
+
+  # Strength of schedule, by opponents' combined winning percentage (1 = toughest).
+  def sos_rank(id) = national_rank(:opponents_win_pct, id)
+
+  # Average margin of victory (1 = best).
+  def margin_rank(id) = national_rank(:average_margin, id)
 
   def team_json(id)
     cs = college_seasons[id]
@@ -314,7 +326,7 @@ class CfpRankingsRevealSerializer
       coached_by_us: cs&.coach_id.present?,
       field_status: field_status(id),
       seed: seeds.key(id),
-      resume: res.except(:head_to_head).merge(sos_rank: sos_rank(id)),
+      resume: res.except(:head_to_head).merge(sos_rank: sos_rank(id), margin_rank: margin_rank(id), national_teams: national_ids.size),
       remaining: upcoming_for(id).map { |game| upcoming_json(game, id) }
     }
   end
@@ -625,14 +637,14 @@ class CfpRankingsRevealSerializer
                ->(id, mine, theirs, other) { "more wins over teams ranked today (#{both(id, mine[:top_25_wins], other, theirs[:top_25_wins])})" })
     weigh.call(a[:top_10_wins] > b[:top_10_wins], b[:top_10_wins] > a[:top_10_wins],
                ->(id, mine, theirs, other) { "more top-10 wins (#{both(id, top_10_text(mine), other, top_10_text(theirs))})" })
-    weigh.call(sos_rank(higher).to_i < sos_rank(lower).to_i - 3, sos_rank(lower).to_i < sos_rank(higher).to_i - 3,
-               ->(id, _, _, other) { "played the tougher schedule (#{name(id)}'s is number #{sos_rank(id)} of the 25 ranked teams, #{name(other)}'s number #{sos_rank(other)})" })
+    weigh.call(sos_rank(higher).to_i < sos_rank(lower).to_i - SOS_GAP, sos_rank(lower).to_i < sos_rank(higher).to_i - SOS_GAP,
+               ->(id, _, _, other) { "played the tougher schedule (#{name(id)}'s is number #{sos_rank(id)} of #{national_ids.size} teams nationally, #{name(other)}'s number #{sos_rank(other)})" })
     weigh.call(a[:bad_losses].empty? && b[:bad_losses].any?, b[:bad_losses].empty? && a[:bad_losses].any?,
                ->(_, _, theirs, other) { "no bad loss, while #{name(other)} lost #{theirs[:bad_losses].first}" })
     weigh.call(a[:power_opponents] > b[:power_opponents] + 2, b[:power_opponents] > a[:power_opponents] + 2,
                ->(id, mine, theirs, other) { "played more power-conference opponents (#{both(id, mine[:power_opponents], other, theirs[:power_opponents])})" })
     weigh.call(a[:average_margin] > b[:average_margin] + 7, b[:average_margin] > a[:average_margin] + 7,
-               ->(id, mine, theirs, other) { "won more convincingly (average margin of victory #{both(id, "#{mine[:average_margin]} points", other, "#{theirs[:average_margin]} points")})" })
+               ->(id, mine, theirs, other) { "won more convincingly (average margin of victory #{both(id, "#{mine[:average_margin]} points (number #{margin_rank(id)} nationally)", other, "#{theirs[:average_margin]} points (number #{margin_rank(other)})")})" })
     weigh.call(conference_titles_played? && champions.value?(higher) && !champions.value?(lower),
                conference_titles_played? && champions.value?(lower) && !champions.value?(higher),
                ->(_, _, _, _) { "won its conference" })

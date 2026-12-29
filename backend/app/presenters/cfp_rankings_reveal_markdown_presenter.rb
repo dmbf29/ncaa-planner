@@ -131,7 +131,8 @@ class CfpRankingsRevealMarkdownPresenter
       "(\"three SEC teams in a row\"), count them in THE RANKINGS. \"Biggest fallers\" means teams still ranked; a team that " \
       "dropped out is a separate item.",
       "> - Say ranks and records in words (\"number seven\", \"twelve and oh\"). The opponents' winning percentage is " \
-      "backstage: say \"one of the toughest schedules in the Top 25\", never a percentage.",
+      "backstage: say \"the seventh-toughest schedule in the country\", never a percentage. Schedule and margin ranks are " \
+      "NATIONAL, out of every team in the country: never say or imply they are ranks within the Top 25.",
       ""
     ]
   end
@@ -484,9 +485,9 @@ class CfpRankingsRevealMarkdownPresenter
         "best win: #{r[:best_win] || 'none'}",
         "quality losses: #{r[:quality_losses].any? ? r[:quality_losses].join('; ') : 'none'}",
         "bad losses: #{r[:bad_losses].any? ? r[:bad_losses].join('; ') : 'none'}",
-        "schedule strength: #{sos_words(r[:sos_rank])}#{r[:fcs_games].positive? ? " (#{r[:fcs_games]} FCS opponent#{'s' if r[:fcs_games] > 1})" : ''}",
+        "schedule strength: #{sos_words(r)}#{r[:fcs_games].positive? ? " (#{r[:fcs_games]} FCS opponent#{'s' if r[:fcs_games] > 1})" : ''}",
         "games against power-conference teams: #{r[:power_opponents]}",
-        "average margin of victory (points scored minus points allowed, per game): #{r[:average_margin]} points"
+        "average margin of victory (points scored minus points allowed, per game): #{r[:average_margin]} points#{" (number #{r[:margin_rank]} of #{r[:national_teams]} teams nationally)" if r[:margin_rank]}"
       ]
       lines << "- #{summary.join('. ')}."
       r[:games].each do |game|
@@ -497,9 +498,9 @@ class CfpRankingsRevealMarkdownPresenter
     lines << ""
   end
 
-  def sos_words(rank)
-    return "not ranked against the Top 25" unless rank
+  def sos_words(resume)
+    return "not ranked" unless resume[:sos_rank]
 
-    "number #{rank} of the 25 ranked teams (1 = toughest)"
+    "number #{resume[:sos_rank]} of #{resume[:national_teams]} teams nationally (1 = toughest)"
   end
 end
