@@ -68,7 +68,7 @@ module GameScoring
     end
 
     # This game's recordings: the attached one, or each channel's recent recordings made after its newest one attached
-    # to another game (an older one belongs to an earlier game).
+    # to another game (an older one belongs to an earlier game, unless its final score is this game's: see Inbox).
     def candidates
       @candidates ||= if attached_source
         [ recording_json(STREAMS_DIR.join("#{attached_source}.ts")) ].compact
@@ -80,12 +80,17 @@ module GameScoring
             id = "#{channel}/#{File.basename(path, '.ts')}"
             start = started_at(id)
             next if start.nil? || start < cutoff || attached_elsewhere.include?(id)
-            next if newest_other && start <= newest_other
+            next if newest_other && start <= newest_other && !final_score_matches?(path)
 
             recording_json(Pathname(path))
           end
         end.sort_by { |recording| recording[:started_at] }.reverse
       end
+    end
+
+    def final_score_matches?(path)
+      report = scout_report(Pathname(path).sub_ext(""))
+      report.present? && report["scoring"].present? && recordings_helper.matches?(report)
     end
 
     def attached_elsewhere

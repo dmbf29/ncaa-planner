@@ -10,7 +10,9 @@ module GameScoring
   # already has a box score (but no recording) whose final score matches the recording's (Recordings#matches?): then
   # it's that game, since a recording can reach the inbox after its game's box score was saved. A channel with fewer than two attached
   # games can't be learned and gets no suggestion, only the list of open games. Recordings are attached in the order they
-  # were made, so one older than the channel's newest attached recording is a game that was skipped on purpose and stays out.
+  # were made, so one older than the channel's newest attached recording is a game that was skipped on purpose and stays out,
+  # unless its final score matches a game still without a recording: after a night of streams downloaded together, the
+  # later game can be scanned and attached first.
   # `matched` says the suggestion is the final-score match (the only kind LeagueSync::Auto attaches on its own). A recording
   # shows up once its key-plays and edges scans exist (scout_watch.py runs them right after scouting).
   class Inbox
@@ -27,10 +29,12 @@ module GameScoring
       streamer_college_ids = colleges.values.compact.uniq
       open_games = open_games(attached, streamer_college_ids)
       scored_games = scored_games(streamer_college_ids)
-      recordings(attached.filter_map { |game| game.scoring_summary["source"] }).map do |recording|
+      recordings(attached.filter_map { |game| game.scoring_summary["source"] }).filter_map do |recording|
         college_id = colleges[recording[:channel]]
         report = recording.delete(:report)
         matched = college_id && scored_games.find { |game| involves?(game, college_id) && Recordings.new(game).matches?(report) }
+        next if recording.delete(:older_than_attached) && !matched
+
         suggested = matched || (college_id && open_games.find { |game| involves?(game, college_id) })
         choices = ([ matched ].compact + open_games).first(OPEN_GAMES_LIMIT)
         recording.merge(suggestion: suggested && game_json(suggested), matched: matched.present?, open_games: choices.map { |game| game_json(game) })
@@ -109,7 +113,6 @@ module GameScoring
         id = "#{File.basename(File.dirname(path))}/#{File.basename(path, '.scout.json')}"
         started_at = started_at(id)
         next if started_at.nil? || started_at < cutoff || attached_sources.include?(id)
-        next if newest_attached[id.split("/").first] && started_at < newest_attached[id.split("/").first]
         next if File.exist?(path.sub(/\.scout\.json\z/, ".scout.dismissed"))
         # the watcher reads the play-by-play log, turnovers and the game's end right after scouting (these two last);
         # attaching before that would lose them
@@ -118,7 +121,8 @@ module GameScoring
         report = JSON.parse(File.read(path))
         next if report["scoring"].blank?
 
-        { id: id, channel: id.split("/").first, started_at: started_at.iso8601, teams: report["teams"], plays: report["scoring"].size,
+        newest = newest_attached[id.split("/").first]
+        { id: id, channel: id.split("/").first, older_than_attached: newest.present? && started_at < newest, started_at: started_at.iso8601, teams: report["teams"], plays: report["scoring"].size,
           final_score: report["scoring"].last["score"], report: report }
       end
     end
