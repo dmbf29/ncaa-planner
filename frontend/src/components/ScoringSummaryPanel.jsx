@@ -13,8 +13,8 @@ const clockLead = (play) => (play.clock ? `${play.clock} ` : play.quarter > 4 ? 
 
 const playLine = (play) => {
   const clock = clockLead(play);
-  if (play.kind === "Turnover") return `${clock}${play.team} turnover`;
-  if (play.kind === "Fumble") return `${clock}${play.team} fumble (${play.lost ? "lost" : "recovered"})`;
+  if (play.kind === "Turnover") return `${clock}${play.team} ${play.interception ? "interception thrown" : "turnover"}`;
+  if (play.kind === "Fumble") return `${clock}${play.team} fumble${play.kickoff ? " on the kickoff return" : ""} (${play.lost ? "lost" : "recovered"})`;
   return `${clock}${play.team} ${play.kind.toLowerCase()}${play.extra ? ` (${play.extra})` : ""}${play.approx ? " [approximate]" : ""}`;
 };
 
@@ -23,7 +23,11 @@ const allEvents = (summary) => {
   const turnovers = summary.turnovers || [];
   if (turnovers.length === 0) return summary.plays;
   const all = [...summary.plays, ...turnovers];
-  if (all.every((event) => event.time != null)) return all.sort((a, b) => a.time - b.time);
+  if (all.every((event) => event.time != null)) {
+    // a turnover returned for a touchdown shares its play's time with the score: the turnover first
+    const order = (event) => (["Turnover", "Fumble"].includes(event.kind) ? 0 : 1);
+    return all.sort((a, b) => a.time - b.time || order(a) - order(b));
+  }
   return all.sort((a, b) => a.quarter - b.quarter || clockSeconds(b.clock) - clockSeconds(a.clock));
 };
 

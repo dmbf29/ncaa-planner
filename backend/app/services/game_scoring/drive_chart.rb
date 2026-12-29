@@ -105,6 +105,8 @@ module GameScoring
       stops = mine.select { |index| drives[index]["result"] == "turnover on downs" }
       failed = box[:fourth_down_attempts].to_i - box[:fourth_down_conversions].to_i
       missed = missed_field_goals(team)
+      # a pick or lost fumble on 4th down is a failed one in the box score too
+      failed -= mine.count { |index| drives[index]["notable"].any? { |play| play["down"] == 4 && TURNOVERS.include?(play["result"]) } }
       return if stops.size == failed
 
       if failed.zero? && missed && stops.size <= missed
@@ -119,14 +121,22 @@ module GameScoring
       return if box[:turnovers].blank?
 
       lost = mine.select { |index| TURNOVERS.include?(drives[index]["result"]) }
-      if lost.size == box[:turnovers].to_i
+      # a kick-off return the team fumbled away isn't a drive, but the box score counts it
+      on_kickoffs = Array(@summary["turnovers"]).count { |event| event["team"] == team && event["kickoff"] }
+      seen = lost.size + on_kickoffs
+      if seen == box[:turnovers].to_i
+        fumbles = on_kickoffs + lost.count { |index| drives[index]["result"] == "fumble lost" }
         kind = if box[:fumbles_lost].to_i.zero? then "interception"
         elsif box[:interceptions_thrown].to_i.zero? then "fumble lost"
         end
-        lost.each { |index| labels[index] = turnover_label(drives[index]["result"], kind) }
+        lost.each do |index|
+          result = drives[index]["result"]
+          other = "interception" if result != "fumble lost" && fumbles == box[:fumbles_lost].to_i
+          labels[index] = turnover_label(result, kind || other)
+        end
       else
         lost.each { |index| labels[index] = "#{turnover_label(drives[index]['result'], nil)}?" }
-        notes << "the box score has #{team} losing #{box[:turnovers]} turnover#{'s' unless box[:turnovers].to_i == 1}; the broadcast shows #{lost.size}."
+        notes << "the box score has #{team} losing #{box[:turnovers]} turnover#{'s' unless box[:turnovers].to_i == 1}; the broadcast shows #{seen}."
       end
     end
 
@@ -185,6 +195,7 @@ module GameScoring
         case play["result"]
         when "first down" then "converted #{down}#{" for #{yards} yards" if yards}"
         when "touchdown" then "touchdown on #{down}#{" (#{yards} yards)" if yards}"
+        when *TURNOVERS then "lost the ball on #{down}"
         else "stopped on #{down}"
         end
       elsif play["result"] == "touchdown"

@@ -25,8 +25,8 @@ module GameScoring
 
     def line(summary, play)
       case play["kind"]
-      when "Turnover" then "#{lead(play)}#{play['team']} turnover#{score_suffix(summary, play)}"
-      when "Fumble" then "#{lead(play)}#{play['team']} fumble (#{play['lost'] ? 'lost' : 'recovered'})#{score_suffix(summary, play)}"
+      when "Turnover" then "#{lead(play)}#{play['team']} #{play['interception'] ? 'interception thrown' : 'turnover'}#{score_suffix(summary, play)}"
+      when "Fumble" then "#{lead(play)}#{play['team']} fumble#{' on the kickoff return' if play['kickoff']} (#{play['lost'] ? 'lost' : 'recovered'})#{score_suffix(summary, play)}"
       else
         extra = " (#{play['extra']})" if play["extra"]
         approx = " [approximate]" if play["approx"]

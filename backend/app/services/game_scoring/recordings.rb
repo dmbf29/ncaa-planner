@@ -76,11 +76,11 @@ module GameScoring
         plays = log.scoring.map { |play| play.except("end") }
         final_touchdown = walk_off_play(report, log, home_is_left) if walk_off(report)
         plays << final_touchdown if final_touchdown
-        summary.merge("play_log" => true, "verified" => log_verified?(plays), "plays" => plays, "turnovers" => log.turnovers.map { |event| event.except("end") },
+        summary.merge("play_log" => true, "verified" => log_verified?(plays), "plays" => plays, "turnovers" => name_interceptions(log.turnovers.map { |event| event.except("end") }),
                       "drives" => drives(log, final_touchdown), "drives_complete" => log.complete?)
       else
         summary.merge("plays" => [ *report["scoring"].map { |play| play_json(play, home_is_left) }, (walk_off_play(report, nil, home_is_left) if walk_off(report)) ].compact,
-                      "turnovers" => Turnovers.new(@game, report, STREAMS_DIR.join("#{recording_id}.keyplays.json"), home_is_left).call)
+                      "turnovers" => name_interceptions(Turnovers.new(@game, report, STREAMS_DIR.join("#{recording_id}.keyplays.json"), home_is_left).call))
       end
     end
 
@@ -112,6 +112,22 @@ module GameScoring
     end
 
     private
+
+    # Marks each "Turnover" the box score proves was an interception: the team's lost fumbles are all accounted for by
+    # events with a FUMBLE label or on a kick-off, and it threw at least as many picks as there are turnovers left.
+    def name_interceptions(events)
+      events.group_by { |event| event["team"] }.each do |team, mine|
+        box = @game.college_game_stats.find { |stat| stat.college.name == team }
+        next unless box&.interceptions_thrown && box.fumbles_lost
+
+        unnamed = mine.select { |event| event["kind"] == "Turnover" }
+        fumbles = mine.count { |event| event["kind"] == "Fumble" && event["lost"] }
+        next unless fumbles == box.fumbles_lost && unnamed.size <= box.interceptions_thrown
+
+        unnamed.each { |event| event["interception"] = true }
+      end
+      events
+    end
 
     # Another game this season of either college with a box score, no recording, and the recording's final score.
     def matching_scored_game(report)

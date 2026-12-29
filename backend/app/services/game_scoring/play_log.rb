@@ -77,13 +77,16 @@ module GameScoring
     end
 
     # Interceptions and lost fumbles, by the team that gave the ball up. The reader can't always tell an interception from
-    # a missed 4th-down snap, so anything without a FUMBLE label is just a "Turnover".
+    # a missed 4th-down snap, so anything without a FUMBLE label is just a "Turnover" (GameScoring::Recordings names the
+    # interceptions from the box score). A kick-off is under the kicking team, so there the other team lost it.
     def turnovers
-      plays.select { |play| play["kind"] == "scrimmage" && TURNOVER_RESULTS.include?(play["result"]) && play["side"] }.map do |play|
+      plays.select { |play| %w[scrimmage kickoff].include?(play["kind"]) && TURNOVER_RESULTS.include?(play["result"]) && play["side"] }.map do |play|
+        kickoff = play["kind"] == "kickoff"
+        side = kickoff ? 1 - side_index(play["side"]) : side_index(play["side"])
         fumble = play["result"] == "fumble lost" || Array(play["flags"]).include?("fumble")
         before = play["score_before"]
         { "time" => play["snap"], "end" => play["end"], "quarter" => play["quarter"], "clock" => play["clock"],
-          "team" => team(side_index(play["side"])), "kind" => fumble ? "Fumble" : "Turnover", "lost" => (true if fumble),
+          "team" => team(side), "kind" => fumble ? "Fumble" : "Turnover", "lost" => (true if fumble), "kickoff" => (true if kickoff),
           "home_score" => before[home_index], "away_score" => before[1 - home_index] }.compact
       end
     end
@@ -99,7 +102,9 @@ module GameScoring
         play = plays.find { |candidate| candidate["snap"] == entry["time"] }
         picked[entry["time"]] = moment(entry.merge("end" => play&.dig("end") || entry["time"]), "#{quarter(entry)} #{Formatter.line(summary, entry)}")
       end
-      turnovers.each { |event| picked[event["time"]] ||= moment(event, "#{quarter(event)} #{Formatter.line(summary, event)}") }
+      # the summary's copy of a turnover knows whether it was an interception (GameScoring::Recordings)
+      named = summary["turnovers"].to_a.index_by { |event| event["time"] }
+      turnovers.map { |event| event.merge(named[event["time"]] || {}) }.each { |event| picked[event["time"]] ||= moment(event, "#{quarter(event)} #{Formatter.line(summary, event)}") }
       tries.each { |try, label| picked[try["snap"]] ||= moment(try.merge("time" => try["snap"]), "#{quarter(try)} #{try['clock'] || '?'} #{label}") }
       plays.each do |play|
         next if picked.key?(play["snap"]) || play["kind"] != "scrimmage" || play["side"].nil?
@@ -204,7 +209,7 @@ module GameScoring
       drive["result"] = "fumble lost" if play["result"] == "interception" && Array(play["flags"]).include?("fumble")
 
       yards = nil unless yards_fit?(play, following)
-      fourth = play["down"] == 4 && (CONVERTED.include?(play["result"]) || play["result"] == "turnover on downs")
+      fourth = play["down"] == 4 && (CONVERTED.include?(play["result"]) || play["result"] == "turnover on downs" || TURNOVER_RESULTS.include?(play["result"]))
       return unless fourth || (yards && (yards >= NOTABLE_GAIN || yards <= NOTABLE_LOSS))
 
       drive["notable"] << { "quarter" => play["quarter"], "clock" => play["clock"], "down" => play["down"],

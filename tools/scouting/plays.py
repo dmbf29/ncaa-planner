@@ -58,6 +58,12 @@ SPOT = re.compile(r"^([^\d\s]?)\s*(\d{1,2})\s*([^\d\s]?)$")
 MAX_PLAY = 20  # seconds a play clock may hold before it's a timeout, injury or review rather than a play
 CONTEXT = 8  # seconds before a snap the situation is read from
 GAP_LOOKBACK = 60  # seconds a snap may look back across a board-less gap (pause, timeout) for the countdown before it
+# The board's ball marker jumps to the other team at the kick on a punt (2-4 s after the snap in ~290 of them), but only at
+# the catch on an interception. Checked on video and box scores 2026-12-29: 8 of the 9 4th-down "punts" that flipped at 4.5 s
+# or later were passes or runs (one real punt did too): a pick when it flipped mid-play, a stop on downs at the whistle.
+LATE_FLIP = 4.5
+ONSIDE_SPOT = 40  # a kicking team that has the ball further than this from the goal may have recovered its own onside kick
+KICKOFF_NEXT = 90  # seconds: a snap later than this after a kick-off may not be the first one, so it doesn't say who got the ball
 PUNT_HOLD = 8  # seconds: a punt holds the play clock 7.5-10.5 s (flight and return); a 4th-down run or pass 3.5-7 s
 
 
@@ -411,6 +417,7 @@ def build(tape):
             nxt, until = None, gap
         p["after_labels"] = sorted({lb for f in frames if p["snap"] <= f["t"] < until for lb in f.get("labels", [])})
         p["score_after"] = [score_at(tr, until - 0.5) for tr in tracks]
+        p["flip"] = flip_time(frames, p)
         p["next"] = {key: nxt.get(key) for key in ("snap", "side", "down", "dist", "ytg", "spot", "labels")} if nxt else None
         if not nxt and {"FUMBLE", "INTERCEPTION"} & set(p["after_labels"]):
             # the game's last play (an overtime fumble) has no next snap to say who has the ball: the board's ball spot
@@ -426,6 +433,14 @@ def build(tape):
     teams = team_names(tape["frames"])
     return {"file": tape["file"], "fps": tape["fps"], "duration_s": tape["duration_s"], "teams": teams,
             "score_timeline": [[[t, v] for t, v in tr] for tr in tracks], "plays": [public(p) for p in plays]}
+
+
+def flip_time(frames, p):
+    """Seconds from the snap until the ball marker is on the other team's side (two readings in a row), or None."""
+    if not p.get("side"):
+        return None
+    seen = [f for f in frames if p["snap"] <= f["t"] < p["end"] + 4 and f.get("side")]
+    return next((a["t"] - p["snap"] for a, b in zip(seen, seen[1:]) if p["side"] not in (a["side"], b["side"])), None)
 
 
 def fill_quarters(plays):
@@ -537,6 +552,11 @@ def classify(p):
         return
     if "KICKOFF" in labels and p.get("down") is None:
         p["kind"] = "kickoff"
+        # the kicking team (p["side"]) scored on it, or has the ball deep in the other half: the returner lost it
+        kept = nxt.get("side") == p["side"] and nxt.get("down") and nxt["snap"] - p["snap"] <= KICKOFF_NEXT \
+            and nxt.get("ytg") is not None and nxt["ytg"] <= ONSIDE_SPOT and gained == [0, 0]
+        if side_idx is not None and (gained[side_idx] >= 6 or kept):
+            p["result"] = "fumble lost"
         return
     # the PAT label isn't always read before the kick (an overtime extra point showed only PAT GOOD, after it)
     if p.get("down") is None and ({"PAT", "2PT"} & labels or {"PAT GOOD", "NO GOOD"} & set(p["after_labels"])):
@@ -557,6 +577,7 @@ def classify(p):
     for lb in ("FUMBLE", "SACK", "INTERCEPTION", "PENALTY"):
         if lb in after:
             flags.append(lb.lower())
+    late_flip = p["down"] == 4 and p.get("flip") is not None and p["flip"] >= LATE_FLIP  # the ball was never kicked
     result = None
     if off is not None and gained[off] >= 6 or (off is not None and next_is_pat and nxt.get("side") == p["side"] and gained[off] == 0 and "TOUCHDOWN" in after):
         result = "touchdown"
@@ -564,7 +585,7 @@ def classify(p):
         result = "field goal"
     elif defn is not None and gained[defn] >= 6:
         # on 4th down with the clock held as long as a kick takes, it's a punt returned (or blocked) for a score
-        result = "punt return touchdown" if p["down"] == 4 and p["held"] >= PUNT_HOLD else "defensive touchdown"
+        result = "punt return touchdown" if p["down"] == 4 and p["held"] >= PUNT_HOLD and not late_flip else "defensive touchdown"
     elif defn is not None and gained[defn] == 2:
         result = "safety"
     elif p["down"] == 4 and next_is_kick and p["held"] >= PUNT_HOLD:
@@ -590,6 +611,8 @@ def classify(p):
             same_spot = same_spot and not mirrored
             if same_spot:
                 result = "turnover on downs"
+            elif late_flip:
+                result = "interception" if p["flip"] < p["held"] else "turnover on downs"
             elif (moved is not None and moved >= 15) or touchback or p["held"] >= PUNT_HOLD or (ytg is not None and ytg > 45 and moved is None):
                 result = "punt"
             else:

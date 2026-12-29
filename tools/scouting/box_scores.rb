@@ -2,7 +2,7 @@
 #
 #   cd backend && bin/rails runner ../tools/scouting/box_scores.rb   (writes streams/.box_scores.json)
 #
-# One entry per game: its recording (streams/<id>.ts), which scoreboard side is the home team, and both teams' box score
+# One entry per game: its recording (by its tape, which outlives the video), which scoreboard side is the home team, and both teams' box score
 # lines (left first, as the scoreboard shows them).
 FIELDS = %w[final_score total_plays rushes passing_attempts first_downs total_offense third_down_attempts third_down_conversions
             fourth_down_attempts fourth_down_conversions punts turnovers fumbles_lost interceptions_thrown penalties
@@ -10,7 +10,7 @@ FIELDS = %w[final_score total_plays rushes passing_attempts first_downs total_of
 
 games = Game.where.not(scoring_summary: nil).includes(:college_game_stats, :home_college, :away_college).filter_map do |game|
   source = game.scoring_summary["source"]
-  next unless source && File.exist?(GameScoring::Recordings::STREAMS_DIR.join("#{source}.ts"))
+  next unless source && File.exist?(GameScoring::Recordings::STREAMS_DIR.join("#{source}.tape.json.gz"))
 
   stats = game.college_game_stats.index_by(&:college_id)
   home, away = stats.values_at(game.home_college_id, game.away_college_id)

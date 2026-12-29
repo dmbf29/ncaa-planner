@@ -36,6 +36,8 @@ TURNOVERS = ("interception", "fumble lost")
 def tally(log, side):
     mine = [p for p in log["plays"] if p["kind"] == "scrimmage" and p.get("side") == side]
     offense = [p for p in mine if p.get("result") not in KICKS]
+    # a kick-off the returner lost is under the kicking team's side
+    kickoffs_lost = sum(1 for p in log["plays"] if p["kind"] == "kickoff" and p.get("result") == "fumble lost" and p.get("side") not in (side, None))
     third = [p for p in mine if p.get("down") == 3 and p.get("result") != "penalty"]
     fourth = [p for p in mine if p.get("down") == 4 and p.get("result") not in KICKS]
     scores = log["score_timeline"][0 if side == "L" else 1]
@@ -45,7 +47,7 @@ def tally(log, side):
         "punts": sum(1 for p in mine if p.get("result") in ("punt", "punt return touchdown")),
         "3rd": (len(third), sum(1 for p in third if p.get("result") in CONVERTED)),
         "4th": (len(fourth), sum(1 for p in fourth if p.get("result") in CONVERTED)),
-        "TO": sum(1 for p in mine if p.get("result") in TURNOVERS or p.get("result") == "defensive touchdown"),
+        "TO": sum(1 for p in mine if p.get("result") in TURNOVERS or p.get("result") == "defensive touchdown") + kickoffs_lost,
     }
 
 
