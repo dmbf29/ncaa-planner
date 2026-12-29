@@ -657,15 +657,16 @@ class BigGameBreakdownSerializer
   # Who's worth watching besides the quarterback (he gets his own segment, see quarterback_json). Once a team's box
   # scores are all on file and it has played a couple of games, that's who has actually produced: the leading
   # rusher, the top two receivers, and the sack, tackle and interception leaders. Otherwise, and to fill any gap, the
-  # best-rated players.
+  # best-rated players. Nobody who's out for this game: the injury list has him, and the next man moves up.
   KEY_OFFENSE_COUNT = 3
   KEY_DEFENSE_COUNT = 3
   MIN_GAMES_FOR_PRODUCTION_LEADERS = 2
 
   def key_players_json(college_season)
     leaders = production_leaders(college_season)
-    rated_offense = college_season.best_offensive_players(limit: 5).reject { |player| player.position == "QB" }
-    rated_defense = college_season.best_defensive_players(limit: KEY_DEFENSE_COUNT)
+    out = out_ids(college_season)
+    rated_offense = college_season.best_offensive_players(limit: 5 + out.size).reject { |player| player.position == "QB" || out.include?(player.id) }
+    rated_defense = college_season.best_defensive_players(limit: KEY_DEFENSE_COUNT + out.size).reject { |player| out.include?(player.id) }
     {
       offense: (leaders[:offense] + rated_offense).uniq.first(KEY_OFFENSE_COUNT).map { |player| player_json(player) },
       defense: (leaders[:defense] + rated_defense).uniq.first(KEY_DEFENSE_COUNT).map { |player| player_json(player) }
@@ -677,7 +678,7 @@ class BigGameBreakdownSerializer
     return { offense: [], defense: [] } unless full_stats?(college_id) && results_for(college_id).size >= MIN_GAMES_FOR_PRODUCTION_LEADERS
 
     totals = season_rows_by_student_season(college_season).transform_values { |rows| PlayerStatTotals.call(rows) }
-    roster = college_season.student_seasons.includes(:student).index_by(&:id)
+    roster = college_season.student_seasons.includes(:student).index_by(&:id).except(*out_ids(college_season))
     top = lambda do |column, count, &filter|
       totals.select { |id, total| total[column].to_f.positive? && roster[id] && (filter.nil? || filter.call(roster[id])) }
             .sort_by { |_id, total| -total[column].to_f }.first(count).map { |id, _total| roster[id] }
@@ -879,6 +880,13 @@ class BigGameBreakdownSerializer
     student_season.injuries.any? { |injury| injury.active_as_of?(previous_week) && injury_status(injury) != "returning_this_game" }
   end
 
+  # Ids of the team's players who are out for this game.
+  def out_ids(college_season)
+    (@out_ids ||= {})[college_season.id] ||= college_season.student_seasons.where(id: Injury.select(:student_season_id))
+                                                           .includes(injuries: { game: :week })
+                                                           .select { |player| out_for_this_game?(player) }.map(&:id)
+  end
+
   # Players hurt as of the previous week's games: the injury that matters for
   # this game is either "out for it" or "back for it".
   def injuries_json(college_season)
@@ -904,6 +912,7 @@ class BigGameBreakdownSerializer
       starter: depth.first&.id == student_season.id,
       description: injury.description,
       status: injury_status(injury),
+      season_stats: season_stats_for(student_season),
       replacement: replacement && { name: replacement.student.name, overall: replacement.overall }
     }
   end

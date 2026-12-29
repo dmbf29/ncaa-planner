@@ -760,7 +760,8 @@ class BigGameBreakdownMarkdownPresenter
                "returning_this_game" => "RETURNING this week" }.fetch(injury[:status])
     role = injury[:starter] ? "starter" : "backup"
     replacement = injury[:replacement] ? "; next up is #{injury[:replacement][:name]} (backstage #{injury[:replacement][:overall]})" : ""
-    "#{injury[:name]} (#{injury[:position]}, #{role}, backstage #{injury[:overall]}) — #{injury[:description]}, #{status}#{replacement}"
+    stats = stat_text(injury[:season_stats]) # what the team is missing: he isn't among its players to watch
+    "#{injury[:name]} (#{injury[:position]}, #{role}, backstage #{injury[:overall]}) — #{injury[:description]}, #{status}#{"; his season: #{stats}" if stats.present?}#{replacement}"
   end
 
   # ---- quarterback duel ----------------------------------------------------------
