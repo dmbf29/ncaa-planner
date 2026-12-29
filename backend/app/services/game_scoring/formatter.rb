@@ -11,10 +11,10 @@ module GameScoring
       end
     end
 
-    # Scores, turnovers and onside kicks together, in the order they happened (older summaries have no video times: score order, then
+    # Scores, turnovers, onside kicks and the other key plays (PlayLog#key_plays) together, in the order they happened (older summaries have no video times: score order, then
     # turnovers by clock).
     def events(summary)
-      others = summary["turnovers"].to_a + summary["onside_kicks"].to_a
+      others = summary["turnovers"].to_a + summary["onside_kicks"].to_a + summary["key_plays"].to_a
       return summary["plays"] if others.empty?
 
       all = summary["plays"] + others
@@ -25,6 +25,8 @@ module GameScoring
     end
 
     def line(summary, play)
+      return "#{lead(play)}#{play['text']}#{score_suffix(summary, play)}" if play["text"]
+
       case play["kind"]
       when "Turnover" then "#{lead(play)}#{play['team']} #{play['interception'] ? 'interception thrown' : 'turnover'}#{score_suffix(summary, play)}"
       when "Onside kick" then "#{lead(play)}#{play['team']} onside kick (recovered by #{play['recovered_by']})#{score_suffix(summary, play)}"

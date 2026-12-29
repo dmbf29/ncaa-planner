@@ -13,15 +13,16 @@ const clockLead = (play) => (play.clock ? `${play.clock} ` : play.quarter > 4 ? 
 
 const playLine = (play) => {
   const clock = clockLead(play);
+  if (play.text) return `${clock}${play.text}`;
   if (play.kind === "Turnover") return `${clock}${play.team} ${play.interception ? "interception thrown" : "turnover"}`;
   if (play.kind === "Onside kick") return `${clock}${play.team} onside kick (recovered by ${play.recoveredBy})`;
   if (play.kind === "Fumble") return `${clock}${play.team} fumble${play.kickoff ? " on the kickoff return" : ""} (${play.lost ? "lost" : "recovered"})`;
   return `${clock}${play.team} ${play.kind.toLowerCase()}${play.extra ? ` (${play.extra})` : ""}${play.approx ? " [approximate]" : ""}`;
 };
 
-// Scores, turnovers and onside kicks in the order they happened. Summaries attached before turnovers were read have no video times.
+// Scores, turnovers, onside kicks and other key plays in the order they happened. Summaries attached before turnovers were read have no video times.
 const allEvents = (summary) => {
-  const others = [...(summary.turnovers || []), ...(summary.onsideKicks || [])];
+  const others = [...(summary.turnovers || []), ...(summary.onsideKicks || []), ...(summary.keyPlays || [])];
   if (others.length === 0) return summary.plays;
   const all = [...summary.plays, ...others];
   if (all.every((event) => event.time != null)) {

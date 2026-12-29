@@ -108,6 +108,25 @@ module GameScoring
       end
     end
 
+    # A gain this long is a game event of its own (BIG_PLAY is enough for a highlight clip).
+    KEY_GAIN = 40
+
+    # The other plays that swung the game: turnovers on downs, missed field goals, 4th-down conversions that mattered (in
+    # the 4th quarter or overtime, or on a drive that ended in a touchdown) and gains of KEY_GAIN+ yards. A play that
+    # scored is left out, since the score is already an event. "text" is the whole line after the clock.
+    def key_plays
+      plays.each_with_index.filter_map do |play, index|
+        next unless play["kind"] == "scrimmage" && play["side"]
+
+        kind, text = key_play(play, index)
+        next unless kind
+
+        before = play["score_before"]
+        { "time" => play["snap"], "quarter" => play["quarter"], "clock" => play["clock"], "team" => offense(play), "kind" => kind,
+          "text" => text, "home_score" => before[home_index], "away_score" => before[1 - home_index] }.compact
+      end
+    end
+
     # The plays a highlights video shows: every score, turnover and onside kick, every try that isn't a made extra point (2-point tries
     # and missed kicks), every 4th-down conversion or stop, and every gain of BIG_PLAY yards or more. Each is { time:, lead:, tail:, label: } (seconds of video around the snap) for
     # Highlights::Builder; `label` is a Formatter line for scores and turnovers, so the chapters read like the summary.
@@ -382,6 +401,44 @@ module GameScoring
         [ (box.fourth_down_attempts - box.fourth_down_conversions.to_i if box&.fourth_down_attempts),
           kicks.sum { |stat| stat.kicking_fga.to_i - stat.kicking_fgm.to_i } ]
       end
+    end
+
+    # [kind, line] when this play is one of #key_plays.
+    def key_play(play, index)
+      if play["down"] == 4 && play["result"] == "turnover on downs"
+        distance = "4th & #{play['dist'].is_a?(Integer) ? play['dist'] : play['dist'].to_s.capitalize}"
+        case stop_or_kick(play)
+        when :kick then [ "Missed field goal", "#{offense(play)} misses a #{play['ytg'].to_i + KICK_DISTANCE}-yard field goal" ]
+        when :unclear then [ "Turnover on downs", "#{offense(play)} comes up empty on #{distance}#{field_position(play)}" ]
+        else [ "Turnover on downs", "#{offense(play)} stopped on #{distance}#{field_position(play)}" ]
+        end
+      elsif play["down"] == 4 && play["result"] == "first down" && (play["quarter"].to_i >= 4 || touchdown_drive?(index))
+        [ "4th-down conversion", "#{fourth_down_label(play)}#{field_position(play)}" ]
+      elsif [ "first down", "short" ].include?(play["result"]) && play["yards"].to_i >= KEY_GAIN && yards_fit?(play, plays[index + 1])
+        [ "Big play", "#{big_play_label(play)}#{" to the #{opponent(play)} #{play['ytg'] - play['yards']}" if play['ytg'].to_i > play['yards']}" ]
+      end
+    end
+
+    # Whether the possession this play belongs to ended in a touchdown.
+    def touchdown_drive?(index)
+      plays[index + 1..].each do |play|
+        return false unless play["kind"] == "scrimmage" && play["side"] == plays[index]["side"]
+        return play["result"] == "touchdown" if DRIVE_RESULTS.include?(play["result"])
+      end
+      false
+    end
+
+    def opponent(play)
+      team(1 - side_index(play["side"]))
+    end
+
+    # " at its own 34", " at the LSU 30", " at midfield"
+    def field_position(play)
+      ytg = play["ytg"].to_i
+      return "" unless ytg.between?(1, 99)
+      return " at midfield" if ytg == 50
+
+      ytg > 50 ? " at its own #{100 - ytg}" : " at the #{opponent(play)} #{ytg}"
     end
 
     def big_play_label(play)

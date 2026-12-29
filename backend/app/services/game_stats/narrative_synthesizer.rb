@@ -160,6 +160,7 @@ module GameStats
         Game events in order (from the game broadcast; clock times are approximate; it says who scored#{" or gave the ball away" if turnovers}
         and the kind of #{turnovers ? "event" : "score"}, not how it happened — don't invent the play behind a score#{" or a turnover" if turnovers}.
         #{"An event that only says turnover is an interception or a lost fumble; the team totals below say how many of each. A fumble marked recovered did not change possession." if turnovers}
+        #{"A team that \"comes up empty\" on 4th down was stopped, or missed a kick, or punted: the broadcast can't tell, so don't say which." if scoring_summary["key_plays"].to_a.any? { |play| play["text"].include?("comes up empty") }}
         #{GameScoring::Formatter.text(scoring_summary)}
 
       SECTION

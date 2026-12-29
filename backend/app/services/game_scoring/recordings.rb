@@ -78,6 +78,7 @@ module GameScoring
         plays << final_touchdown if final_touchdown
         summary.merge("play_log" => true, "verified" => log_verified?(plays), "plays" => plays, "turnovers" => name_interceptions(log.turnovers.map { |event| event.except("end") }),
                       "onside_kicks" => log.onside_kicks.map { |event| event.except("end") },
+                      "key_plays" => log.key_plays,
                       "drives" => drives(log, final_touchdown), "drives_complete" => log.complete?)
       else
         summary.merge("plays" => [ *report["scoring"].map { |play| play_json(play, home_is_left) }, (walk_off_play(report, nil, home_is_left) if walk_off(report)) ].compact,
