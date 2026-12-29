@@ -11,12 +11,13 @@ module GameScoring
       end
     end
 
-    # Scores and turnovers together, in the order they happened (older summaries have no video times: score order, then
+    # Scores, turnovers and onside kicks together, in the order they happened (older summaries have no video times: score order, then
     # turnovers by clock).
     def events(summary)
-      return summary["plays"] if summary["turnovers"].blank?
+      others = summary["turnovers"].to_a + summary["onside_kicks"].to_a
+      return summary["plays"] if others.empty?
 
-      all = summary["plays"] + summary["turnovers"]
+      all = summary["plays"] + others
       # a turnover returned for a touchdown shares its play's time with the score: the turnover first
       return all.sort_by { |event| [ event["time"], %w[Turnover Fumble].include?(event["kind"]) ? 0 : 1 ] } if all.all? { |event| event["time"] }
 
@@ -26,6 +27,7 @@ module GameScoring
     def line(summary, play)
       case play["kind"]
       when "Turnover" then "#{lead(play)}#{play['team']} #{play['interception'] ? 'interception thrown' : 'turnover'}#{score_suffix(summary, play)}"
+      when "Onside kick" then "#{lead(play)}#{play['team']} onside kick (recovered by #{play['recovered_by']})#{score_suffix(summary, play)}"
       when "Fumble" then "#{lead(play)}#{play['team']} fumble#{' on the kickoff return' if play['kickoff']} (#{play['lost'] ? 'lost' : 'recovered'})#{score_suffix(summary, play)}"
       else
         extra = " (#{play['extra']})" if play["extra"]

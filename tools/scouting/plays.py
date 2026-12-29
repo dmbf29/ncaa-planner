@@ -65,6 +65,11 @@ GAP_LOOKBACK = 60  # seconds a snap may look back across a board-less gap (pause
 # or later were passes or runs (one real punt did too): a pick when it flipped mid-play, a stop on downs at the whistle.
 LATE_FLIP = 4.5
 ONSIDE_SPOT = 40  # a kicking team that has the ball further than this from the goal may have recovered its own onside kick
+# An onside kick shows only KICKOFF too, but it's over at once and the next snap is near midfield: 1.5-5 s from the ball
+# marker moving to the end, with the receiving team 36-49 yards from the goal (17 of ~620 kick-offs, the 5 with video all
+# onside, 2026-12-29). A normal return that reaches midfield takes 9 s or more.
+ONSIDE_HOLD = 5
+ONSIDE_YTG = (35, 55)
 KICKOFF_NEXT = 90  # seconds: a snap later than this after a kick-off may not be the first one, so it doesn't say who got the ball
 PUNT_HOLD = 8  # seconds: a punt holds the play clock 7.5-10.5 s (flight and return); a 4th-down run or pass 3.5-7 s
 
@@ -559,6 +564,10 @@ def classify(p):
             and nxt.get("ytg") is not None and nxt["ytg"] <= ONSIDE_SPOT and gained == [0, 0]
         if side_idx is not None and (gained[side_idx] >= 6 or kept):
             p["result"] = "fumble lost"
+        elif gained == [0, 0] and nxt.get("down") == 1 and nxt.get("side") and p["side"] and nxt.get("ytg") is not None \
+                and nxt["snap"] - p["snap"] <= KICKOFF_NEXT and p["held"] <= ONSIDE_HOLD and ONSIDE_YTG[0] <= nxt["ytg"] <= ONSIDE_YTG[1]:
+            # none recovered by the kicking team has been recorded yet, so that half is untested
+            p["result"] = "onside kick recovered" if nxt["side"] == p["side"] else "onside kick"
         return
     # the PAT label isn't always read before the kick (an overtime extra point showed only PAT GOOD, after it)
     if p.get("down") is None and ({"PAT", "2PT"} & labels or {"PAT GOOD", "NO GOOD"} & set(p["after_labels"])):

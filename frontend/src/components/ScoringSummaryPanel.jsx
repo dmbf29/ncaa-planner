@@ -14,15 +14,16 @@ const clockLead = (play) => (play.clock ? `${play.clock} ` : play.quarter > 4 ? 
 const playLine = (play) => {
   const clock = clockLead(play);
   if (play.kind === "Turnover") return `${clock}${play.team} ${play.interception ? "interception thrown" : "turnover"}`;
+  if (play.kind === "Onside kick") return `${clock}${play.team} onside kick (recovered by ${play.recoveredBy})`;
   if (play.kind === "Fumble") return `${clock}${play.team} fumble${play.kickoff ? " on the kickoff return" : ""} (${play.lost ? "lost" : "recovered"})`;
   return `${clock}${play.team} ${play.kind.toLowerCase()}${play.extra ? ` (${play.extra})` : ""}${play.approx ? " [approximate]" : ""}`;
 };
 
-// Scores and turnovers in the order they happened. Summaries attached before turnovers were read have no video times.
+// Scores, turnovers and onside kicks in the order they happened. Summaries attached before turnovers were read have no video times.
 const allEvents = (summary) => {
-  const turnovers = summary.turnovers || [];
-  if (turnovers.length === 0) return summary.plays;
-  const all = [...summary.plays, ...turnovers];
+  const others = [...(summary.turnovers || []), ...(summary.onsideKicks || [])];
+  if (others.length === 0) return summary.plays;
+  const all = [...summary.plays, ...others];
   if (all.every((event) => event.time != null)) {
     // a turnover returned for a touchdown shares its play's time with the score: the turnover first
     const order = (event) => (["Turnover", "Fumble"].includes(event.kind) ? 0 : 1);

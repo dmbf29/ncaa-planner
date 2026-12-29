@@ -91,7 +91,24 @@ module GameScoring
       end
     end
 
-    # The plays a highlights video shows: every score and turnover, every try that isn't a made extra point (2-point tries
+    ONSIDE_RESULTS = { "onside kick" => false, "onside kick recovered" => true }.freeze
+    # The log's time for an onside kick is when the ball was recovered (the scoreboard's ball marker moves then), a second
+    # or two after the kick, so its clip starts earlier.
+    ONSIDE_LEAD = 6
+
+    # Onside kicks, by the kicking team ("recovered": whether it got the ball back).
+    def onside_kicks
+      plays.select { |play| play["kind"] == "kickoff" && ONSIDE_RESULTS.key?(play["result"]) && play["side"] }.map do |play|
+        before = play["score_before"]
+        side = side_index(play["side"])
+        recovered = ONSIDE_RESULTS[play["result"]]
+        { "time" => play["snap"], "end" => play["end"], "quarter" => play["quarter"], "clock" => play["clock"],
+          "team" => team(side), "kind" => "Onside kick", "recovered" => recovered, "recovered_by" => team(recovered ? side : 1 - side),
+          "home_score" => before[home_index], "away_score" => before[1 - home_index] }.compact
+      end
+    end
+
+    # The plays a highlights video shows: every score, turnover and onside kick, every try that isn't a made extra point (2-point tries
     # and missed kicks), every 4th-down conversion or stop, and every gain of BIG_PLAY yards or more. Each is { time:, lead:, tail:, label: } (seconds of video around the snap) for
     # Highlights::Builder; `label` is a Formatter line for scores and turnovers, so the chapters read like the summary.
     def moments(summary)
@@ -105,6 +122,7 @@ module GameScoring
       # the summary's copy of a turnover knows whether it was an interception (GameScoring::Recordings)
       named = summary["turnovers"].to_a.index_by { |event| event["time"] }
       turnovers.map { |event| event.merge(named[event["time"]] || {}) }.each { |event| picked[event["time"]] ||= moment(event, "#{quarter(event)} #{Formatter.line(summary, event)}") }
+      onside_kicks.each { |event| picked[event["time"]] ||= moment(event, "#{quarter(event)} #{Formatter.line(summary, event)}", lead: ONSIDE_LEAD) }
       tries.each { |try, label| picked[try["snap"]] ||= moment(try.merge("time" => try["snap"]), "#{quarter(try)} #{try['clock'] || '?'} #{label}") }
       plays.each do |play|
         next if picked.key?(play["snap"]) || play["kind"] != "scrimmage" || play["side"].nil?
@@ -299,9 +317,9 @@ module GameScoring
       { 0 => "no extra point", 1 => "extra point", 2 => "2-point conversion" }[points]
     end
 
-    def moment(event, label)
+    def moment(event, label, lead: LEAD)
       held = [ event["end"].to_f - event["time"].to_f, MAX_HOLD ].min
-      { time: event["time"].to_f, lead: LEAD, tail: held + after_whistle(event["time"].to_f + held), label: label }
+      { time: event["time"].to_f, lead: lead, tail: held + after_whistle(event["time"].to_f + held), label: label }
     end
 
     # How much of the AFTER_WHISTLE seconds to keep: up to the first sampled frame showing a play-call or stats menu.
