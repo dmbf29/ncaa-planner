@@ -179,7 +179,43 @@ module GameReviews
         previous = play
         entry
       end
-      { scores: scores, length: overtime? ? 4 + OVERTIME_WIDTH : 4 }
+      { scores: scores, giveaways: giveaways(overtimes.size), length: overtime? ? 4 + OVERTIME_WIDTH : 4 }
+    end
+
+    # Every time a team handed the ball over without a punt or a score, by the team that lost it: turnovers, stops on 4th
+    # down and missed field goals, with where each falls on the game clock (as in #flow). A plain "TO" is an interception
+    # or a fumble the recording couldn't tell apart; "4TH" can also be a kick it couldn't tell from a stop.
+    def giveaways(overtime_scores)
+      summary = @game.scoring_summary
+      events = Array(summary["turnovers"]).reject { |event| event["kind"] == "Fumble" && !event["lost"] } +
+        Array(summary["key_plays"]).select { |event| GIVEAWAY_PLAYS.key?(event["kind"]) }
+      events.filter_map do |event|
+        at = giveaway_position(event, overtime_scores) or next
+        label = GIVEAWAY_PLAYS[event["kind"]] || (event["kind"] == "Fumble" ? "FUM" : (event["interception"] ? "INT" : "TO"))
+        { side: event["team"] == college(:home).name ? :home : :away, label: label, at: at }
+      end.sort_by { |entry| entry[:at] }
+    end
+
+    GIVEAWAY_PLAYS = { "Turnover on downs" => "4TH", "Missed field goal" => "NO FG" }.freeze
+
+    # An event whose clock wasn't read borrows the nearest score's or giveaway's that quarter (by video time). Overtime has
+    # no clock: it goes between the overtime scores around it. nil when there's nothing to place it by.
+    def giveaway_position(event, overtime_scores)
+      if event["quarter"].to_i > 4
+        before = plays.count { |play| play["quarter"].to_i > 4 && play["time"].to_f < event["time"].to_f }
+        return 4 + OVERTIME_WIDTH * (before + 0.5) / (overtime_scores + 1)
+      end
+
+      seconds = clock_seconds(event["clock"]) || nearest_clock(event)
+      seconds && event["quarter"].to_i - (seconds.to_f / quarter_seconds)
+    end
+
+    def nearest_clock(event)
+      return nil unless event["time"]
+
+      known = (plays + Array(@game.scoring_summary["turnovers"])).select { |other| other["quarter"] == event["quarter"] && other["time"] && clock_seconds(other["clock"]) }
+      nearest = known.min_by { |other| (other["time"] - event["time"]).abs }
+      nearest && clock_seconds(nearest["clock"])
     end
 
     def clock_position(play, previous)

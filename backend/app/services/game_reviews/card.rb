@@ -10,6 +10,8 @@ module GameReviews
     HEIGHT = 1920 # the least it can be; most games come out taller
     FILE_PREFIX = "SPOILER_".freeze
     CHART = { width: 1024, height: 244, top: 26, bottom: 54, left: 104 }.freeze
+    # The strip under the chart: a heading, then a row per team that gave the ball away.
+    GIVEAWAYS = { heading: 26, row: 32, width: 50, gap: 5 }.freeze
     KINDS = { "Touchdown" => "TD", "Field goal" => "FG" }.freeze
 
     # Draws the game's card into `dir` and returns its path.
@@ -47,6 +49,33 @@ module GameReviews
         end
         { steps: steps, zero: y.(0), x: x, high: high, low: low, peaks: peaks(steps) }
       end
+    end
+
+    # [{ side:, y:, marks: [{ label:, x: (its label), at: (its moment on the chart), top: (the lead line there) }] }], a row
+    # for each team with any. Labels that would overlap are pushed apart; the line up to the chart keeps the true moment.
+    def giveaway_rows
+      @giveaway_rows ||= %i[away home].filter_map do |side|
+        marks = Array(@r[:flow][:giveaways]).select { |entry| entry[:side] == side }
+        [ side, marks ] if marks.any?
+      end.each_with_index.map do |(side, marks), index|
+        { side: side, y: CHART[:height] + GIVEAWAYS[:heading] + index * GIVEAWAYS[:row], marks: spread(marks) }
+      end
+    end
+
+    def spread(marks)
+      step = GIVEAWAYS[:width] + GIVEAWAYS[:gap]
+      half = GIVEAWAYS[:width] / 2.0
+      centers = marks.map { |mark| chart[:x].(mark[:at]) }
+      centers.each_index { |i| centers[i] = [ centers[i], i.zero? ? CHART[:left] + half : centers[i - 1] + step ].max }
+      centers.each_index.reverse_each { |i| centers[i] = [ centers[i], i == centers.size - 1 ? CHART[:width] - half - 4 : centers[i + 1] - step ].min }
+      marks.zip(centers).map do |mark, center|
+        at = chart[:x].(mark[:at])
+        { label: mark[:label], x: center.round(1), at: at, top: chart[:steps].reverse.find { |step_| step_[:from] < at }&.dig(:y) || chart[:zero] }
+      end
+    end
+
+    def chart_height
+      giveaway_rows.empty? ? CHART[:height] : CHART[:height] + GIVEAWAYS[:heading] + giveaway_rows.size * GIVEAWAYS[:row] + 4
     end
 
     # The steps worth a number: each side's biggest lead.

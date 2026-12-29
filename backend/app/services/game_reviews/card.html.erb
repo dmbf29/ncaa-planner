@@ -125,7 +125,7 @@
     <div class="box flow">
       <% if @r[:flow] -%>
       <% c = chart; w = GameReviews::Card::CHART[:width]; ht = GameReviews::Card::CHART[:height]; left = GameReviews::Card::CHART[:left] -%>
-      <svg viewBox="0 0 <%= w %> <%= ht %>">
+      <svg viewBox="0 0 <%= w %> <%= chart_height %>">
         <% quarter_labels.each do |label, from, to| -%>
         <line x1="<%= c[:x].(from) %>" x2="<%= c[:x].(from) %>" y1="0" y2="<%= ht %>" stroke="rgba(255,255,255,.12)"/>
         <text x="<%= (c[:x].(from) + c[:x].(to)) / 2 %>" y="<%= ht - 9 %>" text-anchor="middle" font-size="17" letter-spacing="2" fill="#9AA6C2"><%= label %></text>
@@ -134,6 +134,9 @@
         <rect x="<%= s[:from] %>" y="<%= [ s[:y], c[:zero] ].min %>" width="<%= (s[:to] - s[:from]).round(1) %>" height="<%= (s[:y] - c[:zero]).abs.round(1) %>" fill="var(--<%= s[:leader] %>)" opacity=".42"/>
         <% end -%>
         <line x1="<%= left %>" x2="<%= w %>" y1="<%= c[:zero] %>" y2="<%= c[:zero] %>" stroke="rgba(255,255,255,.45)" stroke-width="1.5"/>
+        <% giveaway_rows.each do |row| row[:marks].each do |m| -%>
+        <path d="M<%= m[:at] %> <%= m[:top] %> V<%= ht + 4 %> L<%= m[:x] %> <%= row[:y] %>" fill="none" stroke="var(--gold)" stroke-width="1.5" stroke-dasharray="3 4" opacity=".55"/>
+        <% end; end -%>
         <path d="M<%= left %> <%= c[:zero] %> <% c[:steps].each do |s| %>H<%= s[:from] %> V<%= s[:y] %> <% end %>H<%= w %>" fill="none" stroke="#F7F5F0" stroke-width="2.5" stroke-linejoin="round"/>
         <% c[:steps].each do |s| -%>
         <circle cx="<%= [ s[:from], w - 9 ].min %>" cy="<%= s[:y] %>" r="6.5" fill="var(--<%= s[:side] %>)" stroke="#101C38" stroke-width="2"/>
@@ -141,6 +144,15 @@
         <% c[:peaks].each do |s| end_anchor = s[:from] > w - 60 -%>
         <text x="<%= end_anchor ? s[:from] - 12 : s[:from] + 12 %>" y="<%= s[:leader] == :away ? s[:y] - 6 : s[:y] + 19 %>" <% if end_anchor %>text-anchor="end"<% end %> font-size="20" fill="#F7F5F0">+<%= s[:margin].abs %></text>
         <% end -%>
+        <% if giveaway_rows.any? -%>
+        <text x="16" y="<%= ht + 17 %>" font-size="15" letter-spacing="2" fill="#9AA6C2">GIVEAWAYS</text>
+        <% end -%>
+        <% giveaway_rows.each do |row| bw = GameReviews::Card::GIVEAWAYS[:width] -%>
+        <text x="16" y="<%= row[:y] + 20 %>" font-size="19" letter-spacing="1" fill="#F7F5F0"><%= h(side_abbrev(row[:side])) %></text>
+        <% row[:marks].each do |m| -%>
+        <rect x="<%= m[:x] - bw / 2 %>" y="<%= row[:y] %>" width="<%= bw %>" height="26" rx="4" fill="#101C38" stroke="var(--<%= row[:side] %>)" stroke-width="2.5"/>
+        <text x="<%= m[:x] %>" y="<%= row[:y] + 19 %>" text-anchor="middle" font-size="17" fill="#F7F5F0"><%= m[:label] %></text>
+        <% end; end -%>
         <text x="16" y="<%= c[:zero] - 12 %>" font-size="19" letter-spacing="1" fill="#F7F5F0">▲ <%= h(sa[:abbrev]) %></text>
         <text x="16" y="<%= c[:zero] + 26 %>" font-size="19" letter-spacing="1" fill="#F7F5F0">▼ <%= h(sh[:abbrev]) %></text>
       </svg>
