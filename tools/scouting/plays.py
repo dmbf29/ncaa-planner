@@ -53,7 +53,9 @@ QUARTER = re.compile(r"^\s*([1-4I])\s?(st|nd|rd|th)\s*\|?\s*$", re.I)
 # so "2OT" / "OT2" count too). Quarter 5 is the first overtime period.
 OVERTIME = re.compile(r"^\s*(\d)?\s*(?:st|nd|rd|th)?\s*(?:OT|OVER\s?TIME)\s*(\d)?\s*\|?\s*$", re.I)
 RESULT_LABELS = {"TOUCHDOWN", "FUMBLE", "INTERCEPTION", "SAFETY"}  # shown only when a play happened
-CLOCK = re.compile(r"(\d{1,2})[:.](\d\d)")
+# Vision often reads the clock's 0 as a letter O ("O:15", Latin or Cyrillic) and a blurry 2 as "₴" ("₴:57")
+CLOCK = re.compile(r"([\dOoОо₴]{1,2})[:.]([\dOoОо₴]{2})")
+CLOCK_GLYPHS = str.maketrans("OoОо₴", "00002")
 SPOT = re.compile(r"^([^\d\s]?)\s*(\d{1,2})\s*([^\d\s]?)$")
 MAX_PLAY = 20  # seconds a play clock may hold before it's a timeout, injury or review rather than a play
 CONTEXT = 8  # seconds before a snap the situation is read from
@@ -93,7 +95,7 @@ def read_frame(f):
                 continue
             c = CLOCK.search(text)
             if c and 590 < x < 680:
-                s["clock"] = int(c.group(1)) * 60 + int(c.group(2))
+                s["clock"] = int(c.group(1).translate(CLOCK_GLYPHS)) * 60 + int(c.group(2).translate(CLOCK_GLYPHS))
                 s["board"] = True
                 # Vision sometimes reads the play clock into the same item: "2:52 11", "2:54 | 15"
                 rest = re.fullmatch(r"[\s|]+(\d{1,2})\s*", text[c.end():])
