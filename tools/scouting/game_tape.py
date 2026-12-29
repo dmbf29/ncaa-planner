@@ -200,6 +200,7 @@ def tape(path):
                     out[round(frame["t"] * FPS)] = frame
         except queue.Empty:
             print(f"Vision stalled with {len(jobs) - len(out)} frames left, restarting the readers", file=sys.stderr, flush=True)
+            heartbeat.beat()  # it recovers by itself, so scout_watch.py shouldn't take this for a hang
         finally:
             pool.terminate()
             pool.join()

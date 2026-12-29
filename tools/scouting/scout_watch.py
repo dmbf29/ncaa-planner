@@ -38,7 +38,7 @@ STUCK_MINUTES = 30
 IDLE_MINUTES = 5  # only when ps/lsof fail
 CLUSTER_MINUTES = 15
 MIN_BYTES = 50 * 1024 * 1024
-STALL_MINUTES = 10
+STALL_MINUTES = 2  # every step beats at least every few seconds while it works (game_tape.py: every FRAME_TIMEOUT)
 ATTEMPTS = 3
 HERE = os.path.dirname(os.path.abspath(__file__))
 
