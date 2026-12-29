@@ -249,9 +249,15 @@ module GameReviews
       list = []
       if plays.any?
         list << { label: "LEAD CHANGES", value: lead_changes.to_s }
-        list << { label: "BIGGEST LEAD", value: margins(winner).max.to_s, side: winner }
+        list << biggest_lead
       end
       list + line_facts
+    end
+
+    # Whichever team led by more at any point, so a comeback shows the lead that was blown. The winner when they're level.
+    def biggest_lead
+      side = [ winner, other(winner) ].max_by.with_index { |team, index| [ margins(team).max, -index ] }
+      { label: "BIGGEST LEAD", value: margins(side).max.to_s, side: side }
     end
 
     # Against the lines locked for the Big Game Breakdown, when this game had them (home side's spread).
