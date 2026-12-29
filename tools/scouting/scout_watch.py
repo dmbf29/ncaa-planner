@@ -5,7 +5,8 @@
 
 A recording counts as finished once the recorder (streamlink) has closed it and it hasn't been written to for
 GRACE_MINUTES. Streamlink holds the file open for the whole stream, through ad breaks and buffering that pause the writes
-for minutes, and closes it the moment the stream ends; a reconnect starts a new file. A file streamlink still holds but
+for minutes, and closes it the moment the stream ends; a reconnect starts a new file. A saved broadcast twitch_vods.py
+downloaded is finished as soon as it appears, and twitch_vods.py starts this script then. A file streamlink still holds but
 hasn't written to for STUCK_MINUTES counts as finished too (a hung recorder). If the open files can't be listed, it falls
 back to IDLE_MINUTES without writes. When one session produced several files (disconnects, duplicate recorders), only the
 largest file within CLUSTER_MINUTES of its start is scouted and the rest get a .scout.skip marker. Each scouted
@@ -22,6 +23,7 @@ hour doesn't by itself count as a stall.
 """
 import datetime
 import glob
+import json
 import os
 import shutil
 import signal
@@ -33,6 +35,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 STREAMS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "streams")
+DOWNLOADS = os.path.join(STREAMS, ".twitch_vods.json")  # what twitch_vods.py did with each saved broadcast
 GRACE_MINUTES = 1
 STUCK_MINUTES = 30
 IDLE_MINUTES = 5  # only when ps/lsof fail
@@ -63,7 +66,19 @@ def being_recorded():
         return None
 
 
-def finished(f, recording):
+def downloaded():
+    """Real paths of the recordings twitch_vods.py downloaded: complete from the moment they have their final name."""
+    try:
+        with open(DOWNLOADS) as state:
+            videos = json.load(state).values()
+        return {os.path.realpath(os.path.join(STREAMS, v["file"])) for v in videos if v.get("status") == "downloaded" and v.get("file")}
+    except (OSError, ValueError):
+        return set()
+
+
+def finished(f, recording, downloads=frozenset()):
+    if os.path.realpath(f) in downloads:
+        return True
     quiet = time.time() - os.path.getmtime(f)
     if recording is None:
         return quiet > IDLE_MINUTES * 60
@@ -78,10 +93,10 @@ def mark_skip(f, dry, covered_by=None):
             marker.write(f"{os.path.basename(covered_by)[:-3]}.scout.md\n" if covered_by else "")
 
 
-def pending(channel_dir, dry=False, recording=None):
+def pending(channel_dir, dry=False, recording=None, downloads=frozenset()):
     files = [f for f in sorted(glob.glob(os.path.join(channel_dir, "*.ts"))) if "_trimmed" not in f and started_at(f)]
     done = lambda f: os.path.exists(f[:-3] + ".scout.json") or os.path.exists(f[:-3] + ".scout.skip")
-    idle = lambda f: finished(f, recording)
+    idle = lambda f: finished(f, recording, downloads)
     big = [f for f in files if os.path.getsize(f) >= MIN_BYTES]
     for f in files:
         if f not in big and idle(f):
@@ -104,7 +119,6 @@ def notify(f):
     if sys.platform != "darwin":
         return
     try:
-        import json
         teams = " vs ".join(json.load(open(f[:-3] + ".scout.json")).get("teams") or [])
         channel = os.path.basename(os.path.dirname(f))
         subprocess.run(["osascript", "-e", f'display notification "{channel}: {teams}. Open the dynasty page to attach it to its game." with title "New game recording"'], check=False)
@@ -143,20 +157,27 @@ def run_step(script, f):
     return False
 
 
+def to_scout(dry=False):
+    recording, downloads = being_recorded(), downloaded()
+    return [f for d in sorted(glob.glob(os.path.join(STREAMS, "*/"))) for f in pending(d, dry, recording, downloads)]
+
+
 def main():
     dry = "--dry-run" in sys.argv
     lock = os.path.join(STREAMS, ".scout.lock")
     if os.path.exists(lock) and time.time() - os.path.getmtime(lock) < 3 * 3600:
         print("another scout run is active")
         return
-    recording = being_recorded()
-    todo = [f for d in sorted(glob.glob(os.path.join(STREAMS, "*/"))) for f in pending(d, dry, recording)]
     if dry:
-        print("\n".join(todo) or "nothing to scout")
+        print("\n".join(to_scout(dry)) or "nothing to scout")
         return
     open(lock, "w").close()
     try:
-        for f in todo:
+        tried = set()
+        # look again after each one: a recording that arrives during a scan is next, not left for the next scheduled run
+        while todo := [f for f in to_scout() if f not in tried]:
+            f = todo[0]
+            tried.add(f)
             print("scouting", f, flush=True)
             if not run_step("scout.py", f):  # no .scout.json, so the next run tries this recording again
                 continue

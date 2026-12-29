@@ -16,7 +16,7 @@ account, longer for Affiliates and Partners) and, for each one it hasn't settled
   length (the live recorder caught it).
 * otherwise downloaded with streamlink to streams/<channel>/<start>.ts, named by the stream's start in this Mac's local
   time like the recorder's files. It is written as .ts.part and renamed when complete, so scout_watch.py only sees
-  finished files, then scouts it like any recording.
+  finished files, and the watcher is started right away instead of waiting for its next scheduled run (start_scout).
 
 A stream that ended with nothing saved to show for it gets a macOS notification (again every REMIND_HOURS until it turns
 up or a recording covers it): on some networks Twitch lists no saved broadcasts at all without a VPN, which otherwise
@@ -42,6 +42,7 @@ STATE = os.path.join(api.STREAMS, ".twitch_vods.json")
 LOCK = os.path.join(api.STREAMS, ".twitch_vods.lock")
 SEEN = os.path.join(api.STREAMS, ".twitch_streams.json")
 CHECK = os.path.join(api.STREAMS, ".twitch_check.json")
+SCOUT_JOB = "com.ncaaplanner.scout"
 RECENT_DAYS = 10
 KEPT_DAYS = 7  # how long Twitch keeps a regular account's broadcasts; no reminders after that
 ENDED_MINUTES = 5  # a broadcast can take a moment to be listed after the stream ends
@@ -150,6 +151,13 @@ def warn_missing(seen, live, listed, now):
         entry["warned_at"] = now.isoformat()
 
 
+def start_scout():
+    """Start the scout watcher's launchd job now. Does nothing if it's already running (it looks for new recordings
+    again before it stops) or isn't installed; its own schedule picks the recording up either way."""
+    if sys.platform == "darwin":
+        subprocess.run(["launchctl", "kickstart", f"gui/{os.getuid()}/{SCOUT_JOB}"], capture_output=True, check=False)
+
+
 def settle(video, channel, live, dry):
     """What to do with one saved broadcast: (status, details)."""
     if video["stream_id"] and live.get(video["user_id"], {}).get("id") == video["stream_id"]:
@@ -213,6 +221,9 @@ def main():
                 print(f"{status.upper()} {label} {json.dumps(details) if details else ''}".rstrip(), flush=True)
                 if status in SETTLED:
                     state[video["id"]] = {"channel": channel, "status": status, "created_at": video["created_at"], **details}
+                if status == "downloaded":
+                    api.write_json(STATE, state)  # scout_watch.py reads it: a downloaded file is finished at once
+                    start_scout()
         if not dry:
             api.write_json(STATE, state)
             warn_missing(seen_live, live, listed, now)

@@ -4,8 +4,8 @@ module GameScoring
   #
   #   recording   streams/<channel>/<start>.ts, still growing while the stream is live (twitch-recorder.sh),
   #               or <start>.ts.part while the saved broadcast downloads (twitch_vods.py, every 10 minutes or StreamCheck)
-  #   scoreboard  <start>.scout.json + .plays.json + .keyplays.json + .edges.json (tools/scouting/scout_watch.py, every
-  #               5 minutes; the last two are written last)
+  #   scoreboard  <start>.scout.json + .plays.json + .keyplays.json + .edges.json (tools/scouting/scout_watch.py, started
+  #               by twitch_vods.py when a download finishes, else every 5 minutes; the last two are written last)
   #   attach      games.scoring_summary (the game page or the dashboard's recording inbox)
   #   highlights  streams/highlights/game-<id>.mp4, then a "highlights" GameVideo (rake youtube:publish_pending)
   #   full game   a "full" GameVideo (same run)
@@ -15,10 +15,12 @@ module GameScoring
   class Pipeline
     STREAMS_DIR = Recordings::STREAMS_DIR
     # The same test as scout_watch.py's finished(): a recording is over once streamlink has closed it and it's been quiet
-    # GRACE_MINUTES (STUCK_MINUTES if streamlink still holds it; IDLE_MINUTES when the open files can't be listed).
+    # GRACE_MINUTES (STUCK_MINUTES if streamlink still holds it; IDLE_MINUTES when the open files can't be listed). A
+    # broadcast twitch_vods.py downloaded is over as soon as it's there.
     GRACE_MINUTES = 1
     STUCK_MINUTES = 30
     IDLE_MINUTES = 5
+    DOWNLOADS = STREAMS_DIR.join(".twitch_vods.json")
     SCOUT_LOCK = STREAMS_DIR.join(".scout.lock")
     SCOUT_LOG = Pathname("/tmp/ncaa-scout.log")
     PUBLISH_LOCK = Rails.root.join("tmp", "youtube_publish.lock")
@@ -246,11 +248,20 @@ module GameScoring
     end
 
     def live?(path)
+      return false if downloaded.include?(path.to_s)
+
       limit = if being_recorded.nil? then IDLE_MINUTES
       elsif being_recorded.include?(path.realpath.to_s) then STUCK_MINUTES
       else GRACE_MINUTES
       end
       path.mtime > limit.minutes.ago
+    end
+
+    # Paths of the recordings twitch_vods.py downloaded from Twitch.
+    def downloaded
+      @downloaded ||= JSON.parse(DOWNLOADS.read).values.filter_map { |video| STREAMS_DIR.join(video["file"]).to_s if video["status"] == "downloaded" && video["file"] }.to_set
+    rescue SystemCallError, JSON::ParserError
+      @downloaded = Set.new
     end
 
     # Real paths of the .ts files a streamlink process has open, or nil when that can't be told.
@@ -277,10 +288,17 @@ module GameScoring
       recording = current
       case recording&.dig(:state)
       when nil, "recording" then stage("scout", "Read scoreboard", "pending", "Starts about a minute after the stream ends.")
-      when "waiting" then stage("scout", "Read scoreboard", "pending", "Queued; the watcher runs every 5 minutes.")
+      when "waiting" then stage("scout", "Read scoreboard", "pending", scout_wait_note)
       when "scouting" then stage("scout", "Read scoreboard", "active", "Reading the scoreboard and every play, then the game's end.")
       else stage("scout", "Read scoreboard", "done", "#{recording[:plays]} scoring plays, final #{recording[:final_score]&.join('-')}.")
       end
+    end
+
+    # The watcher holds its lock while it reads other recordings, and takes this one next.
+    def scout_wait_note
+      return "Up next, once the recording being read now is done." if SCOUT_LOCK.exist?
+
+      "Starting now. If it doesn't, the watcher checks again every 5 minutes."
     end
 
     def attach_stage
