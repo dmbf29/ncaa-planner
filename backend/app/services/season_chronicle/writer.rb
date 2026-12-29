@@ -89,7 +89,7 @@ module SeasonChronicle
       return nil unless home && away
 
       label = game.cfp_round ? game.cfp_round.humanize : "Conference title game"
-      "#{label}: #{game.home_college.name} #{home}, #{game.away_college.name} #{away}. #{game.narrative_summary}".strip
+      "#{label}: #{game.home_college.name} #{home}, #{game.away_college.name} #{away}. #{game.narrative_summary}".squish
     end
   end
 end

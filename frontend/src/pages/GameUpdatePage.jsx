@@ -310,7 +310,7 @@ function NarrativeBody({ narrative, onChange, roster, onRunAnalysis, running, er
       <label className="flex flex-col gap-1 text-sm border p-3 rounded">
         <span className="text-xs uppercase tracking-wide text-textSecondary">Narrative Summary</span>
         <textarea
-          rows={7}
+          rows={18}
           value={narrative.narrativeSummary || ""}
           onChange={(e) => update("narrativeSummary", e.target.value)}
           className={inputClass}

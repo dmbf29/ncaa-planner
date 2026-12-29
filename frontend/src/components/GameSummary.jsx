@@ -33,7 +33,7 @@ function NarrativeCard({ narrative }) {
     <Card>
       <div className="p-5 space-y-2">
         <h3 className="font-varsity text-lg uppercase tracking-[0.06em] text-charcoal dark:text-white">Game Recap</h3>
-        <p className="text-sm text-textPrimary dark:text-white">{narrative.narrativeSummary}</p>
+        <p className="whitespace-pre-line text-sm text-textPrimary dark:text-white">{narrative.narrativeSummary}</p>
         {(narrative.offensePlayerStatLine || narrative.defensePlayerStatLine) && (
           <div className="grid gap-2 pt-2 text-xs text-textSecondary sm:grid-cols-2">
             {narrative.offensePlayerStatLine && (

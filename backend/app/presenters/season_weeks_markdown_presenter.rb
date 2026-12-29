@@ -401,7 +401,7 @@ class SeasonWeeksMarkdownPresenter
       round = game[:round].to_s.tr("_", " ").titleize
       lines << "- **#{round}#{" (#{game[:bowl]})" if game[:bowl].present? && game[:bowl] != "CFP First Round"}** — #{game[:won] ? 'beat' : 'lost to'} " \
                "#{game[:opponent]} #{game[:team_score]}-#{game[:opponent_score]} #{game[:neutral_site] ? 'at a neutral site' : (game[:home] ? 'at home' : 'on the road')}"
-      lines << "  - Key moments: #{game[:narrative]}" if game[:narrative]
+      lines << "  - Key moments: #{game[:narrative].squish}" if game[:narrative]
     end
     lines << ""
     lines

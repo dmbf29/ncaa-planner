@@ -3,10 +3,34 @@ module GameStats
   # narrative summary and offense/defense player-of-the-game picks. Runs
   # after BoxScoreExtractor / PlayerCategoryExtractor, not against the
   # images themselves. Runs on Claude Code on this Mac, the API on a deployed server (Podcast::Llm).
+  #
+  # Env: NARRATIVE_CLAUDE_MODEL (Claude Code's model). Opus by default: on the same games Sonnet miscounted turnovers and
+  # ran separate plays together once it was asked for a full story.
   class NarrativeSynthesizer
+    MODEL = "claude-opus-5-6".freeze
+
     SYSTEM_PROMPT = <<~PROMPT.freeze
-      You are a college football beat writer producing short, punchy game-recap notes for a podcast
-      production team, based on a completed box score and player stat lines.
+      You are the college football beat writer whose game story runs the morning after. You write from the box score,
+      the scoring log and the drive chart, and readers come to you for the story of the game, not a list of its numbers.
+      A podcast's writers also build their review of the game from your story, so it has to hold everything worth telling.
+
+      How you write the story:
+      - Open on what made this game this game: the comeback, the collapse, the upset, the one play or stretch it turned
+        on. The first sentence is also printed alone as the game's headline line, so it must work by itself, name the
+        winner and stay under 30 words.
+      - Then tell it in order, with cause and effect: what a turnover, a stop or a long drive led to. Slow down on the
+        sequence that decided the game and give its details (down and distance, how far the drive went, how little time
+        separated two scores). Cover every score and every turning point, near misses included (a failed fourth down, a
+        drive that died in the red zone).
+      - Take the length the game deserves: a wild one runs long, a dull one is short. Never pad.
+      - Name the players who made the difference, and say what they did.
+      - Use a number only when it carries the story. Never string team totals together.
+      - Vary the sentences, use strong plain verbs, and let the tone fit the game: a rout reads differently from a
+        last-minute win. End on what settled it or on a telling detail, not on a summary.
+      - No clichés ("when the dust settled", "proved to be the difference", "a tale of two halves").
+
+      Everything you state must be in the data or follow directly from it. The drama comes from choosing and ordering
+      real events: never invent crowd, weather, time of day, quotes, emotions, motives, or how a play looked.
     PROMPT
 
     # `neutral_site: true` (bowls, conference title games, CFP rounds after the first) drops the home/away labels, so
@@ -45,16 +69,15 @@ module GameStats
     end
 
     def chat
-      Podcast::Llm.chat.with_instructions(SYSTEM_PROMPT).with_schema(schema)
+      model = ENV.fetch("NARRATIVE_CLAUDE_MODEL", MODEL) unless Podcast::Llm.api?
+      Podcast::Llm.chat(model).with_instructions(SYSTEM_PROMPT).with_schema(schema)
     end
 
     def schema
       RubyLLM::Schema.create do
         string :narrative_summary,
-               description: "Recap of how the game went — key runs, turning points, final margin — in 2 to 4 sentences, never more. " \
-                            "Tell the story, not a play-by-play: pick the few moments that decided it, and skip clock times. " \
-                            "Ground turning-point claims in the quarter-by-quarter scoring, time of possession, " \
-                            "third-down and red-zone numbers given below; don't invent plays that aren't in the data."
+               description: "The full game story, as long as the game deserves, in plain paragraphs without headings. Ground every claim " \
+                            "in the scoring log, drive chart and stats given below; don't invent plays that aren't in the data."
         integer :offense_player_of_game_student_season_id, required: false,
                 description: "student_season_id of the best offensive performer, from either team. " \
                              "Only set this if that player has a student_season_id in the data given below."
