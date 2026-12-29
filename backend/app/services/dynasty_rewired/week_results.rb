@@ -26,12 +26,12 @@ module DynastyRewired
       label.to_s[/\AWeek (\d+)\z/, 1]&.to_i
     end
 
-    # Like week_number, but "Bowl Week N" counts too. Rankings still use week_number: their weeks differ.
+    # Like week_number, but "Bowl Week N" (Dynasty API: "Bowl SeasonN") counts too. Rankings still use week_number: their weeks differ.
     # The API labels the title game's week "National Championship" rather than "Bowl Week 4".
     def self.game_week_number(label)
       week_number(label) || conference_championship_label?(label) && CONFERENCE_CHAMPIONSHIP_WEEK ||
         national_championship_label?(label) && NATIONAL_CHAMPIONSHIP_WEEK ||
-        label.to_s[/\ABowl Week (\d+)\z/, 1]&.to_i&.+(BOWL_WEEK_OFFSET)
+        label.to_s[/\ABowl (?:Week|Season) ?(\d+)\z/, 1]&.to_i&.+(BOWL_WEEK_OFFSET)
     end
 
     def self.national_championship_label?(label)

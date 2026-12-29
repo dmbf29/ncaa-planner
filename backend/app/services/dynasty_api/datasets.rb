@@ -26,12 +26,41 @@ module DynastyApi
       @standings ||= @client.standings
     end
 
+    # The postseason's games (a "Bowl Season N" week and later). From about Week 10 they are listed with PROJECTED teams,
+    # looking just like scheduled games.
+    def bowl_games
+      @bowl_games ||= api_schedule.select { |game| DynastyRewired::WeekResults.game_week_number(game["displayed_week"]).to_i > Week::BOWL_WEEK_OFFSET }
+    end
+
+    # Whether the bowl matchups are the real ones: the league has reached the first bowl week, or a bowl has been
+    # played. Until then they are projections (ProjectedBowls) and never become games.
+    def bowls_set?
+      return true if bowl_games.any? { |game| game["played"] }
+
+      number = @client.league.dig("current_period", "season_text").to_s[/Wk (\d+)/, 1]
+      first = bowl_games.map { |game| game["week"] }.min
+      number.present? && first.present? && number.to_i >= first && schedule_current?
+    end
+
+    # Whether the bowl games were read since the league reached its current week, so a schedule read just before an
+    # advance isn't taken for the new week's.
+    def schedule_current?
+      read_at = bowl_games.filter_map { |game| game["updated_at"] }.max
+      week_began = @client.league.dig("current_period", "first_seen_at")
+      read_at.present? && week_began.present? && Time.zone.parse(read_at) >= Time.zone.parse(week_began)
+    end
+
+    def cfp_round(game)
+      CfpRoundInference.call(game["bowl_name"], week_number: DynastyRewired::WeekResults.game_week_number(game["displayed_week"]))
+    end
+
     # Dynasty Rewired's schedule dataset: { "weeks" => [{ "id", "label", "games" }], "teams", "teamsCapturedAt", "currentStage" }.
-    # A game's id is its Dynasty API key, and a week's id its Dynasty API week number (box scores use both).
+    # A game's id is its Dynasty API key, and a week's id its Dynasty API week number (box scores use both). Bowl weeks
+    # are left out while their games are only projections.
     def schedule
       @schedule ||= {
         "currentStage" => { "label" => current_label },
-        "weeks" => api_schedule.group_by { |game| game["week"] }.sort.map do |number, games|
+        "weeks" => (bowls_set? ? api_schedule : api_schedule - bowl_games).group_by { |game| game["week"] }.sort.map do |number, games|
           { "id" => number, "label" => week_labels[number], "games" => games.map { |game| schedule_game(game) } }
         end,
         "teams" => standings["data"].map do |team|
@@ -119,7 +148,7 @@ module DynastyApi
       { "gameId" => game["key"], "status" => game["played"] ? "final" : "scheduled",
         "homeName" => game.dig("home", "team"), "awayName" => game.dig("away", "team"),
         "homeScore" => game.dig("home", "score"), "awayScore" => game.dig("away", "score"),
-        "bowlName" => game["bowl_name"] } # not in the API yet; checked again when the postseason arrives
+        "bowlName" => game["bowl_name"], "cfpRound" => cfp_round(game) }
     end
 
     def season_award_winners

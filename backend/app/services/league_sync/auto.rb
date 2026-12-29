@@ -18,7 +18,7 @@ module LeagueSync
   # AUTO_SYNC=0 turns it off. What each run did is kept in STATE for the League Sync page (LeagueSync::Auto.status).
   class Auto
     SECTIONS = %w[results box_scores rankings recruiting awards weekly team_ratings conferences heisman injuries all_americans
-                  team_stats recruit_interest].freeze
+                  team_stats recruit_interest bowl_projections].freeze
     NO_RECORDING_WAIT = 4.hours
     NARRATIVE_ATTEMPTS = 3
     STATE = Rails.root.join("tmp", "league_auto", "state.json")
@@ -119,6 +119,7 @@ module LeagueSync
       when "all_americans" then preview[:all_americans][:new].positive?
       when "team_stats" then preview[:team_stats].any? { |week| (week[:new] + week[:changed]).positive? }
       when "recruit_interest" then preview[:recruit_interest].any? { |period| period[:status] != :same && period[:status] != "same" }
+      when "bowl_projections" then preview[:bowl_projections]&.dig(:status) == :new
       else false
       end
     end

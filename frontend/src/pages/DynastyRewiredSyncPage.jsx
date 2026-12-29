@@ -29,6 +29,7 @@ const SECTION_NOUNS = {
   allAmericans: ["All-American", "All-Americans"],
   teamStats: ["team's stats", "teams' stats"],
   recruitInterest: ["recruit's interest", "recruits' interest"],
+  bowlProjections: ["bowl projection", "bowl projections"],
 };
 
 const WEEK_NAMES = { 15: "Conference championships", 16: "Bowl Week 1", 17: "Bowl Week 2", 18: "CFP Semifinals", 19: "National Championship" };
@@ -680,6 +681,29 @@ function TeamStatsSection({ teamStats, checked, onToggle }) {
   );
 }
 
+function BowlProjectionsSection({ projections, checked, onToggle }) {
+  const week = WEEK_NAMES[projections.weekNumber] || `Week ${projections.weekNumber}`;
+  return (
+    <SectionCard
+      title="Bowl projections"
+      hint="The game's projected bowl and playoff matchups, saved once a week from Week 10 until the bowls are set. The real bowl games then come in with the results."
+      count={projections.status === "new" ? projections.bowls : 0}
+      checked={checked}
+      onToggle={onToggle}
+    >
+      <p className="text-sm text-textPrimary dark:text-white">
+        <span className="font-semibold">{week}</span>
+        <span className="text-textSecondary"> · {plural(projections.bowls, ["game", "games"])}{projections.status === "same" ? " · already saved" : ""}</span>
+      </p>
+      <ul className="space-y-0.5 text-sm text-textSecondary">
+        {projections.ours.map((game) => <li key={game}>{game}</li>)}
+      </ul>
+      {projections.status === "differs" && <Warning>The game&rsquo;s projections differ from the ones saved for this week. Not changed.</Warning>}
+      {projections.unmatched.length > 0 && <Warning>No school by this name: {projections.unmatched.join(", ")}.</Warning>}
+    </SectionCard>
+  );
+}
+
 function RecruitInterestSection({ recruitInterest, checked, onToggle }) {
   const count = recruitInterest.reduce((sum, period) => sum + (period.status === "new" ? period.recruits : period.changed), 0);
   return (
@@ -770,7 +794,7 @@ function AllAmericansSection({ allAmericans, checked, onToggle }) {
 function DynastyRewiredSyncPage() {
   const { dynastyId, seasonId, year, error: seasonError } = useLatestSeason();
   const [preview, setPreview] = useState(null);
-  const [checked, setChecked] = useState({ results: false, boxScores: false, rankings: false, recruiting: false, signings: false, awards: false, weekly: false, teamRatings: false, conferences: false, portal: false, signingDay: false, heisman: false, injuries: false, allAmericans: false, teamStats: false, recruitInterest: false });
+  const [checked, setChecked] = useState({ results: false, boxScores: false, rankings: false, recruiting: false, signings: false, awards: false, weekly: false, teamRatings: false, conferences: false, portal: false, signingDay: false, heisman: false, injuries: false, allAmericans: false, teamStats: false, recruitInterest: false, bowlProjections: false });
   const [narratives, setNarratives] = useState(true);
   const [narrativeErrors, setNarrativeErrors] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -797,6 +821,7 @@ function DynastyRewiredSyncPage() {
       allAmericans: (next.allAmericans?.new ?? 0) > 0,
       teamStats: (next.teamStats || []).some((week) => week.status !== "same"),
       recruitInterest: (next.recruitInterest || []).some((period) => period.status !== "same"),
+      bowlProjections: next.bowlProjections?.status === "new",
     });
   };
 
@@ -817,7 +842,7 @@ function DynastyRewiredSyncPage() {
   }, [dynastyId, check]);
 
   const importSelected = async () => {
-    const sections = Object.entries({ results: "results", boxScores: "box_scores", rankings: "rankings", recruiting: "recruiting", signings: "signings", awards: "awards", weekly: "weekly", teamRatings: "team_ratings", conferences: "conferences", portal: "portal", signingDay: "signing_day", heisman: "heisman", injuries: "injuries", allAmericans: "all_americans", teamStats: "team_stats", recruitInterest: "recruit_interest" })
+    const sections = Object.entries({ results: "results", boxScores: "box_scores", rankings: "rankings", recruiting: "recruiting", signings: "signings", awards: "awards", weekly: "weekly", teamRatings: "team_ratings", conferences: "conferences", portal: "portal", signingDay: "signing_day", heisman: "heisman", injuries: "injuries", allAmericans: "all_americans", teamStats: "team_stats", recruitInterest: "recruit_interest", bowlProjections: "bowl_projections" })
       .filter(([key]) => checked[key])
       .map(([, name]) => name);
     setImporting(true);
@@ -845,6 +870,7 @@ function DynastyRewiredSyncPage() {
           saved.allAmericans != null && plural(saved.allAmericans, SECTION_NOUNS.allAmericans),
           saved.teamStats != null && plural(saved.teamStats, SECTION_NOUNS.teamStats),
           saved.recruitInterest != null && plural(saved.recruitInterest, SECTION_NOUNS.recruitInterest),
+          saved.bowlProjections != null && plural(saved.bowlProjections, SECTION_NOUNS.bowlProjections),
         ]
           .filter(Boolean)
           .join(", "),
@@ -935,6 +961,7 @@ function DynastyRewiredSyncPage() {
           {preview.recruitInterest && (
             <RecruitInterestSection recruitInterest={preview.recruitInterest} checked={checked.recruitInterest} onToggle={() => setChecked((c) => ({ ...c, recruitInterest: !c.recruitInterest }))} />
           )}
+          {preview.bowlProjections && <BowlProjectionsSection projections={preview.bowlProjections} checked={checked.bowlProjections} onToggle={() => setChecked((c) => ({ ...c, bowlProjections: !c.bowlProjections }))} />}
 
           <div className="flex justify-end">
             <button

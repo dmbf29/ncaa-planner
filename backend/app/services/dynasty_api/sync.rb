@@ -10,7 +10,7 @@ module DynastyApi
   #                poll before CFP_FIRST_WEEK and the CFP poll from then on.
   #   portal     - matched by name and the school left (DynastyApi::TransferPortal).
   #
-  # And five sections Dynasty Rewired didn't have:
+  # And six sections Dynasty Rewired didn't have:
   #
   #   heisman        - the Heisman Watch's top 4 for each week Dynasty API has seen (HeismanWatch)
   #   injuries       - every injured player league-wide, against the game he was hurt in (Injuries)
@@ -19,14 +19,15 @@ module DynastyApi
   #                    the rest, a week already saved is updated, since the current week's totals grow during the week
   #   recruit_interest - every recruit's top 5 schools, influence and stage for each period Dynasty API has seen
   #                    (RecruitInterest, saved as RecruitSnapshot rows); a saved period is updated like team_stats
+  #   bowl_projections - the projected bowl and playoff matchups for the current week (ProjectedBowls)
   class Sync < DynastyRewired::Sync
     BOX_SCORE_THREADS = 4
-    EXTRA_SECTIONS = %w[heisman injuries all_americans team_stats recruit_interest].freeze
+    EXTRA_SECTIONS = %w[heisman injuries all_americans team_stats recruit_interest bowl_projections].freeze
     SECTIONS = (DynastyRewired::Sync::SECTIONS + EXTRA_SECTIONS).freeze
 
     def preview
       super.merge(heisman: heisman_json, injuries: injuries_json, all_americans: all_americans_json, team_stats: team_stats_json,
-                  recruit_interest: recruit_interest_json)
+                  recruit_interest: recruit_interest_json, bowl_projections: bowl_projections_json)
     end
 
     def initialize(season, client: Client.new)
@@ -48,6 +49,7 @@ module DynastyApi
       saved[:all_americans] = AllAmericans.commit(extra[:all_americans][:rows]) if sections.include?("all_americans")
       saved[:team_stats] = TeamStats.commit(extra[:team_stats]) if sections.include?("team_stats")
       saved[:recruit_interest] = RecruitInterest.commit(extra[:recruit_interest], @season) if sections.include?("recruit_interest")
+      saved[:bowl_projections] = ProjectedBowls.commit(extra[:bowl_projections]) if sections.include?("bowl_projections")
       @season.touch if (sections & EXTRA_SECTIONS).any?
       @plan = nil
       @extra = nil
@@ -94,7 +96,8 @@ module DynastyApi
         injuries: Injuries.new(@client, @season, datasets: @datasets).call,
         all_americans: AllAmericans.new(@client, @season, datasets: @datasets).call,
         team_stats: TeamStats.new(@client, @season, datasets: @datasets).call,
-        recruit_interest: RecruitInterest.new(@client, @season, datasets: @datasets).call
+        recruit_interest: RecruitInterest.new(@client, @season, datasets: @datasets).call,
+        bowl_projections: ProjectedBowls.new(@season, datasets: @datasets).call
       }
     end
 
@@ -136,6 +139,16 @@ module DynastyApi
       extra[:recruit_interest].map do |period|
         { label: period.label, week_number: period.week&.number, status: period.status, recruits: period.rows.size, changed: period.changed }
       end
+    end
+
+    # nil outside the weeks the game projects bowls. `ours`: the coached teams' projected games.
+    def bowl_projections_json
+      result = extra[:bowl_projections] or return
+      coached = @season.college_seasons.where.not(coach_id: nil).pluck(:college_id)
+      names = College.where(id: result.rows.flat_map { |row| row.values_at(:home_college_id, :away_college_id) }).pluck(:id, :name).to_h
+      ours = result.rows.select { |row| coached.intersect?(row.values_at(:home_college_id, :away_college_id)) }
+      { week_number: result.week.number, status: result.status, bowls: result.rows.size, unmatched: result.unmatched,
+        ours: ours.map { |row| "#{row[:bowl_name]}: #{names[row[:away_college_id]] || 'TBD'} vs #{names[row[:home_college_id]] || 'TBD'}" } }
     end
 
     def player_label(student_season)
