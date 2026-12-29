@@ -21,6 +21,7 @@ class CfpRankingsRevealSerializer
   BUBBLE_SIZE = 4
   MEDIA_GAP = 3 # spots between the committee and the media poll worth talking about
   BIG_MOVE = 3
+  FEATURED_GAMES = 5 # week-ahead games the hosts talk through; the rest are listed in a line
   POLL_SIZE = 25
 
   # Chair of the selection committee and the ESPN host who interviews him after each release.
@@ -98,11 +99,13 @@ class CfpRankingsRevealSerializer
       previous_label: previous_week && self.class.cfp_order(previous_week).any? ? week_label(previous_week) : nil,
       rankings: ranked_ids.map { |id| team_json(id) },
       coached: coached_ids.map { |id| team_json(id) },
+      our_teams: coached_ids.map { |id| bubble_team(id) },
       movers: movers,
       media_poll: media_poll?,
       media_gaps: media_gaps,
       head_to_head: head_to_head,
       field: field_json,
+      playoff_history: playoff_history,
       bubble: bubble_json,
       group_race: group_race,
       title_games: conference_titles_played? ? title_game_results : [],
@@ -455,6 +458,33 @@ class CfpRankingsRevealSerializer
     }
   end
 
+  # Playoff and conference title games in earlier seasons between two teams in this field ("Marshall beat UL Monroe 21-7
+  # in the 2028 national championship game"), with where the bracket could bring them together again.
+  def playoff_history
+    earlier = Game.joins(week: :season).where(seasons: { dynasty_id: @season.dynasty_id }).where("seasons.year < ?", @season.year)
+                  .where("games.cfp_round IS NOT NULL OR weeks.conference_championship")
+                  .where(home_college_id: field_ids, away_college_id: field_ids)
+                  .includes(:college_game_stats, week: :season).order("seasons.year DESC, weeks.number DESC")
+    earlier.filter_map do |game|
+      home, away = game.home_college_id, game.away_college_id
+      next unless score(game, home) && score(game, away)
+
+      winner, loser = won?(game, home) ? [ home, away ] : [ away, home ]
+      event = game.cfp_round ? CfpBracket::ROUND_NAMES.fetch(game.cfp_round).sub("quarterfinals", "playoff quarterfinals").sub("semifinals", "playoff semifinals").sub("first round", "playoff first round") : "conference title game"
+      { text: "#{name(winner)} beat #{name(loser)} #{score(game, winner)}-#{score(game, loser)} in the #{game.week.season.year} #{event}",
+        could_meet: "the #{possible_round(seeds.key(home), seeds.key(away))}" }
+    end
+  end
+
+  # The round in which two seeds could first meet in this bracket.
+  def possible_round(one, two)
+    side = ->(seed) { QUARTERFINALS.find { |bye, pair| bye == seed || pair.include?(seed) }.first }
+    return "first round" if FIRST_ROUND.include?([ one, two ].sort)
+    return "quarterfinals" if side.call(one) == side.call(two)
+
+    CfpBracket::SEMIFINAL_SIDES.include?([ side.call(one), side.call(two) ].sort) ? "semifinals" : "national championship game"
+  end
+
   # The bye seed that plays this first-round game's winner in the quarterfinal.
   def quarterfinal_seed_for(first_round_seed) = QUARTERFINALS.find { |_, pair| pair.include?(first_round_seed) }.first
 
@@ -489,13 +519,18 @@ class CfpRankingsRevealSerializer
   def bubble_team(id)
     res = resume(id)
     { name: name(id), rank: rank_of(id), record: record(id), conference: self.class.conference_name(conference(id)),
-      best_win: res[:best_win], losses: res[:quality_losses] + res[:bad_losses].map { |loss| "#{loss} (BAD LOSS)" } + other_losses(id),
+      coach: (college_seasons[id]&.coach&.name), seed: seeds.key(id), field_status: field_status(id),
+      line: (if last_in_ids.include?(id) then "one of the last four in" elsif first_out_ids.include?(id) then "one of the first four out" end),
+      best_win: res[:best_win], top_25_wins: res[:top_25_wins], top_10_wins: res[:top_10_wins], sos_rank: sos_rank(id), losses: res[:quality_losses] + res[:bad_losses].map { |loss| "#{loss} (BAD LOSS)" } + other_losses(id),
       remaining: upcoming_for(id).map { |game| upcoming_json(game, id) } }
   end
 
   def other_losses(id)
     res = resume(id)
-    res[:games].select { |g| g[:result] == "L" && !g[:opponent_rank] && !bad_loss?(g) }.map { |g| loss_label(g) }
+    res[:games].select { |g| g[:result] == "L" && !g[:opponent_rank] && !bad_loss?(g) }.map do |g|
+      upset = power?(id) && !power?(g[:opponent_id]) ? " (UPSET: a team from outside the power conferences beat them)" : ""
+      "#{loss_label(g)}#{upset}"
+    end
   end
 
   # The race for the one automatic bid outside the power conferences.
@@ -503,7 +538,7 @@ class CfpRankingsRevealSerializer
     ranked_ids.select { |id| group?(id) }.map do |id|
       { name: name(id), rank: rank_of(id), record: record(id), conference: self.class.conference_name(conference(id)),
         holds_bid: automatic_bids["Group of Six"] == id, in_field: field_ids.include?(id),
-        title_game: title_game_for(id) }
+        title_games_set: games.any? { |game| game.week.conference_championship }, title_game: title_game_for(id) }
     end
   end
 
@@ -564,6 +599,12 @@ class CfpRankingsRevealSerializer
     topics.uniq { |t| [ t[:comparison][:higher], t[:comparison][:lower] ] }
   end
 
+  # "1 (Marshall)": the count with the teams it counts, so the hosts can name them.
+  def top_10_text(resume)
+    beaten = resume[:games].select { |g| g[:result] == "W" && g[:opponent_rank]&.<=(10) }.map { |g| g[:opponent] }
+    beaten.any? ? "#{beaten.size} (#{beaten.join(', ')})" : "0"
+  end
+
   def college_id_for(team_name) = college_seasons.values.find { |cs| cs.college.name == team_name }&.college_id
 
   def compare(higher, lower)
@@ -583,7 +624,7 @@ class CfpRankingsRevealSerializer
     weigh.call(a[:top_25_wins] > b[:top_25_wins], b[:top_25_wins] > a[:top_25_wins],
                ->(id, mine, theirs, other) { "more wins over teams ranked today (#{both(id, mine[:top_25_wins], other, theirs[:top_25_wins])})" })
     weigh.call(a[:top_10_wins] > b[:top_10_wins], b[:top_10_wins] > a[:top_10_wins],
-               ->(id, mine, theirs, other) { "more top-10 wins (#{both(id, mine[:top_10_wins], other, theirs[:top_10_wins])})" })
+               ->(id, mine, theirs, other) { "more top-10 wins (#{both(id, top_10_text(mine), other, top_10_text(theirs))})" })
     weigh.call(sos_rank(higher).to_i < sos_rank(lower).to_i - 3, sos_rank(lower).to_i < sos_rank(higher).to_i - 3,
                ->(id, _, _, other) { "played the tougher schedule (#{name(id)}'s is number #{sos_rank(id)} of the 25 ranked teams, #{name(other)}'s number #{sos_rank(other)})" })
     weigh.call(a[:bad_losses].empty? && b[:bad_losses].any?, b[:bad_losses].empty? && a[:bad_losses].any?,
@@ -619,7 +660,24 @@ class CfpRankingsRevealSerializer
       ahead.concat(week.games.filter_map { |game| ahead_game(game, week, line_maker) })
       break if ahead.count { |g| g[:away][:rank] || g[:home][:rank] } >= 4
     end
-    ahead.sort_by { |g| [ g[:week_number], -g[:stakes].size, [ g[:away][:rank] || 99, g[:home][:rank] || 99 ].min ] }
+    ahead = ahead.sort_by { |g| [ g[:week_number], -g[:stakes].size, [ g[:away][:rank] || 99, g[:home][:rank] || 99 ].min ] }
+    featured = ahead.max_by(FEATURED_GAMES) { |game| ahead_weight(game) }
+    ahead.map { |game| game.merge(featured: featured.include?(game)) }
+  end
+
+  # How much a game is worth talking about: what it can do to the field, one of our teams in it, and whether it is
+  # expected to be close. A 50-point favorite's game changes nothing.
+  def ahead_weight(game)
+    teams = [ game[:away], game[:home] ]
+    on_the_line = (last_in_ids + first_out_ids).map { |id| name(id) }
+    weight = teams.sum do |team|
+      (team[:coached_by_us] ? 3 : 0) + (on_the_line.include?(team[:name]) ? 2 : 0) + (team[:seed]&.<=(4) ? 2 : 0) + (team[:seed] ? 1 : 0)
+    end
+    weight += 2 if teams.all? { |team| team[:rank] }
+    weight += 2 if game[:upset_alert]
+    weight += 4 if game[:power_title_game]
+    weight -= 6 if game[:spread].to_f > 20
+    weight
   end
 
   def ahead_game(game, week, line_maker)
@@ -637,6 +695,7 @@ class CfpRankingsRevealSerializer
       neutral: week.conference_championship || week.post_season,
       title_game: week.conference_championship ? "#{self.class.conference_name(conference(game.home_college_id))} Championship" : nil,
       line: line && line[:rated] ? line_text(game, line) : nil,
+      spread: line && line[:rated] ? line[:spread].abs : nil,
       upset_alert: upset_alert(game, line),
       meeting: meeting(game.away_college_id, game.home_college_id),
       power_title_game: week.conference_championship && power?(game.home_college_id),

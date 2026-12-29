@@ -94,11 +94,11 @@ module Podcast
         per_week: "cfp-week",
         title: ->(year, label, final) { final ? "#{year} Final CFP Rankings Reveal: The Playoff Field" : "#{year} CFP Rankings Reveal | #{label}" },
         headline: ->(year, _label, final) { final ? "#{year} FINAL CFP RANKINGS" : "#{year} CFP RANKINGS REVEAL" },
-        minutes: 22, serializer: "CfpRankingsRevealSerializer", presenter: "CfpRankingsRevealMarkdownPresenter",
+        minutes: 24, serializer: "CfpRankingsRevealSerializer", presenter: "CfpRankingsRevealMarkdownPresenter",
         art_facts: "its College Football Playoff ranking written as \"CFP #7\", or \"NOT RANKED\" if the rankings list doesn't include it",
         art_reference: "*cfp_week*",
         description: "This is a reaction show to the College Football Playoff committee's newest rankings. Cover the biggest " \
-                     "surprises, what the committee chair said and where the hosts disagree, the bubble, and where our teams stand.",
+                     "surprises, what the committee chair said and where the hosts disagree, the bubble, where our teams stand, and the hosts' predictions.",
         rules: <<~TEXT
           Hunter Yurachek, chair of the College Football Playoff selection committee, explained the rankings to Rece Davis
           on ESPN. The hosts report and react to what the document says he said ("Yurachek told Rece Davis..."); they never

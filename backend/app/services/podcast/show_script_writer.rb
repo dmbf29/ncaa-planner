@@ -8,7 +8,9 @@ module Podcast
     WORDS_PER_MINUTE = 185
     OPENING_WORDS = 220
     # Round-up style segments are shorter than a per-team segment.
-    LIGHT_SEGMENT = /around the|champion|wrap|ranking|improve|hardware|hit hardest|predicted/i
+    LIGHT_SEGMENT = /around the|champion|wrap|ranking|improve|hardware|hit hardest|predicted|\Apredictions/i
+    # The CFP show's best segment gets the most room.
+    HEAVY_SEGMENT = /\Athe chair on espn/i
 
     def initialize(markdown_path:, spec:, history_path: nil, model: nil)
       @markdown = File.read(markdown_path)
@@ -26,12 +28,18 @@ module Podcast
         titles = run_of_show
         raise "No run-of-show found in the #{spec.kind} source document" if titles.empty?
 
-        weights = titles.map { |title| title.match?(LIGHT_SEGMENT) ? 0.7 : 1.0 }
+        weights = titles.map { |title| weight_of(title) }
         budget = [ spec.minutes * WORDS_PER_MINUTE - OPENING_WORDS, 400 ].max
         [ opening ] + titles.each_with_index.map do |title, index|
           show_segment(title, index, titles.size, (budget * weights[index] / weights.sum).round)
         end
       end
+    end
+
+    def weight_of(title)
+      return 1.4 if title.match?(HEAVY_SEGMENT)
+
+      title.match?(LIGHT_SEGMENT) ? 0.7 : 1.0
     end
 
     # "- **Segment 3:** Marshall — Schedule Read + ..." lines under the run-of-show heading.

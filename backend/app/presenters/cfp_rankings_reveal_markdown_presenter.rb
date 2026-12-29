@@ -19,13 +19,14 @@ class CfpRankingsRevealMarkdownPresenter
     lines.concat(rules_section)
     lines.concat(rankings_section)
     lines.concat(bracket_section)
+    lines.concat(playoff_history_section)
     lines.concat(title_games_section)
     lines.concat(movement_section)
     lines.concat(chair_section)
     lines.concat(head_to_head_section)
+    lines.concat(our_teams_section)
     lines.concat(bubble_section)
     lines.concat(group_race_section)
-    lines.concat(our_teams_section)
     lines.concat(week_ahead_section) unless final?
     lines.concat(resumes_section)
     lines.join("\n")
@@ -69,11 +70,11 @@ class CfpRankingsRevealMarkdownPresenter
       final? ? "The Field of Twelve and the Bracket" : "The Bracket If the Season Ended Today",
       (debut? ? ("The Committee vs. the Media Poll" if media_poll?) : "Risers and Fallers"),
       "The Chair on ESPN: What Was the Committee Thinking?",
-      "Bubble Watch: Last Four In, First Four Out",
-      "Our Teams in the Playoff Picture"
+      final? ? "The Committee's Biggest Mistake" : "The Committee's Biggest Mistake: Each Host Swaps One Team",
+      final? ? "Our Teams and the Cut Line" : "Our Teams and the Bubble"
     ].compact
-    list << (final? ? "The Snubs and the First-Round Games" : "What the Week Ahead Could Change")
-    list
+    list << "What the Week Ahead Could Change" unless final?
+    list << (final? ? "Predictions: The First Round and Who Wins It All" : "Predictions: Who Falls Out and Who Gets In")
   end
 
   def format_note
@@ -82,31 +83,39 @@ class CfpRankingsRevealMarkdownPresenter
     [
       "## 🎙️ PRODUCER NOTE: SHOW FORMAT (DO NOT READ ALOUD)",
       "> This is a reaction show to the College Football Playoff committee's rankings, released this week. #{reveal}",
+      "> - **Keep the suspense:** The opening must not say where any team is ranked, or how many of our teams are in or out. " \
+      "Let the countdown do that.",
+      "> - **Tell each thing once.** A team's losses, best win or schedule gets explained in ONE segment; after that, refer " \
+      "back in a few words (\"those three close losses\") and add something new. In The Reveal, give the record and a quick " \
+      "reaction only: do not list who a team lost to there.",
+      "> - **Take sides.** Arlis and Ty should disagree for real and hold their ground: no \"defensible\", no \"fair\" as a way " \
+      "out. A host may lose an argument, but not drop it.",
       "> - **The Reveal:** Count the Top 25 down from 25 to 1, like a reveal show. Move briskly through 25 to 13 (a few teams " \
       "per turn, with each team's record and a quick note on a big move), then slow down for 12 to 1, a beat on each: the " \
       "record, the movement since the last rankings, and a first reaction. Save the deep explanations for later segments.",
       "> - **The Bracket:** Walk through #{if_today}: the four byes, the four first-round games (the higher seed hosts " \
-      "on campus), and who waits in each quarterfinal. Explain the automatic bids, and any team bumped out by an " \
+      "on campus), and who waits in each quarterfinal. When PLAYOFF HISTORY has two of these teams meeting in an " \
+      "earlier season, make it a moment: that is the best story in the bracket. Explain the automatic bids, and any team bumped out by an " \
       "automatic qualifier seeded at the bottom. The rules are in THE PLAYOFF RULES; follow them exactly.",
       (debut? ? debut_comparison_note :
                 "> - **Risers and Fallers:** The biggest moves up and down, the new arrivals and the teams that dropped out, each " \
                 "tied to the result that caused it (the résumés have every game)." \
                 "#{media_poll? ? ' Mention the media-poll disagreements here too.' : " #{NO_MEDIA_POLL}"}"),
-      "> - **The Chair on ESPN:** See the next producer note. This is the heart of the show: the surprises, and whether the " \
-      "committee's reasons hold up.",
-      "> - **Bubble Watch:** The last four teams in and the first four out, each with its best win, its losses and what " \
-      "is left on its schedule, plus the race for the one automatic bid outside the power conferences.",
-      "> - **Our Teams:** Every team coached by one of our rivals (OUR TEAMS): where it sits, whether it is in, and what it " \
-      "needs from here#{final? ? ' (or how it got in or missed out)' : ''}.",
-      (final? ? "> - **The Snubs and the First-Round Games:** Who has the best case that it got left out, which seeding " \
-                "call will be argued about all offseason, and the first-round games the hosts most want to see. End with the sign-off." :
-                "> - **What the Week Ahead Could Change:** The games in THE WEEK AHEAD, biggest stakes first: what each result " \
-                "would do to the bracket, the byes and the bubble, and the upset alerts. Lines may be said in plain words (\"a " \
-                "touchdown favorite\"). Talk in scenarios (\"if Marshall wins, ...\"), never announce a result. End with the sign-off."),
+      "> - **The Chair on ESPN:** See the next producer note. This is the heart of the show and its longest segment: the surprises, " \
+      "and whether the committee's reasons hold up. Pick the four or five calls most worth arguing about rather than covering " \
+      "every topic; leave a call about our teams that says nothing new to Our Teams.",
+      biggest_mistake_note,
+      "> - **#{final? ? 'Our Teams and the Cut Line' : 'Our Teams and the Bubble'}:** One segment, each team ONCE. Start with every team " \
+      "coached by one of our rivals (OUR TEAMS): where it sits, its case, and what it needs from here#{final? ? ' (or how it got in or missed out)' : ''}. " \
+      "A team far from the field gets a line or two; one near the cut line gets the full argument. Then THE REST OF THE BUBBLE, " \
+      "quicker: the other teams around the cut line, with a loss marked UPSET or BAD LOSS called out. Close with one " \
+      "line on the automatic bid outside the power conferences.",
+      *closing_notes,
       "> - **Automatic bids:** follow THE PLAYOFF RULES exactly. A power conference's bid belongs only to the team that wins " \
       "its title game; before that game is played no team has it, and the bracket's bid holder is a projection. No title " \
       "game outside the power conferences awards a bid. Never say a game is a rematch unless the document says REMATCH, " \
-      "and never say two teams \"meet again\" or \"see each other again\" unless the document says they already played.",
+      "and never say two teams \"meet again\" or \"see each other again\" unless the document says they already played. " \
+      "PLAYOFF HISTORY games count, as long as the season is said (\"a rematch of last season's title game\").",
       "> - **Byes and the bracket:** a team with a first-round bye does not play in the first round. Two teams can meet " \
       "only where THE FIELD OF TWELVE puts them: a bye team and a first-round team meet no earlier than the quarterfinal, " \
       "and only if the first-round team wins. When a conference champion outside the power conferences is left out of the " \
@@ -125,6 +134,43 @@ class CfpRankingsRevealMarkdownPresenter
       "backstage: say \"one of the toughest schedules in the Top 25\", never a percentage.",
       ""
     ]
+  end
+
+  # Each host commits to one, after the chair has explained the committee's side. Before the final rankings it's a swap;
+  # once the field is set it's whatever call was worst, since the committee may well have picked the right twelve.
+  def biggest_mistake_note
+    return final_mistake_note if final?
+
+    "> - **The Committee's Biggest Mistake:** Each host makes one swap: a team outside the field that should be in, and the " \
+      "at-large team it replaces. The two hosts must pick DIFFERENT teams to add. A team holding an automatic " \
+      "bid can't be removed. Each makes the case from the résumés with something the chair segment didn't already say, the " \
+      "other host attacks it, and nobody talks the other out of it. Our rivals' teams are fair game either way."
+  end
+
+  def final_mistake_note
+    "> - **The Committee's Biggest Mistake:** Each host names the one call he thinks the committee got most wrong. It can be " \
+      "a team left out, but just as well a seed, a bye, or who got a home game in the first round. Only argue that a team was snubbed " \
+      "if its résumé really beats the last at-large team's; if the twelve are right, say so and argue about the " \
+      "order. The hosts pick DIFFERENT calls, make the case from the résumés with something the chair segment didn't " \
+      "already say, and the other host pushes back."
+  end
+
+  def closing_notes
+    if final?
+      return [ "> - **Predictions:** Each host picks a winner for all four first-round games, then his national champion, with a reason " \
+               "from the résumés. They must disagree on at least one first-round game and on the champion. These are predictions: " \
+               "never announce a result. End with the sign-off." ]
+    end
+
+    [ "> - **What the Week Ahead Could Change:** ONLY the games under THE GAMES THAT MATTER MOST, biggest stakes first: what each " \
+      "result would do to the bracket, the byes and the bubble. Do not go through the ALSO PLAYING list; at most one of those gets " \
+      "a passing mention. Lines may be said in plain words (\"a touchdown favorite\"). Talk in scenarios (\"if Marshall wins, " \
+      "...\"), never announce a result.",
+      "> - **Predictions:** Each host names ONE team now in the field that will fall out of it by the final rankings, and ONE team now " \
+      "outside that will get in, with the reason: the games it has left (each résumé's \"Up next\"). The hosts must " \
+      "pick different teams and say why the other is wrong. A host's predictions must fit what he argued earlier: a team he wanted " \
+      "in the field is not the one he says falls out, and a team he defended is not one he drops. These are predictions, not results. Do not promise to grade them " \
+      "later. End with the sign-off." ]
   end
 
   NO_MEDIA_POLL = "There is no media poll in this document: do not mention one or guess where it has a team.".freeze
@@ -210,6 +256,16 @@ class CfpRankingsRevealMarkdownPresenter
     lines << "**Semifinals:** #{field[:semifinals].join('; ')}."
     field[:seeded_below_rank].each { |team| lines << "- Seeded at the bottom: No. #{team[:rank]} #{team[:name]} (#{team[:bid]}), ranked outside the top 12." }
     field[:bumped].each { |team| lines << "- **Bumped out:** No. #{team[:rank]} #{team[:name]} (#{team[:record]}) is in the top 12 but misses the field because of an automatic qualifier." }
+    lines << ""
+  end
+
+  # Playoff and conference title games in earlier seasons between teams in this field.
+  def playoff_history_section
+    history = @data[:playoff_history]
+    return [] if history.empty?
+
+    lines = [ "## PLAYOFF HISTORY: TEAMS IN THIS FIELD THAT HAVE MET IN A BIG GAME BEFORE" ]
+    history.each { |game| lines << "- #{game[:text]}. In this bracket they could meet in #{game[:could_meet]}." }
     lines << ""
   end
 
@@ -315,17 +371,22 @@ class CfpRankingsRevealMarkdownPresenter
     lines << ""
   end
 
+  # The bubble teams that aren't ours: those are covered in OUR TEAMS, so nobody is covered twice.
   def bubble_section
-    lines = [ "## BUBBLE WATCH" ]
-    { "Last four in (the last at-large teams in the field, last one in first)" => :last_four_in,
-      "First four out" => :first_four_out }.each do |title, key|
-      lines << "**#{title}:**"
-      @data[:bubble][key].each do |team|
-        lines << "- No. #{team[:rank]} #{team[:name]} (#{team[:record]}, #{team[:conference]}). Best win: #{team[:best_win] || 'none'}. " \
-                 "Losses: #{team[:losses].any? ? team[:losses].join('; ') : 'none'}. #{remaining_text(team[:remaining])}"
+    ours = @data[:our_teams].map { |team| team[:name] }
+    lines = [ "## THE REST OF THE BUBBLE" ]
+    { "Last four in" => :last_four_in, "First four out" => :first_four_out }.each do |title, key|
+      teams = @data[:bubble][key]
+      lines << "**#{title}: #{teams.map { |team| "No. #{team[:rank]} #{team[:name]}#{' (see OUR TEAMS)' if ours.include?(team[:name])}" }.join(', ')}**"
+      teams.reject { |team| ours.include?(team[:name]) }.each do |team|
+        lines << "- No. #{team[:rank]} #{team[:name]} (#{team[:record]}, #{team[:conference]}). #{case_text(team)}"
       end
     end
     lines << ""
+  end
+
+  def case_text(team)
+    "Best win: #{team[:best_win] || 'none'}. Losses: #{team[:losses].any? ? team[:losses].join('; ') : 'none'}. #{remaining_text(team[:remaining])}"
   end
 
   def remaining_text(games)
@@ -354,7 +415,8 @@ class CfpRankingsRevealMarkdownPresenter
       else "out of the field"
       end
       title = team[:title_game]
-      title_text = if title.nil? then "not in its conference title game"
+      title_text = if !team[:title_games_set] then "the conference title game matchups aren't set yet"
+      elsif title.nil? then "not in its conference title game"
       elsif title[:result] then "#{title[:result][:result] == 'W' ? 'won' : 'lost'} its conference title game against #{title[:opponent]} #{title[:result][:score]}"
       else "plays #{title[:opponent_rank] ? "No. #{title[:opponent_rank]} " : ''}#{title[:opponent]} in its conference title game"
       end
@@ -365,11 +427,12 @@ class CfpRankingsRevealMarkdownPresenter
 
   def our_teams_section
     lines = [ "## OUR TEAMS (coached by our rivals)" ]
-    @data[:coached].each do |team|
+    conference_records = @data[:coached].to_h { |team| [ team[:name], team[:conference_record] ] }
+    @data[:our_teams].each do |team|
       place = team[:rank] ? "No. #{team[:rank]}" : "unranked"
       field = team[:seed] ? "in #{if_today} as the No. #{team[:seed]} seed, #{team[:field_status]}" : "out of #{if_today}"
-      lines << "- **#{team[:name]}** (coach #{team[:coach]}): #{place}, #{team[:record]} (#{team[:conference]} #{team[:conference_record]}), #{field}. " \
-               "#{remaining_text(team[:remaining])}"
+      lines << "- **#{team[:name]}** (coach #{team[:coach]}): #{place}, #{team[:record]} (#{team[:conference]} #{conference_records[team[:name]]}), #{field}#{", #{team[:line]}" if team[:line]}. " \
+               "Wins over teams ranked today: #{team[:top_25_wins]} (#{team[:top_10_wins]} in the top 10). #{case_text(team)}"
     end
     lines << ""
   end
@@ -387,13 +450,19 @@ class CfpRankingsRevealMarkdownPresenter
     if @data[:week_ahead].empty?
       lines << "- No games with ranking stakes before the next rankings."
     end
-    @data[:week_ahead].each do |game|
+    featured, others = @data[:week_ahead].partition { |game| game[:featured] }
+    lines << "### THE GAMES THAT MATTER MOST" if featured.any?
+    featured.each do |game|
       title = game[:title_game] ? "#{game[:title_game]} (neutral site): " : ""
       sep = game[:neutral] ? "vs" : "at"
       lines << "- **#{game[:week]}: #{title}#{matchup_text(game[:away])} #{sep} #{matchup_text(game[:home])}**" \
                "#{game[:line] ? ". Line: #{game[:line]}" : ''}#{game[:upset_alert] ? ". UPSET ALERT: #{game[:upset_alert]}" : ''}."
       lines << "  - #{game[:meeting] ? "REMATCH: #{game[:meeting]}" : 'First meeting this season'}."
       lines << "  - Stakes: #{game[:stakes].join('; ')}."
+    end
+    if others.any?
+      lines << "### ALSO PLAYING"
+      lines << "- #{others.map { |game| "#{matchup_text(game[:away])} #{game[:neutral] ? 'vs' : 'at'} #{matchup_text(game[:home])}#{" (#{game[:line]})" if game[:line]}" }.join('; ')}."
     end
     lines << ""
   end
