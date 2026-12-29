@@ -159,7 +159,8 @@ module GamePreviews
       {
         score: "#{result[:won] ? 'W' : 'L'} #{result[:team_score]}-#{result[:opponent_score]}",
         opponent: result[:opponent],
-        opponent_rank: result[:opponent_rank],
+        opponent_rank: rank_entering(@week.id, result[:opponent_id]), # now, like its record
+        opponent_rank_then: result[:opponent_rank], # when they played
         opponent_record: record && "#{record[:wins]}-#{record[:losses]}",
         at: result[:neutral_site] ? "vs" : (result[:home] ? "vs" : "@"),
         week_number: result[:week_number]

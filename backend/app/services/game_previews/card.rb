@@ -161,6 +161,14 @@ module GamePreviews
       edge[:label].to_s.gsub(/\bthe /, "").upcase
     end
 
+    # "(6-2, was #1)": the opponent's record now, and its rank when they played if that has changed since.
+    def resume_note(entry)
+      was = entry[:opponent_rank_then] ? "was ##{entry[:opponent_rank_then]}" : "was unranked"
+      was = nil if entry[:opponent_rank_then] == entry[:opponent_rank]
+      note = [ entry[:opponent_record], was ].compact.join(", ")
+      note.empty? ? nil : "(#{note})"
+    end
+
     def resume_text(entry)
       rank = entry[:opponent_rank] ? "##{entry[:opponent_rank]} " : ""
       "#{entry[:score]} #{entry[:at]} #{rank}#{entry[:opponent]}"

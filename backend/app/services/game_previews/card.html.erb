@@ -154,8 +154,8 @@
           <div class="fc <%= f[:won] ? "w" : "l" %>"><b><%= f[:won] ? "W" : "L" %></b><small><%= f[:at] == "@" ? "@" : "" %><%= h(f[:opponent]) %> <%= h(f[:score]) %></small></div>
           <% end -%>
         </div>
-        <div class="rl"><div class="k">BEST WIN</div><% if t[:best_win] %><div class="v"><%= h(resume_text(t[:best_win])) %><% if t[:best_win][:opponent_record] %> <small>(<%= t[:best_win][:opponent_record] %>)</small><% end %></div><% else %><div class="v none">—</div><% end %></div>
-        <div class="rl"><div class="k">WORST LOSS</div><% if t[:worst_loss] %><div class="v"><%= h(resume_text(t[:worst_loss])) %><% if t[:worst_loss][:opponent_record] %> <small>(<%= t[:worst_loss][:opponent_record] %>)</small><% end %></div><% else %><div class="v none"><%= t[:form].any? ? "UNBEATEN" : "—" %></div><% end %></div>
+        <div class="rl"><div class="k">BEST WIN</div><% if t[:best_win] %><div class="v fit"><%= h(resume_text(t[:best_win])) %> <small><%= h(resume_note(t[:best_win])) %></small></div><% else %><div class="v none">—</div><% end %></div>
+        <div class="rl"><div class="k">WORST LOSS</div><% if t[:worst_loss] %><div class="v fit"><%= h(resume_text(t[:worst_loss])) %> <small><%= h(resume_note(t[:worst_loss])) %></small></div><% else %><div class="v none"><%= t[:form].any? ? "UNBEATEN" : "—" %></div><% end %></div>
         <div class="rl"><div class="k">OPP. RECORD</div><div class="v"><%= t[:opponents_record] ? record_text(t[:opponents_record]) : "—" %></div></div>
       </div>
       <% end -%>
