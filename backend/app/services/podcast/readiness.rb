@@ -113,7 +113,7 @@ module Podcast
         cfp_poll_item(week),
         media_poll_item(week),
         league_results_item(weeks_before: @spec.week)
-      ]
+      ].compact
     end
 
     def portal_preview_items
@@ -358,16 +358,12 @@ module Podcast
            "#{count} of 25 teams", :sync, note: "Dynasty Rewired sync, rankings")
     end
 
-    # Dynasty API has no media poll once the CFP poll starts, so the first release is compared with the week before's
-    # and later ones with none (CfpRankingsRevealSerializer#media_week).
+    # Listed only when the show has the comparison: Dynasty API has no media poll once the CFP poll starts, so there's
+    # nothing to fix (CfpRankingsRevealSerializer#media_poll?).
     def media_poll_item(week)
-      media = week && CfpRankingsRevealSerializer.new(@season, week.number).media_poll_json
-      detail =
-        if media.nil? then "None for this week: the show leaves the comparison out"
-        elsif media[:same_week] then "25 of 25 teams"
-        else "Using #{media[:label]}'s, the last one before the CFP poll"
-        end
-      item("Media poll for comparison", media ? "done" : "check", detail, :sync, required: false)
+      return unless week && CfpRankingsRevealSerializer.new(@season, week.number).media_poll?
+
+      item("Media poll for comparison", "done", "25 of 25 teams", :sync, required: false)
     end
 
     def league_results_item(weeks_before:)
