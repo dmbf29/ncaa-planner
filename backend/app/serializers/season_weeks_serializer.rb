@@ -188,6 +188,7 @@ class SeasonWeeksSerializer
       coached_matchups: coached_matchups_for_week(week),
       conference_results: conference_results_for_week(week),
       conference_top_25: conference_top_25_for_week(week),
+      recap_poll_week_number: recap_poll_weeks(week).first.number,
       conference_heisman_watch: conference_heisman_watch_for_week(week),
       conference_standings: primary && week.number >= MIN_WEEK_NUMBER_FOR_SEASON_STATS ? conference_standings_json(week) : nil,
       conference_championships: primary ? conference_championships_json(week) : [],

@@ -1,7 +1,7 @@
 # The source data for the CFP Rankings Reveal show: one release of the College Football Playoff committee's Top 25
 # (the poll entering `week_number`, so it reflects every game before that week) and everything the hosts need to react
 # to it: each ranked team's full résumé judged against THIS release (a quality win is a win over a team ranked now, as
-# the committee judges it), the movement since the last release, the media poll for comparison, the 12-team field and
+# the committee judges it), the movement since the last release, the media poll for comparison (when there is one, see media_week), the 12-team field and
 # bracket if the season ended today, the bubble, the chair's explanations of the closest calls, and the week ahead.
 #
 # Nothing after the release leaks in: results stop at the week before it, and the week's own games are listed as
@@ -21,6 +21,7 @@ class CfpRankingsRevealSerializer
   BUBBLE_SIZE = 4
   MEDIA_GAP = 3 # spots between the committee and the media poll worth talking about
   BIG_MOVE = 3
+  POLL_SIZE = 25
 
   # Chair of the selection committee and the ESPN host who interviews him after each release.
   CHAIR = "Hunter Yurachek".freeze
@@ -98,6 +99,7 @@ class CfpRankingsRevealSerializer
       rankings: ranked_ids.map { |id| team_json(id) },
       coached: coached_ids.map { |id| team_json(id) },
       movers: movers,
+      media_poll: media_poll_json,
       media_gaps: media_gaps,
       head_to_head: head_to_head,
       field: field_json,
@@ -107,6 +109,23 @@ class CfpRankingsRevealSerializer
       chair_remarks: chair_remarks,
       week_ahead: final? ? [] : week_ahead
     }
+  end
+
+  # The week whose media poll the committee is compared with. Dynasty API has one Top 25 a week, which becomes the CFP
+  # poll at CFP_FIRST_WEEK, so a release usually has no media poll of its own. The season's first release then uses
+  # the week before's (the last one there is, set before that week's games); later releases have no comparison (nil).
+  # A partly saved poll doesn't count: its missing teams would read as unranked.
+  def media_week
+    return @media_week if defined?(@media_week)
+
+    @media_week = [ @week, (previous_week if debut?) ].compact.find { |week| week.poll_rankings.where(poll: "media").count >= POLL_SIZE }
+  end
+
+  def media_same_week? = media_week == @week
+
+  # nil when there is no media poll to compare with; nothing in the show may mention one then.
+  def media_poll_json
+    media_week && { label: week_label(media_week), same_week: media_same_week? }
   end
 
   private
@@ -138,7 +157,7 @@ class CfpRankingsRevealSerializer
   end
 
   def media_ranks
-    @media_ranks ||= @week.poll_rankings.where(poll: "media").pluck(:college_id, :ranking).to_h
+    @media_ranks ||= media_week ? media_week.poll_rankings.where(poll: "media").pluck(:college_id, :ranking).to_h : {}
   end
 
   def rank_of(id) = cfp_ranks[id]
@@ -315,31 +334,37 @@ class CfpRankingsRevealSerializer
   def movers
     return { risers: [], fallers: [], new: [], dropped: [] } if debut?
 
-    last_week_results = ->(id) { results_for(id).select { |g| g.week.number == @week.number - 1 }.map { |g| result_json(g, id) } }
     moves = ranked_ids.filter_map do |id|
       next unless previous_ranks[id]
 
-      { name: name(id), rank: rank_of(id), previous_rank: previous_ranks[id], change: previous_ranks[id] - rank_of(id), last_week: last_week_results.call(id) }
+      { name: name(id), rank: rank_of(id), previous_rank: previous_ranks[id], change: previous_ranks[id] - rank_of(id), last_week: last_week_results(id) }
     end
     {
       risers: moves.select { |m| m[:change] >= BIG_MOVE }.sort_by { |m| -m[:change] },
       fallers: moves.select { |m| m[:change] <= -BIG_MOVE }.sort_by { |m| m[:change] },
-      new: (ranked_ids - previous_ranks.keys).map { |id| { name: name(id), rank: rank_of(id), last_week: last_week_results.call(id) } },
-      dropped: (previous_ranks.keys - ranked_ids).map { |id| { name: name(id), previous_rank: previous_ranks[id], record: record(id), last_week: last_week_results.call(id) } }
+      new: (ranked_ids - previous_ranks.keys).map { |id| { name: name(id), rank: rank_of(id), last_week: last_week_results(id) } },
+      dropped: (previous_ranks.keys - ranked_ids).map { |id| { name: name(id), previous_rank: previous_ranks[id], record: record(id), last_week: last_week_results(id) } }
     }
   end
 
+  def last_week_results(id)
+    results_for(id).select { |game| game.week.number == @week.number - 1 }.map { |game| result_json(game, id) }
+  end
+
+  # Where the committee and the media poll differ. Against an earlier week's media poll, each team also carries what it
+  # did in between, since that explains part of the difference.
   def media_gaps
     return [] if media_ranks.empty?
 
     gaps = ranked_ids.filter_map do |id|
       media = media_ranks[id]
-      next { name: name(id), cfp: rank_of(id), media: nil, note: "ranked by the committee, unranked in the media poll" } unless media
+      next { id: id, name: name(id), cfp: rank_of(id), media: nil, note: "ranked by the committee, unranked in the media poll" } unless media
       next if (media - rank_of(id)).abs < MEDIA_GAP
 
-      { name: name(id), cfp: rank_of(id), media: media, note: media > rank_of(id) ? "committee higher" : "committee lower" }
+      { id: id, name: name(id), cfp: rank_of(id), media: media, note: media > rank_of(id) ? "committee higher" : "committee lower" }
     end
-    gaps + (media_ranks.keys - ranked_ids).map { |id| { name: name(id), cfp: nil, media: media_ranks[id], note: "in the media poll, left out by the committee" } }
+    gaps += (media_ranks.keys - ranked_ids).map { |id| { id: id, name: name(id), cfp: nil, media: media_ranks[id], note: "in the media poll, left out by the committee" } }
+    gaps.map { |gap| gap.except(:id).merge(last_week: media_same_week? ? [] : last_week_results(gap[:id])) }
   end
 
   # Every pair of ranked teams that played, where the loser is ranked above the winner.

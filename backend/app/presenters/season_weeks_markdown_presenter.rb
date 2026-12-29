@@ -8,6 +8,11 @@ class SeasonWeeksMarkdownPresenter
   # poll on, the national rankings are the committee's CFP Top 25, not the
   # regular in-season media poll, so the broadcast should name them that way.
   CFP_RANKINGS_FIRST_POLL_WEEK = 10
+  # The one week the before and after rankings are different polls.
+  FIRST_CFP_POLL_NOTE = "> **Producer note (do not read aloud):** These are the committee's FIRST rankings of the season. Every " \
+    "trend and \"up from / down from\" in this document compares them with last week's media poll, a different set of " \
+    "voters. Say it that way (\"number twelve in last week's media poll, number nine in the committee's first rankings\"), " \
+    "and never say the committee moved, dropped or kept a team, because it had no earlier rankings.".freeze
 
   def initialize(data)
     @data = data
@@ -346,7 +351,7 @@ class SeasonWeeksMarkdownPresenter
 
     lines.concat(conference_standings_lines(week_data[:conference_standings])) unless week[:conference_championship]
     lines.concat(conference_championship_lines(week_data[:conference_championships]))
-    lines.concat(conference_top_25_lines(week_data[:conference_top_25], week[:number]))
+    lines.concat(conference_top_25_lines(week_data[:conference_top_25], week_data[:recap_poll_week_number]))
     lines.concat(conference_heisman_lines(week_data[:conference_heisman_watch]))
 
     lines
@@ -583,9 +588,8 @@ class SeasonWeeksMarkdownPresenter
 
   # Only rendered when a conference rival actually moved in the poll this
   # week — silent otherwise, per producer note: no filler when there's
-  # nothing to report. This tracks movement into the recapped week's own
-  # poll (week N), so it flips to CFP wording one episode later than the
-  # national section below, which shows the post-week (N+1) poll.
+  # nothing to report. poll_week_number is the poll the serializer actually
+  # compared (week N+1's, or week N's when the post-games poll isn't in yet).
   def conference_top_25_lines(rankings, poll_week_number)
     return [] if rankings.blank?
 
@@ -648,6 +652,7 @@ class SeasonWeeksMarkdownPresenter
 
     heading = cfp_poll?(poll_week_number) ? "## 🏆 CFP RANKINGS (SELECTION COMMITTEE TOP 25)" : "## 🏆 TOP 25 (LATEST MEDIA POLL)"
     lines = [ heading, "" ]
+    lines.push(FIRST_CFP_POLL_NOTE, "") if poll_week_number == CFP_RANKINGS_FIRST_POLL_WEEK
     lines << "| Rank | Team | Record | Trend |"
     lines << "| --- | --- | --- | --- |"
     rankings.each { |ranking| lines << top_25_poll_row(ranking) }

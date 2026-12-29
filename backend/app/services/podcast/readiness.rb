@@ -358,10 +358,16 @@ module Podcast
            "#{count} of 25 teams", :sync, note: "Dynasty Rewired sync, rankings")
     end
 
+    # Dynasty API has no media poll once the CFP poll starts, so the first release is compared with the week before's
+    # and later ones with none (CfpRankingsRevealSerializer#media_week).
     def media_poll_item(week)
-      count = week ? PollRanking.where(week: week, poll: "media").count : 0
-      item("Media poll for comparison", count >= 25 ? "done" : (count.positive? ? "partial" : "missing"),
-           "#{count} of 25 teams", :sync, required: false)
+      media = week && CfpRankingsRevealSerializer.new(@season, week.number).media_poll_json
+      detail =
+        if media.nil? then "None for this week: the show leaves the comparison out"
+        elsif media[:same_week] then "25 of 25 teams"
+        else "Using #{media[:label]}'s, the last one before the CFP poll"
+        end
+      item("Media poll for comparison", media ? "done" : "check", detail, :sync, required: false)
     end
 
     def league_results_item(weeks_before:)

@@ -39,6 +39,11 @@ class CfpRankingsRevealMarkdownPresenter
 
   def debut? = @data[:week][:debut]
 
+  def media_poll = @data[:media_poll]
+
+  # "the media poll", or "last week's media poll" when this release has none of its own.
+  def media_poll_name = media_poll[:same_week] ? "the media poll" : "last week's media poll"
+
   def chair = @data[:chair]
 
   def interviewer = @data[:interviewer]
@@ -64,11 +69,11 @@ class CfpRankingsRevealMarkdownPresenter
     list = [
       "The Reveal: Twenty-Five Down to One",
       final? ? "The Field of Twelve and the Bracket" : "The Bracket If the Season Ended Today",
-      debut? ? "The Committee vs. the Media Poll" : "Risers and Fallers",
+      (debut? ? ("The Committee vs. #{media_poll[:same_week] ? 'the' : "Last Week's"} Media Poll" if media_poll) : "Risers and Fallers"),
       "The Chair on ESPN: What Was the Committee Thinking?",
       "Bubble Watch: Last Four In, First Four Out",
       "Our Teams in the Playoff Picture"
-    ]
+    ].compact
     list << (final? ? "The Snubs and the First-Round Games" : "What the Week Ahead Could Change")
     list
   end
@@ -85,10 +90,10 @@ class CfpRankingsRevealMarkdownPresenter
       "> - **The Bracket:** Walk through #{if_today}: the four byes, the four first-round games (the higher seed hosts " \
       "on campus), and who waits in each quarterfinal. Explain the automatic bids, and any team bumped out by an " \
       "automatic qualifier seeded at the bottom. The rules are in THE PLAYOFF RULES; follow them exactly.",
-      (debut? ? "> - **The Committee vs. the Media Poll:** This is the first release, so there is no movement yet. Compare the " \
-                "committee's order with the media poll the same week (CFP VS. MEDIA POLL): where did the committee disagree, and why?" :
+      (debut? ? debut_comparison_note :
                 "> - **Risers and Fallers:** The biggest moves up and down, the new arrivals and the teams that dropped out, each " \
-                "tied to the result that caused it (the résumés have every game). Mention the media-poll disagreements here too."),
+                "tied to the result that caused it (the résumés have every game)." \
+                "#{media_poll ? ' Mention the media-poll disagreements here too.' : " #{NO_MEDIA_POLL}"}"),
       "> - **The Chair on ESPN:** See the next producer note. This is the heart of the show: the surprises, and whether the " \
       "committee's reasons hold up.",
       "> - **Bubble Watch:** The last four teams in and the first four out, each with its best win, its losses and what " \
@@ -124,6 +129,22 @@ class CfpRankingsRevealMarkdownPresenter
     ]
   end
 
+  NO_MEDIA_POLL = "There is no media poll in this document: do not mention one or guess where it has a team.".freeze
+
+  def debut_comparison_note
+    intro = "This is the first release, so there is no movement yet: never say the committee moved a team up or down."
+    return "> - **First release:** #{intro} #{NO_MEDIA_POLL}" unless media_poll
+    if media_poll[:same_week]
+      return "> - **The Committee vs. the Media Poll:** #{intro} Compare the committee's order with the media poll the same " \
+             "week (CFP VS. MEDIA POLL): where did the committee disagree, and why?"
+    end
+
+    "> - **The Committee vs. Last Week's Media Poll:** #{intro} Compare the committee's order with the #{media_poll[:label]} " \
+      "media poll (CFP VS. LAST WEEK'S MEDIA POLL), the last one we have. It came out BEFORE the #{media_poll[:label]} games, so always " \
+      "call it \"last week's media poll\" and never say the media has a team at that spot now. Each team's latest " \
+      "result is listed: say when a loss or a win explains the difference, and save the debate for the ones it doesn't."
+  end
+
   def chair_note
     [
       "## 🎙️ PRODUCER NOTE: THE CHAIR'S INTERVIEW (DO NOT READ ALOUD)",
@@ -151,7 +172,7 @@ class CfpRankingsRevealMarkdownPresenter
     @data[:rankings].each do |team|
       parts = [ "**#{team[:rank]}. #{team[:name]}** (#{team[:record]}, #{team[:conference]} #{team[:conference_record]})" ]
       parts << movement(team) unless debut?
-      parts << (team[:media_rank] ? "media poll: #{team[:media_rank]}" : "unranked in the media poll")
+      parts << (team[:media_rank] ? "#{media_poll_name.delete_prefix('the ')}: #{team[:media_rank]}" : "unranked in #{media_poll_name}") if media_poll
       parts << (team[:seed] ? "seed #{team[:seed]}, #{team[:field_status]}" : "out of the field")
       parts << "coached by our rival #{team[:coach]}" if team[:coached_by_us]
       lines << "- #{parts.join(' · ')}"
@@ -239,24 +260,41 @@ class CfpRankingsRevealMarkdownPresenter
       lines.concat(mover_lines(movers[:dropped]) { |m| "#{m[:name]} (was No. #{m[:previous_rank]}, now #{m[:record]})" })
       lines << ""
     end
-    lines << "## CFP VS. MEDIA POLL (same week)"
+    return lines unless media_poll
+
+    lines << if media_poll[:same_week]
+      "## CFP VS. MEDIA POLL (same week)"
+    else
+      "## CFP VS. LAST WEEK'S MEDIA POLL (#{media_poll[:label]}'s, from before the #{media_poll[:label]} games)"
+    end
     if @data[:media_gaps].empty?
-      lines << "- No big disagreements between the committee and the media poll."
+      lines << "- No big disagreements between the committee and #{media_poll_name}."
     else
       @data[:media_gaps].each do |gap|
-        lines << "- #{gap[:name]}: committee #{gap[:cfp] ? "No. #{gap[:cfp]}" : 'unranked'}, media #{gap[:media] ? "No. #{gap[:media]}" : 'unranked'} (#{gap[:note]})"
+        lines << "- #{gap[:name]}: committee #{gap[:cfp] ? "No. #{gap[:cfp]}" : 'unranked'}, #{media_poll[:same_week] ? 'media' : "last week's media poll"} #{gap[:media] ? "No. #{gap[:media]}" : 'unranked'} (#{gap[:note]})#{media_gap_result(gap)}"
       end
     end
     lines << ""
+  end
+
+  # What the team did between last week's media poll and this release.
+  def media_gap_result(gap)
+    return "" if media_poll[:same_week]
+
+    last_week_text(gap[:last_week])
   end
 
   def mover_lines(list)
     return [ "- None." ] if list.empty?
 
     list.map do |m|
-      last = m[:last_week].map { |g| "#{g[:result] == 'W' ? 'beat' : 'lost to'} #{opponent_text(g)} #{g[:score]}" }
-      "- #{yield(m)}#{last.any? ? "; last week: #{last.join(', ')}" : '; did not play last week'}"
+      "- #{yield(m)}#{last_week_text(m[:last_week])}"
     end
+  end
+
+  def last_week_text(games)
+    last = games.map { |g| "#{g[:result] == 'W' ? 'beat' : 'lost to'} #{opponent_text(g)} #{g[:score]}" }
+    last.any? ? "; last week: #{last.join(', ')}" : "; did not play last week"
   end
 
   def opponent_text(game)
