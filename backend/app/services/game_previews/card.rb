@@ -119,7 +119,7 @@ module GamePreviews
       better_away ? :away : :home
     end
 
-    TAPE_ROWS = %i[points points_allowed yards_per_play passing rushing yards_allowed third_down red_zone turnover_margin].freeze
+    TAPE_ROWS = %i[points points_allowed yards_per_play passing rushing passing_allowed rushing_allowed third_down red_zone turnover_margin].freeze
 
     def tape_rows
       TAPE_ROWS.filter_map do |key|

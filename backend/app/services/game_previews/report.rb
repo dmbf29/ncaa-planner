@@ -21,6 +21,8 @@ module GamePreviews
       [ :passing, "PASS YARDS / G", ->(s) { s.per_game(:passing_yards) }, :desc, :int ],
       [ :rushing, "RUSH YARDS / G", ->(s) { s.per_game(:rushing_yards) }, :desc, :int ],
       [ :yards_allowed, "YARDS ALLOWED / G", ->(s) { s.per_game(:total_yards_allowed) }, :asc, :int ],
+      [ :passing_allowed, "PASS YARDS ALLOWED / G", ->(s) { s.per_game(:passing_yards_allowed) }, :asc, :int ],
+      [ :rushing_allowed, "RUSH YARDS ALLOWED / G", ->(s) { s.per_game(:rushing_yards_allowed) }, :asc, :int ],
       [ :third_down, "3RD DOWN %", ->(s) { percent(s.third_down_conversions, s.third_down_attempts) }, :desc, :pct ],
       [ :red_zone, "RED ZONE TD %", ->(s) { percent(s.red_zone_touchdowns, s.red_zone_trips) }, :desc, :pct ],
       [ :red_zone_defense, "RED ZONE TD % ALLOWED", ->(s) { percent(s.red_zone_touchdowns_allowed, s.red_zone_trips_allowed) }, :asc, :pct ],
