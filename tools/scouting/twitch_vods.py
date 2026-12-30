@@ -11,9 +11,12 @@ account, longer for Affiliates and Partners) and, for each one it hasn't settled
 * still live: left for a later run (the broadcast is still growing).
 * shorter than MIN_MINUTES, or streamed in a category that doesn't match ALLOWED_CATEGORY (the same rule as
   twitch-recorder.sh): skipped. A broadcast doesn't say its category, so that is only known for streams the poller or
-  the listener saw live; an unknown category is downloaded.
-* covered: a recording in streams/<channel>/ started within COVER_MINUTES of it and runs at least COVER_SHARE of its
-  length (the live recorder caught it).
+  the listener saw live; an unknown category is downloaded. A short one that is a piece of a restarted stream (another
+  broadcast of the channel ends or starts within RESTART_MINUTES of it) is downloaded too, with a notification to join
+  the pieces; it gets a .scout.dismissed marker, since a few minutes of a game must never be attached and posted alone.
+  Its other half may only appear later, so a broadcast skipped as short is looked at again on every run.
+* covered: a recording in streams/<channel>/ started within COVER_MINUTES of it and spans at least COVER_SHARE of it
+  (the live recorder caught it).
 * otherwise downloaded with streamlink to streams/<channel>/<start>.ts, named by the stream's start in this Mac's local
   time like the recorder's files. It is written as .ts.part and renamed when complete, so scout_watch.py only sees
   finished files, and the watcher is started right away instead of waiting for its next scheduled run (start_scout).
@@ -48,6 +51,9 @@ KEPT_DAYS = 7  # how long Twitch keeps a regular account's broadcasts; no remind
 ENDED_MINUTES = 5  # a broadcast can take a moment to be listed after the stream ends
 REMIND_HOURS = 6
 MIN_MINUTES = 15
+RESTART_MINUTES = 20  # a stream started again this soon after the last one ended is probably the same game
+MIN_PIECE_MINUTES = 2
+NEARBY_HOURS = 3  # Twitch can list a wildly wrong length, so an earlier broadcast must also have started this recently
 COVER_MINUTES = 15
 COVER_SHARE = 0.9
 ALLOWED_CATEGORY = os.environ.get("ALLOWED_CATEGORY", "College Football")
@@ -66,34 +72,61 @@ def started(video):
 
 def file_start(path):
     """When a recording began: its name, in this Mac's local time when it was made, and its creation time (the recorder
-    creates the file as the stream starts; this one survives a change of time zone)."""
+    creates the file as the stream starts; this one survives a change of time zone). A file this script downloaded was
+    created after its stream ended, often just as a restarted one began, so only its name counts."""
     starts = []
     try:
         starts.append(datetime.datetime.strptime(os.path.basename(path)[:19], "%Y-%m-%d_%H-%M-%S").astimezone())
     except ValueError:
         pass
     birth = getattr(os.stat(path), "st_birthtime", None)
-    if birth:
+    fetched = {v.get("file") for v in api.read_json(STATE, {}).values() if v.get("status") == "downloaded"}
+    if birth and os.path.relpath(path, api.STREAMS) not in fetched:
         starts.append(datetime.datetime.fromtimestamp(birth).astimezone())
     return starts
 
 
 def media_seconds(path):
-    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
-                         capture_output=True, text=True).stdout.strip()
+    """The length of a recording's picture. Not the file's own duration: a stream that dropped can end with sound stamped
+    hours later (a 5-minute recording that claimed 22 hours), which would make it "cover" the restarted stream."""
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration",
+                          "-of", "default=nw=1:nk=1", path], capture_output=True, text=True).stdout.split()
     try:
-        return float(out)
-    except ValueError:
+        return float(out[0])
+    except (IndexError, ValueError):
         return 0.0
 
 
-def covering_file(channel, start, seconds):
-    """A recording of this channel that already has the broadcast: it starts close to it and is nearly as long."""
-    for path in sorted(glob.glob(os.path.join(api.STREAMS, channel, "*.ts"))):
-        if "_trimmed" in path:
+def restarted(video, videos):
+    """Whether a broadcast is one piece of a restarted stream: another of the channel's broadcasts starts soon after it ends,
+    or ended soon before it starts."""
+    start = started(video)
+    end = start + datetime.timedelta(seconds=duration_seconds(video["duration"]))
+    soon = datetime.timedelta(minutes=RESTART_MINUTES)
+    for other in videos:
+        if other["id"] == video["id"]:
             continue
-        if any(abs((s - start).total_seconds()) <= COVER_MINUTES * 60 for s in file_start(path)):
-            if media_seconds(path) >= COVER_SHARE * seconds:
+        other_start = started(other)
+        if other_start >= start:
+            if other_start - end <= soon:
+                return True
+        elif start - other_start <= datetime.timedelta(hours=NEARBY_HOURS):
+            if start - (other_start + datetime.timedelta(seconds=duration_seconds(other["duration"]))) <= soon:
+                return True
+    return False
+
+
+def covering_file(channel, start, seconds):
+    """A recording of this channel that already has the broadcast: it starts close to it and spans nearly all of it (the
+    two halves of a restarted stream can start minutes apart without sharing a second)."""
+    for path in sorted(glob.glob(os.path.join(api.STREAMS, channel, "*.ts"))):
+        if "_trimmed" in path or "_joined" in path:
+            continue
+        offsets = [(s - start).total_seconds() for s in file_start(path)]
+        offsets = [offset for offset in offsets if abs(offset) <= COVER_MINUTES * 60]
+        if offsets:
+            length = media_seconds(path)
+            if any(min(seconds, offset + length) - max(0, offset) >= COVER_SHARE * seconds for offset in offsets):
                 return path
     return None
 
@@ -158,13 +191,14 @@ def start_scout():
         subprocess.run(["launchctl", "kickstart", f"gui/{os.getuid()}/{SCOUT_JOB}"], capture_output=True, check=False)
 
 
-def settle(video, channel, live, dry):
+def settle(video, channel, live, dry, videos=()):
     """What to do with one saved broadcast: (status, details)."""
     if video["stream_id"] and live.get(video["user_id"], {}).get("id") == video["stream_id"]:
         return "live", {}
     seconds = duration_seconds(video["duration"])
-    if seconds < MIN_MINUTES * 60:
-        return "skipped", {"reason": f"only {seconds // 60} min"}
+    short = seconds < MIN_MINUTES * 60
+    if short and (seconds < MIN_PIECE_MINUTES * 60 or not restarted(video, videos)):
+        return "skipped", {"reason": f"only {seconds // 60} min", "short": True}
     category = api.category_of(video["stream_id"]) if video["stream_id"] else None
     if category is not None and not re.search(ALLOWED_CATEGORY, category, re.I):
         return "skipped", {"reason": f"category {category!r}"}
@@ -176,7 +210,11 @@ def settle(video, channel, live, dry):
     if dry:
         return "would download", {"file": os.path.relpath(path, api.STREAMS), "minutes": seconds // 60}
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    if short:
+        open(path[:-3] + ".scout.dismissed", "w").close()
     download(video, channel, path)
+    if short:
+        notify(f"{channel} restarted the stream: a {seconds // 60}-minute piece was saved. Join it to the rest of the game.")
     return "downloaded", {"file": os.path.relpath(path, api.STREAMS), "minutes": seconds // 60}
 
 
@@ -205,11 +243,11 @@ def main():
             found = check["channels"][channel] = {"listed": len(videos), "live": user_id in live, "failed": None}
             for video in videos:
                 seen = state.get(video["id"], {})
-                if seen.get("status") in SETTLED or started(video) < cutoff:
+                if started(video) < cutoff or (seen.get("status") in SETTLED and not seen.get("short")):
                     continue
                 label = f"{channel} {video['created_at']} ({video['duration']}, video {video['id']})"
                 try:
-                    status, details = settle(video, channel, live, dry)
+                    status, details = settle(video, channel, live, dry, videos)
                 except api.TwitchError as e:
                     attempts = seen.get("attempts", 0) + 1
                     found["failed"] = str(e)[:300]
@@ -218,6 +256,8 @@ def main():
                         notify(f"Couldn't download {channel}'s broadcast. Will retry; Twitch VODs may need the VPN.")
                     state[video["id"]] = {"channel": channel, "status": "failed", "attempts": attempts, "error": str(e)[:300]}
                     continue
+                if seen.get("short") and status == "skipped":
+                    continue  # still nothing next to it, and already logged
                 print(f"{status.upper()} {label} {json.dumps(details) if details else ''}".rstrip(), flush=True)
                 if status in SETTLED:
                     state[video["id"]] = {"channel": channel, "status": status, "created_at": video["created_at"], **details}
