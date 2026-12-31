@@ -4,12 +4,16 @@
 # How the game ranks teams, worked out in December 2026 from Dynasty API's weekly standings (which rank all 138 FBS
 # teams, not just 25) for ten weeks of 2029: a running points total. Each week a team keeps a share of its points and the
 # result moves it, so what matters is where it already was, whether it just won or lost, how many wins since its last loss
-# and, a little, how highly the opponent is ranked. Nothing is ever re-judged from the full résumé. Margin of victory, home
+# and, a little, how highly the opponent is ranked (mostly how far below it was, after a loss). Nothing is ever re-judged from the full résumé. Margin of victory, home
 # field, prestige, team overall, record, wins over ranked teams and being user-coached added nothing on held-out weeks.
 #
-# Checked on weeks the numbers weren't fitted to: 69% of Top 25 teams within one spot, 91% within three, and any two teams
+# Checked on weeks the numbers weren't fitted to: 71% of Top 25 teams within one spot, 92% within three, and any two teams
 # in the top 40 in the right order 95% of the time. The same numbers put pairs of ranked teams in the right order 91-96% of
 # the time in 2026-2028, before and after the CFP poll takes over in Week 10, so one formula covers both polls.
+#
+# The bad-loss part (LOSS[:gap]) was added after top teams fell further than predicted when they lost to weak ones. It cut
+# the average Top 25 miss on held-out weeks from 1.37 spots to 1.24 and put more 2026-2028 pairs in order, but was no
+# better when trained only on earlier weeks. A No. 1 losing to a weak team is still likely to be projected too high.
 #
 # Two weeks work differently (2026-2028 polls, 30 title games). The poll doesn't move after Week 14, which is only
 # Army-Navy, so that week the page looks ahead to the conference title games. And losing a title game costs about a tenth of
@@ -20,12 +24,13 @@
 # values are handed back out in the order the game really had, so an error never carries over.
 class PollPredictor
   # Points by rank at the start of the replay: 1 - SPREAD * (rank - 1) / 137 - TOP * ln(rank) / ln(138).
-  START_SPREAD = 1.0214
-  START_TOP = 2.379
+  START_SPREAD = 0.8717
+  START_TOP = 2.4603
   # Share of its points a team keeps, what the result adds, and the share of the opponent's points added on top.
-  WIN = { keep: 0.8889, add: -0.0266, opponent: 0.0349 }.freeze
-  LOSS = { keep: 0.7020, add: -0.5300, opponent: 0.0327 }.freeze
-  BYE = { keep: 0.9087, add: -0.0799 }.freeze
+  # gap: a loss also costs this share of how far the opponent was below the team, so losing to a weak team hurts more.
+  WIN = { keep: 0.8928, add: -0.0252, opponent: 0.0359 }.freeze
+  LOSS = { keep: 0.7295, add: -0.5193, opponent: 0.0071, gap: 0.1069 }.freeze
+  BYE = { keep: 0.9131, add: -0.0619 }.freeze
   # How far a title game loss goes from a bye toward a normal loss.
   TITLE_LOSS_SHARE = 0.1
 
@@ -34,7 +39,7 @@ class PollPredictor
   TITLE_WEEK = 16
 
   # An FCS opponent's points (below every FBS team).
-  FCS_POINTS = -2.366
+  FCS_POINTS = -2.5774
 
   def initialize(season, client: DynastyApi::Client.new)
     @season = season
@@ -136,6 +141,7 @@ class PollPredictor
     change = { win: WIN, loss: LOSS, bye: BYE }.fetch(result)
     value = (change[:keep] * points[name]) + change[:add]
     value += change[:opponent] * points.fetch(opponent, FCS_POINTS) if change[:opponent]
+    value -= change[:gap] * [ points[name] - points.fetch(opponent, FCS_POINTS), 0 ].max if change[:gap]
     return value unless title_week && result == :loss
 
     bye = after(points, name, :bye, nil)

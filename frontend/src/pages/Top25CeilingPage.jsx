@@ -349,14 +349,14 @@ function HowItWorks({ lastWeek, championships }) {
       <ul className="list-disc space-y-1 pl-5">
         <li>Each team carries a points total from week to week, so where it already was matters most.</li>
         <li>A loss costs a big share of those points. Wins earn them back a little at a time.</li>
-        <li>The opponent&rsquo;s ranking counts for a little.</li>
+        <li>The opponent&rsquo;s ranking counts for a little. Losing to a team far below costs extra.</li>
         <li>Margin, home field, prestige and team overall made no measurable difference during the season.</li>
       </ul>
       <p className="mt-2">
         This was worked out from past polls, not from the game itself, so expect teams to land a spot or two off.
         {championships
           ? " A championship game loss costs far less than a regular one, going by the 30 played from 2026 to 2028."
-          : " Losses are harder to call: about 1 in 6 Top 25 teams that lost this season fell further than the lowest rank shown here."}
+          : " Losses are harder to call: about 1 in 13 Top 25 teams that lost this season fell further than the lowest rank shown here."}
         {lastWeek && ` For the current poll it had ${lastWeek.withinOne} of ${lastWeek.total} teams within one spot.`}
       </p>
     </Card>
