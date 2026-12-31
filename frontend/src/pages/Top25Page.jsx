@@ -37,12 +37,20 @@ function Top25Page() {
       <PageHeader
         title="Top 25"
         actions={
-          <Link
-            to={`/dynasty/${dynastyId}/seasons/${seasonId}`}
-            className="rounded-md border border-border px-3 py-2 text-sm text-charcoal transition hover:bg-border/30 dark:border-darkborder dark:text-white dark:hover:bg-white/10"
-          >
-            &larr; Back to Dashboard
-          </Link>
+          <>
+            <Link
+              to={`/dynasty/${dynastyId}/seasons/${seasonId}/top25-ceiling`}
+              className="rounded-md border border-border px-3 py-2 text-sm text-charcoal transition hover:bg-border/30 dark:border-darkborder dark:text-white dark:hover:bg-white/10"
+            >
+              How high can they go?
+            </Link>
+            <Link
+              to={`/dynasty/${dynastyId}/seasons/${seasonId}`}
+              className="rounded-md border border-border px-3 py-2 text-sm text-charcoal transition hover:bg-border/30 dark:border-darkborder dark:text-white dark:hover:bg-white/10"
+            >
+              &larr; Back to Dashboard
+            </Link>
+          </>
         }
       />
 

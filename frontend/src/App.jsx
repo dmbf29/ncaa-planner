@@ -13,6 +13,7 @@ import DynastyDashboardPage from "./pages/DynastyDashboardPage";
 import DynastyShowPage from "./pages/DynastyShowPage";
 import ConferenceStandingsPage from "./pages/ConferenceStandingsPage";
 import Top25Page from "./pages/Top25Page";
+import Top25CeilingPage from "./pages/Top25CeilingPage";
 import AllAmericansPage from "./pages/AllAmericansPage";
 import RosterPage from "./pages/RosterPage";
 import SigningClassPage from "./pages/SigningClassPage";
@@ -69,6 +70,7 @@ function App() {
         <Route path="/dynasty/:dynastyId/seasons/:seasonId/team-ratings" element={<TeamRatingsPage />} />
         <Route path="/dynasty/:dynastyId/seasons/:seasonId/standings" element={<ConferenceStandingsPage />} />
         <Route path="/dynasty/:dynastyId/seasons/:seasonId/weeks/:weekNumber/rankings" element={<Top25Page />} />
+        <Route path="/dynasty/:dynastyId/seasons/:seasonId/top25-ceiling" element={<Top25CeilingPage />} />
         <Route path="/dynasty/:dynastyId/seasons/:seasonId/all-americans" element={<AllAmericansPage />} />
         <Route
           path="/dynasty/:dynastyId/seasons/:seasonId/college_seasons/:collegeSeasonId/roster"

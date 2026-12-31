@@ -167,6 +167,18 @@ module Api
         render json: { error: e.message, code: "league_sync_error" }, status: :bad_gateway
       end
 
+      # What the Top 25 ceiling page needs (PollPredictor): every team's points after a win, a loss and a bye, and this
+      # week's games. `projection` is null for a season or week with nothing to project.
+      def poll_predictor
+        season = set_season
+        return render(json: { projection: nil }) unless LeagueSync.source == "dynasty_api"
+
+        projection = Rails.cache.fetch([ "poll_predictor", season.id ], expires_in: 5.minutes) { PollPredictor.new(season).call }
+        render json: { projection: projection }
+      rescue *LeagueSync.errors => e
+        render json: { error: e.message, code: "league_sync_error" }, status: :bad_gateway
+      end
+
       private
 
       def set_season

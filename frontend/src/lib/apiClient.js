@@ -172,6 +172,9 @@ export const fetchDynastyDashboard = (dynastyId, seasonId) =>
 export const fetchDynastyMembers = (dynastyId, seasonId) =>
   api.get(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/members`).then((r) => r.data);
 
+export const fetchPollPredictor = (dynastyId, seasonId) =>
+  api.get(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/poll_predictor`).then((r) => r.data);
+
 export const fetchStandings = (dynastyId, seasonId) =>
   api.get(`/api/v1/dynasties/${dynastyId}/seasons/${seasonId}/standings`).then((r) => r.data);
 
