@@ -3,11 +3,12 @@
 # have committed to another school.
 #
 # Dynasty API has no recruiting boards, so who's being recruited is inferred from the school's influence on him: it
-# grew since the last saved week, or it's at least STRONG_INFLUENCE. Being on a recruit's top 5 says nothing by
-# itself: UL Monroe was on about 190 lists in 2029, nearly all at a flat 50-75 that never moved, while this rule
-# picked 30-36 recruits a week, all 20 on the coach's own board among them.
+# has grown in the last two weeks, he has just appeared with STRONG_INFLUENCE, or he's committed to the school. Being
+# on a recruit's top 5 says nothing by itself: UL Monroe was on about 190 lists in 2029, nearly all at a flat 50-75
+# that never moved. Nor does a high total that has stopped moving: that's a recruit the coach has given up on (one sat
+# at 169 for six weeks). Replayed over 2029, this picked every recruit the coach had on the team, with 4-12 others a week.
 #
-# The influence now comes from the live pool (LeagueSync.recruit_pool), the week before from RecruitSnapshot. The
+# The influence now comes from the live pool (LeagueSync.recruit_pool), the weeks before from RecruitSnapshot. The
 # API's own "influence this week" can't be used: it always equals the total.
 class RecruitSuggestions
   STRONG_INFLUENCE = 100 # same as the Recruits page (recruitUtils.js)
@@ -38,10 +39,10 @@ class RecruitSuggestions
         influence = influence_on(recruit)
         [ recruit, influence ] if influence.positive?
       end
-      gains = weekly_gains(candidates)
-      wanted = candidates.select { |recruit, influence| influence >= STRONG_INFLUENCE || gains[recruit[:prospect_key]].to_i.positive? }
+      histories = recent_influence(candidates)
+      wanted = candidates.select { |recruit, _| committed?(recruit) || pursued?(histories[recruit[:prospect_key]]) }
       wanted.sort_by { |recruit, influence| [ committed?(recruit) ? 0 : 1, -influence ] }
-            .map { |recruit, influence| row(recruit, influence, gains[recruit[:prospect_key]]) }
+            .map { |recruit, influence| row(recruit, influence, latest_gain(histories[recruit[:prospect_key]])) }
     end
   end
 
@@ -165,18 +166,30 @@ class RecruitSuggestions
     @team.dismissed_prospects.include?(dismissal_key(recruit[:prospect_key]))
   end
 
-  # prospect_key => how much the school's influence moved since the week before; nil when it wasn't on his list then.
-  # The live pool is usually the same as the last saved week, so the comparison is then with the one before it.
-  def weekly_gains(candidates)
-    periods = RecruitSnapshot.where(season: season).distinct.order(dynasty_api_period_id: :desc).limit(2).pluck(:dynasty_api_period_id)
+  # prospect_key => the school's influence over the last three weeks, oldest first, ending now (0 when it wasn't on his
+  # list). The live pool is usually the same as the last saved week, which then isn't counted twice.
+  def recent_influence(candidates)
+    periods = RecruitSnapshot.where(season: season).distinct.order(dynasty_api_period_id: :desc).limit(3).pluck(:dynasty_api_period_id).reverse
     saved = RecruitSnapshot.where(season: season, dynasty_api_period_id: periods, prospect_key: candidates.map { |recruit, _| recruit[:prospect_key] })
                            .pluck(:prospect_key, :dynasty_api_period_id, :top_schools)
                            .to_h { |key, period, schools| [ [ key, period ], schools.find { |s| s["college_id"] == @team.college_id }&.dig("influence").to_i ] }
     candidates.to_h do |recruit, now|
-      last, before = periods.map { |period| saved[[ recruit[:prospect_key], period ]] }
-      previous = last == now ? before : last
-      [ recruit[:prospect_key], (now - previous if previous&.positive?) ]
+      weeks = periods.map { |period| saved[[ recruit[:prospect_key], period ]].to_i }
+      weeks << now unless weeks.last == now
+      [ recruit[:prospect_key], weeks.last(3) ]
     end
+  end
+
+  # A first appearance only counts when it's already strong: a school lands on lists at 50-75 without trying.
+  def pursued?(weeks)
+    return weeks.last >= STRONG_INFLUENCE if weeks.one?
+
+    weeks.each_cons(2).any? { |before, after| before.positive? ? after > before : after >= STRONG_INFLUENCE }
+  end
+
+  def latest_gain(weeks)
+    before, now = weeks.last(2)
+    now - before if now && before.positive?
   end
 
   # --- boards ---

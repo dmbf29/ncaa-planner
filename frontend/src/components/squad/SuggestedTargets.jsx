@@ -6,7 +6,7 @@ import { addRecruitSuggestions, deletePlayer, dismissRecruitSuggestion, fetchRec
 
 const quietButton = "text-xs font-semibold text-textSecondary hover:underline disabled:cursor-not-allowed disabled:opacity-50";
 
-// Recruits the team's school looks to be recruiting (its influence on them is growing, or already strong) who aren't
+// Recruits the team's school looks to be recruiting (its influence on them is growing, or they've committed to it) who aren't
 // on the team yet, each with a board picked, plus targets on a board who committed to another school. Shows nothing
 // for a team that doesn't follow a synced dynasty, or when there's nothing to act on. `onChanged` runs after players are
 // added or removed.
@@ -124,7 +124,7 @@ export default function SuggestedTargets({ teamId, boards, squads, onChanged }) 
         {open && suggestions.length > 0 && (
           <>
             <p className="mt-1 text-xs text-textSecondary">
-              Not on your boards yet, and {data.collegeName}&rsquo;s influence is growing or already 100+.
+              Not on your boards yet, and committed to {data.collegeName} or gaining influence in the last two weeks.
             </p>
             <ul className="mt-3 max-h-96 divide-y divide-border overflow-y-auto dark:divide-darkborder">
               {suggestions.map((recruit) => (
