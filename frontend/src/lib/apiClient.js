@@ -78,6 +78,16 @@ export const fetchDynastySync = (teamId) => api.get(`/api/v1/teams/${teamId}/dyn
 export const applyDynastySync = (teamId, kind, keys) =>
   api.post(`/api/v1/teams/${teamId}/apply_dynasty_sync`, { kind, keys }).then((r) => r.data);
 
+// Recruits the team's school looks to be recruiting who aren't on the team yet, and targets who committed elsewhere.
+export const fetchRecruitSuggestions = (teamId) => api.get(`/api/v1/teams/${teamId}/recruit_suggestions`).then((r) => r.data);
+
+// recruits: [{ prospectKey, positionBoardId }]; resolves with the fresh suggestions plus `added`.
+export const addRecruitSuggestions = (teamId, recruits) =>
+  api.post(`/api/v1/teams/${teamId}/add_recruit_suggestions`, { recruits }).then((r) => r.data);
+
+export const dismissRecruitSuggestion = (teamId, prospectKey, dismissed = true) =>
+  api.post(`/api/v1/teams/${teamId}/dismiss_recruit_suggestion`, { prospectKey, dismissed }).then((r) => r.data);
+
 export const importRoster = (teamId, payload) =>
   api.post(`/api/v1/teams/${teamId}/import_roster`, payload).then((r) => r.data);
 

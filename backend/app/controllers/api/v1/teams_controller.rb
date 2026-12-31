@@ -1,7 +1,7 @@
 module Api
   module V1
     class TeamsController < BaseController
-      before_action :set_team, only: %i[show update destroy import_roster analyze_roster_update commit_roster_update start_roster_video roster_video_status dynasty_sync apply_dynasty_sync]
+      before_action :set_team, only: %i[show update destroy import_roster analyze_roster_update commit_roster_update start_roster_video roster_video_status dynasty_sync apply_dynasty_sync recruit_suggestions add_recruit_suggestions dismiss_recruit_suggestion]
 
       def index
         teams = policy_scope(Team.includes(:squads).where(user: current_user))
@@ -137,7 +137,41 @@ module Api
         render json: { error: e.message, code: "unprocessable_entity" }, status: :unprocessable_entity
       end
 
+      # Recruits the team's school looks to be recruiting who aren't on the team yet, and targets who committed
+      # elsewhere; see RecruitSuggestions.
+      def recruit_suggestions
+        authorize @team
+        render json: RecruitSuggestions.new(@team).as_json
+      rescue *LeagueSync.errors => e
+        render_league_sync_error(e)
+      end
+
+      # params[:recruits]: [{ prospect_key, position_board_id }]
+      def add_recruit_suggestions
+        authorize @team
+        rows = params.permit(recruits: %i[prospect_key position_board_id])[:recruits] || []
+        added = RecruitSuggestions.new(@team).add(rows.to_h { |row| [ row[:prospect_key].to_s, row[:position_board_id] ] })
+        render json: RecruitSuggestions.new(@team.reload).as_json.merge(added: added)
+      rescue RecruitSuggestions::NoBoard, ActiveRecord::RecordInvalid => e
+        render json: { error: e.message, code: "unprocessable_entity" }, status: :unprocessable_entity
+      rescue *LeagueSync.errors => e
+        render_league_sync_error(e)
+      end
+
+      # Stops suggesting params[:prospect_key], or with dismissed: false brings him back.
+      def dismiss_recruit_suggestion
+        authorize @team
+        RecruitSuggestions.new(@team).dismiss(params.require(:prospect_key), dismissed: params[:dismissed] != false)
+        render json: RecruitSuggestions.new(@team).as_json
+      rescue *LeagueSync.errors => e
+        render_league_sync_error(e)
+      end
+
       private
+
+      def render_league_sync_error(error)
+        render json: { error: error.message, code: "league_sync_error" }, status: :bad_gateway
+      end
 
       def dynasty_sync_json
         @team.reload

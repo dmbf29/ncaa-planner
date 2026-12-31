@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import SquadHeader from "../components/squad/SquadHeader";
 import NeedsBoard from "../components/squad/NeedsBoard";
+import SuggestedTargets from "../components/squad/SuggestedTargets";
 import PositionCard from "../components/squad/PositionCard";
 import { AttributeModal, PlayerEditModal } from "../components/squad/SquadModals";
 import {
@@ -677,6 +678,18 @@ function SquadBoardPage() {
           lens={lens}
           onSelect={handleSelectBoard}
           onClearPriorities={handleClearAllPriorities}
+        />
+      )}
+
+      {boards.length > 0 && (
+        <SuggestedTargets
+          teamId={id}
+          boards={boards}
+          squads={squadList}
+          onChanged={async () => {
+            setBoards(await loadAllBoards());
+            await reloadPlayers();
+          }}
         />
       )}
 

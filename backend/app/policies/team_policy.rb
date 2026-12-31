@@ -44,4 +44,16 @@ class TeamPolicy < ApplicationPolicy
   def apply_dynasty_sync?
     owner?
   end
+
+  def recruit_suggestions?
+    owner?
+  end
+
+  def add_recruit_suggestions?
+    owner?
+  end
+
+  def dismiss_recruit_suggestion?
+    owner?
+  end
 end

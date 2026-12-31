@@ -17,6 +17,9 @@ Rails.application.routes.draw do
           get :roster_video_status
           get :dynasty_sync
           post :apply_dynasty_sync
+          get :recruit_suggestions
+          post :add_recruit_suggestions
+          post :dismiss_recruit_suggestion
         end
         get :dynasty_options, on: :collection
         resources :squads, only: %i[index create update destroy]

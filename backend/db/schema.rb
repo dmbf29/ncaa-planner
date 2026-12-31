@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_27_120000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_31_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -840,6 +840,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_27_120000) do
     t.bigint "college_id"
     t.bigint "dynasty_id"
     t.boolean "auto_import_signed_recruits", default: false, null: false
+    t.jsonb "dismissed_prospects", default: [], null: false
     t.index ["college_id"], name: "index_teams_on_college_id"
     t.index ["dynasty_id"], name: "index_teams_on_dynasty_id"
     t.index ["user_id", "name"], name: "index_teams_on_user_id_and_name", unique: true
