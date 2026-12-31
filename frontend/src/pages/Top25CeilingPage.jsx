@@ -108,9 +108,33 @@ function findRange({ teams, games }, name, won) {
   };
 }
 
+// Where each team stands in the race for its conference title game: { name => clinched | favored | alive | out }. The server
+// lists the finalists under every combination of the conference games left (ConferenceTitleRaces). Only decided results
+// (`results`, from projectPoll) rule combinations out; a game that's still a guess just picks the favored teams. A team with
+// no entry has no title game, or too many games left to tell.
+function titleStatuses(races, results, games) {
+  const homeOf = Object.fromEntries(games.map((game) => [game.key, game.home]));
+  const statuses = {};
+
+  races.forEach((race) => {
+    const picks = race.games.map((game) => results[homeOf[game.key]] ?? { won: game.homeFavored, decided: false });
+    const fits = race.byResult.filter((_, bits) => picks.every((pick, n) => !pick.decided || pick.won === Boolean((bits >> n) & 1)));
+    const outcomes = [...new Set(fits)].map((index) => race.outcomes[index]);
+    const likely = race.outcomes[race.byResult[picks.reduce((bits, pick, n) => bits | (pick.won ? 1 << n : 0), 0)]];
+
+    race.teams.forEach((name) => {
+      if (outcomes.every(({ finalists, possible }) => finalists.includes(name) && !possible.includes(name))) statuses[name] = "clinched";
+      else if (likely.finalists.includes(name)) statuses[name] = "favored";
+      else if (outcomes.some(({ finalists, possible }) => finalists.includes(name) || possible.includes(name))) statuses[name] = "alive";
+      else statuses[name] = "out";
+    });
+  });
+  return statuses;
+}
+
 // The next Top 25: every team's points after its own result, in order. Open games go to the favorite, except the picked
 // team's, which follows its win/lose switch, so its place here is always its "If favorites win" rank.
-function projectPoll({ teams, games }, name, won) {
+function projectPoll({ teams, games, titleRaces }, name, won) {
   const results = {};
   games.forEach((game) => {
     const own = game.home === name || game.away === name;
@@ -141,6 +165,7 @@ function projectPoll({ teams, games }, name, won) {
     .filter((team) => team.withWin <= 25);
 
   return {
+    titles: titleStatuses(titleRaces ?? [], results, games),
     top: ranked.slice(0, 25),
     // Out only because an open game was given to the other team: in the Top 25 if they win it.
     waiting,
@@ -313,8 +338,31 @@ function resultText({ result }, byName, championships) {
   return `${verb} ${byName[opponent]?.rank <= 25 ? `#${byName[opponent].rank} ` : ""}${opponent}`;
 }
 
+const TITLE_BADGES = {
+  clinched: { label: "Clinched", title: "In the conference title game", className: "bg-success/15 text-success dark:bg-success/30 dark:text-white" },
+  favored: { label: "Favored", title: "In the conference title game if the open games go as projected", className: "bg-burnt/15 text-burnt" },
+  alive: { label: "Still in", title: "Can still reach the conference title game", className: "bg-warning/20 text-textPrimary dark:text-white" },
+  out: { label: "Out", title: "Can’t reach the conference title game", className: "bg-border/50 text-textSecondary dark:bg-white/10" },
+};
+
+function TitleBadge({ status }) {
+  const badge = TITLE_BADGES[status];
+  if (!badge) return null;
+  return (
+    <span title={badge.title} className={clsx("shrink-0 whitespace-nowrap rounded px-1.5 text-[11px] font-medium", badge.className)}>
+      <span className="hidden sm:inline" aria-hidden="true">
+        <i className="fa-solid fa-trophy mr-1 text-[9px]" />
+      </span>
+      {badge.label}
+    </span>
+  );
+}
+
+// The record after the result shown on the row (the server's is the one going into the week).
+const recordAfter = ({ wins, losses, result }) => `${wins + (result?.won ? 1 : 0)}-${losses + (result && !result.won ? 1 : 0)}`;
+
 function ProjectedPoll({ poll, name, ownOpen, byName, onPick, championships }) {
-  const { top, waiting, dropped, open } = poll;
+  const { top, titles, waiting, dropped, open } = poll;
   return (
     <Card className="overflow-hidden">
       <CardHeader title="Projected Top 25">
@@ -325,6 +373,11 @@ function ProjectedPoll({ poll, name, ownOpen, byName, onPick, championships }) {
           Open games go to the favorite{ownOpen && <>, except {name}&rsquo;s, which follows the win/lose choice</>}.
         </p>
       )}
+      {Object.keys(titles).length > 0 && (
+        <p className="px-4 pt-2 text-xs text-textSecondary">
+          Badges: their place in the conference title game.
+        </p>
+      )}
       <ol className="p-2">
         {top.map((team) => (
           <li key={team.name}>
@@ -333,7 +386,7 @@ function ProjectedPoll({ poll, name, ownOpen, byName, onPick, championships }) {
               onClick={() => onPick(team.name)}
               aria-pressed={team.name === name}
               className={clsx(
-                "flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left text-sm transition",
+                "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition sm:gap-3",
                 team.name === name ? "bg-burnt/10" : "hover:bg-border/30 dark:hover:bg-white/10",
               )}
             >
@@ -342,14 +395,19 @@ function ProjectedPoll({ poll, name, ownOpen, byName, onPick, championships }) {
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5 font-semibold text-textPrimary dark:text-white">
                   <span className="truncate">{team.name}</span>
+                  <span className="shrink-0 text-xs font-normal text-textSecondary">{recordAfter(team)}</span>
                   {team.coached && <CoachedIcon />}
                 </span>
                 <span className={clsx("block truncate text-xs text-textSecondary", team.result && !team.result.decided && "italic")}>
                   {resultText(team, byName, championships)}
                 </span>
               </span>
-              <span className="shrink-0 text-xs">
-                <Movement from={team.rank} to={team.projected} />
+              {/* Side by side, or stacked on a phone so the names fit. */}
+              <span className="flex shrink-0 flex-col-reverse items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
+                <TitleBadge status={titles[team.name]} />
+                <span className="w-8 text-right text-xs">
+                  <Movement from={team.rank} to={team.projected} />
+                </span>
               </span>
             </button>
           </li>
@@ -509,7 +567,7 @@ function HowItWorks({ lastWeek, championships }) {
 }
 
 function CeilingFinder({ projection, seasonId }) {
-  const { teams, games, week, lastWeek } = projection;
+  const { teams, games, titleRaces, week, lastWeek } = projection;
   const coached = teams.filter((team) => team.coached);
   const [name, setName] = useState(() => {
     const finished = new Set(games.filter((game) => game.played).flatMap((game) => [game.home, game.away]));
@@ -531,7 +589,7 @@ function CeilingFinder({ projection, seasonId }) {
   const before = useMemo(() => findRange({ teams, games: applyKnown(games, withReported(games, {})) }, name, won), [teams, games, name, won]);
   const result = useMemo(() => findRange({ teams, games: applyKnown(games, winners) }, name, won), [teams, games, winners, name, won]);
 
-  const poll = useMemo(() => projectPoll({ teams, games: applyKnown(games, winners) }, name, won), [teams, games, winners, name, won]);
+  const poll = useMemo(() => projectPoll({ teams, games: applyKnown(games, winners), titleRaces }, name, won), [teams, games, titleRaces, winners, name, won]);
 
   return (
     <>

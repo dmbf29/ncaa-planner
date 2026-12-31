@@ -64,6 +64,7 @@ class PollPredictor
               championships: title_week?, looking_ahead: current_week == ARMY_NAVY_WEEK },
       last_week: last_week_check,
       teams: teams_json,
+      title_races: title_races,
       games: games.map { |game| game_json(game) } }
   end
 
@@ -154,6 +155,44 @@ class PollPredictor
 
     bye = after(points, name, :bye, nil)
     bye + (TITLE_LOSS_SHARE * (value - bye))
+  end
+
+  # Each conference's race for its title game (ConferenceTitleRaces). Once the title games are the ones projected, their teams
+  # are simply in and the rest are out.
+  def title_races
+    if title_week?
+      conferences = @season.college_seasons.pluck(:college_id, :conference).to_h
+      return games.filter_map do |game|
+        finalists = game.values_at("home", "away").map { |side| side["team"] }
+        conference = conferences[colleges.find(finalists.first)&.id].presence or next
+        members = rankings[current_week].keys.select { |name| conferences[colleges.find(name)&.id] == conference }
+        { conference: conference, teams: members, games: [], outcomes: [ { finalists: finalists, possible: [] } ], by_result: [ 0 ] }
+      end
+    end
+
+    points = points_entering(current_week)
+    ConferenceTitleRaces.new(
+      @season,
+      games: @datasets.api_schedule.select { |game| game["week"] < TITLE_WEEK },
+      college_ids: points.keys.index_with { |name| colleges.find(name)&.id }.compact,
+      points: ->(name, result) { points_after_week(points, name, result) },
+      favored: method(:home_favored?)
+    ).call
+  end
+
+  # A team's points after this week, with its result if given, else the reported or expected one.
+  def points_after_week(points, name, result)
+    @games_by_team ||= games.flat_map { |game| %w[home away].map { |side| [ game.dig(side, "team"), game ] } }.to_h
+    game = @games_by_team[name] or return after(points, name, :bye, nil)
+
+    home, away = game.values_at("home", "away")
+    opponent = home["team"] == name ? away["team"] : home["team"]
+    result ||= begin
+      score = game["played"] ? { home_score: home["score"], away_score: away["score"] } : reported_score(game)
+      home_won = score ? score[:home_score] > score[:away_score] : home_favored?(home["team"], away["team"])
+      home_won == (home["team"] == name) ? :win : :loss
+    end
+    after(points, name, result, opponent)
   end
 
   # How the formula did on the latest rankings: Top 25 teams it had within one spot, given the week before.
