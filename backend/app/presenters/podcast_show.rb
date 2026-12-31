@@ -6,7 +6,7 @@ module PodcastShow
   HOSTS = [
     {
       name: "Arlis Boardingham",
-      style: "Narrative-driven, big-picture, emotional, former college tight end at Bowling Green."
+      style: "Narrative-driven, big-picture, emotional, former Heisman winning tight end at Bowling Green."
     },
     {
       name: "Ty Simpson",
