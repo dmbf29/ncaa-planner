@@ -37,26 +37,37 @@ function saveKnown(seasonId, week, known) {
 
 const ordinalMove = (from, to) => (from === to ? "no change" : `${to < from ? "up" : "down"} ${Math.abs(from - to)}`);
 
-// The best rank a team can reach this week. The server sends each team's points for a win, a loss and a bye
-// (PollPredictor). A game only moves the two teams in it, so the best case is each game's better result for our team
-// on its own: whichever leaves fewer teams above it. `needed` are the open games where that choice matters.
-function findCeiling({ teams, games }, name) {
+const gameOf = (games, name) => games.find((game) => game.home === name || game.away === name);
+
+// The best, worst and likely rank for a team this week, given its own result (`won`; ignored on a bye). The server sends
+// each team's points for a win, a loss and a bye (PollPredictor). A game only moves the two teams in it, so the best case
+// is each game's better result for our team on its own, whichever leaves fewer teams above it, and the worst case is the
+// other one. `swings` are the open games where the result matters.
+function findRange({ teams, games }, name, won) {
   const byName = Object.fromEntries(teams.map((team) => [team.name, team]));
   const team = byName[name];
-  const ownGame = games.find((game) => game.home === name || game.away === name);
+  const ownGame = gameOf(games, name);
   const playing = new Set(games.flatMap((game) => [game.home, game.away]));
-  const ownWon = ownGame && (ownGame.played ? ownGame.homeWon === (ownGame.home === name) : true);
-  const points = !ownGame ? team.ifBye : ownWon ? team.ifWin : team.ifLoss;
+  const points = !ownGame ? team.ifBye : won ? team.ifWin : team.ifLoss;
 
-  const isAbove = (other, won) => Boolean(byName[other]) && (won ? byName[other].ifWin : byName[other].ifLoss) > points;
+  const isAbove = (other, otherWon) =>
+    Boolean(byName[other]) && (otherWon ? byName[other].ifWin : byName[other].ifLoss) > points;
   const above = (game, homeWon) => [
     ...(isAbove(game.home, homeWon) ? [game.home] : []),
     ...(isAbove(game.away, !homeWon) ? [game.away] : []),
   ];
 
-  const stillAbove = teams.filter((other) => !playing.has(other.name) && other.name !== name && other.ifBye > points).map((other) => other.name);
-  let likelyAbove = stillAbove.length;
-  const needed = [];
+  // Teams above ours whatever else happens: on a bye, or our opponent, who can finish above us even after losing to us.
+  const fixed = teams.filter((other) => !playing.has(other.name) && other.name !== name && other.ifBye > points).map((other) => other.name);
+  if (ownGame) {
+    const opponent = ownGame.home === name ? ownGame.away : ownGame.home;
+    if (isAbove(opponent, !won)) fixed.push(opponent);
+  }
+
+  const aboveAtBest = [...fixed];
+  let worst = fixed.length + 1;
+  let likely = fixed.length + 1;
+  const swings = [];
 
   games
     .filter((game) => game !== ownGame)
@@ -64,38 +75,23 @@ function findCeiling({ teams, games }, name) {
       const expected = game.played ? game.homeWon : game.homeFavored;
       const ifHome = above(game, true);
       const ifAway = above(game, false);
-      const best = game.played || ifHome.length === ifAway.length ? expected : ifHome.length < ifAway.length;
+      const matters = !game.played && ifHome.length !== ifAway.length;
+      const bestHomeWon = matters ? ifHome.length < ifAway.length : expected;
 
-      stillAbove.push(...(best ? ifHome : ifAway));
-      likelyAbove += (expected ? ifHome : ifAway).length;
-      if (!game.played && ifHome.length !== ifAway.length) {
-        needed.push({
-          key: game.key,
-          winner: best ? game.home : game.away,
-          loser: best ? game.away : game.home,
-          upset: best !== expected,
-        });
-      }
+      aboveAtBest.push(...(bestHomeWon ? ifHome : ifAway));
+      worst += game.played ? (expected ? ifHome : ifAway).length : Math.max(ifHome.length, ifAway.length);
+      likely += (expected ? ifHome : ifAway).length;
+      if (matters) swings.push({ key: game.key, home: game.home, away: game.away, bestHomeWon, homeFavored: expected });
     });
-
-  // Our opponent can finish above us even after losing to us.
-  if (ownGame) {
-    const opponent = ownGame.home === name ? ownGame.away : ownGame.home;
-    if (isAbove(opponent, !ownWon)) {
-      stillAbove.push(opponent);
-      likelyAbove += 1;
-    }
-  }
 
   const rankOf = (other) => byName[other]?.rank ?? 999;
   return {
     team,
-    ownGame,
-    ownWon,
-    best: stillAbove.length + 1,
-    likely: likelyAbove + 1,
-    needed: needed.sort((x, y) => rankOf(x.loser) - rankOf(y.loser)),
-    stillAbove: stillAbove.sort((x, y) => rankOf(x) - rankOf(y)),
+    best: aboveAtBest.length + 1,
+    worst,
+    likely,
+    swings: swings.sort((x, y) => Math.min(rankOf(x.home), rankOf(x.away)) - Math.min(rankOf(y.home), rankOf(y.away))),
+    aboveAtBest: aboveAtBest.sort((x, y) => rankOf(x) - rankOf(y)),
     byName,
   };
 }
@@ -123,20 +119,50 @@ function TeamName({ name, team }) {
   );
 }
 
-function OwnResult({ team, ownGame, ownWon, byName }) {
-  if (!ownGame) return `${team.name} is on a bye.`;
+// The team's own result: a switch until it's played, then just what happened.
+function OwnResult({ team, ownGame, won, setWon, byName }) {
+  if (!ownGame) return <p className="text-sm text-textSecondary">{team.name} is on a bye.</p>;
 
   const opponent = ownGame.home === team.name ? ownGame.away : ownGame.home;
   const label = byName[opponent] ? `#${byName[opponent].rank} ${opponent}` : opponent;
-  if (ownGame.played) return `${team.name} already ${ownWon ? "beat" : "lost to"} ${label}.`;
-  return `Assumes ${team.name} beats ${label}.`;
+  if (ownGame.played) {
+    return (
+      <p className="text-sm text-textSecondary">
+        {team.name} already {won ? "beat" : "lost to"} {label}.
+      </p>
+    );
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm text-textSecondary">
+      {[true, false].map((outcome) => (
+        <button
+          key={String(outcome)}
+          type="button"
+          onClick={() => setWon(outcome)}
+          aria-pressed={won === outcome}
+          className={clsx(
+            "rounded-md border px-3 py-2 transition",
+            won === outcome
+              ? "border-burnt bg-burnt/10 font-semibold text-textPrimary dark:text-white"
+              : "border-border hover:bg-border/30 dark:border-darkborder dark:hover:bg-white/10",
+          )}
+        >
+          {outcome ? "If they win" : "If they lose"}
+        </button>
+      ))}
+      <span>
+        {ownGame.home === team.name ? "vs" : "at"} {label}
+      </span>
+    </div>
+  );
 }
 
 function RankFigure({ label, rank, from, before, className }) {
   return (
     <div>
       <div className="text-xs text-textSecondary">{label}</div>
-      <div className={clsx("font-varsity text-5xl", className)}>#{rank}</div>
+      <div className={clsx("font-varsity text-4xl sm:text-5xl", className)}>#{rank}</div>
       <div className="text-xs text-textSecondary">
         {ordinalMove(from, rank)}
         {before !== rank && `, was #${before} before your results`}
@@ -145,10 +171,23 @@ function RankFigure({ label, rank, from, before, className }) {
   );
 }
 
-// `before` is the same team's ceiling without the results the user set.
-function Ceiling({ result, before }) {
-  const { team, best, likely, needed, stillAbove, byName } = result;
-  const upsets = needed.filter((game) => game.upset).length;
+// `before` is the same team's range without the results the user set. After a win the question is how high they can get;
+// after a loss, how far they can fall, so the list of results follows.
+function RankRange({ result, before, ownGame, won, setWon }) {
+  const { team, best, worst, likely, swings, aboveAtBest, byName } = result;
+  const falling = Boolean(ownGame) && !won;
+  const target = falling ? worst : best;
+  const results = swings.map((game) => {
+    const homeWon = falling ? !game.bestHomeWon : game.bestHomeWon;
+    return {
+      key: game.key,
+      winner: homeWon ? game.home : game.away,
+      loser: homeWon ? game.away : game.home,
+      upset: homeWon !== game.homeFavored,
+    };
+  });
+  const upsets = results.filter((game) => game.upset).length;
+  const plain = "text-textPrimary dark:text-white";
 
   return (
     <Card className="overflow-hidden">
@@ -157,28 +196,24 @@ function Ceiling({ result, before }) {
           Now #{team.rank} ({team.wins}-{team.losses})
         </span>
       </CardHeader>
-      <div className="grid grid-cols-2 gap-4 p-4">
-        <RankFigure label="Highest possible" rank={best} from={team.rank} before={before.best} className="text-burnt" />
-        <RankFigure
-          label="If the other favorites win"
-          rank={likely}
-          from={team.rank}
-          before={before.likely}
-          className="text-textPrimary dark:text-white"
-        />
+      <div className="border-b border-border p-4 dark:border-darkborder">
+        <OwnResult team={team} ownGame={ownGame} won={won} setWon={setWon} byName={byName} />
       </div>
-      <p className="px-4 pb-4 text-sm text-textSecondary">
-        <OwnResult {...result} />
-      </p>
+      <div className="grid grid-cols-3 gap-3 p-4">
+        <RankFigure label="Highest" rank={best} from={team.rank} before={before.best} className={falling ? plain : "text-burnt"} />
+        <RankFigure label="If favorites win" rank={likely} from={team.rank} before={before.likely} className={plain} />
+        <RankFigure label="Lowest" rank={worst} from={team.rank} before={before.worst} className={falling ? "text-burnt" : plain} />
+      </div>
 
       <div className="border-t border-border p-4 dark:border-darkborder">
         <h4 className="mb-2 text-sm font-semibold text-textPrimary dark:text-white">
-          {needed.length > 0 ? `Results needed to reach #${best}` : "No other result can move them higher"}
+          {results.length === 0 && "No other result can move them"}
+          {results.length > 0 && (falling ? `Results that would drop them to #${target}` : `Results needed to reach #${target}`)}
         </h4>
-        {needed.length > 0 && (
+        {results.length > 0 && (
           <>
             <ul className="space-y-1.5 text-sm">
-              {needed.map((game) => (
+              {results.map((game) => (
                 <li key={game.key} className="flex flex-wrap items-center gap-x-1.5">
                   <span className="font-semibold text-textPrimary dark:text-white">
                     <TeamName name={game.winner} team={byName[game.winner]} />
@@ -192,15 +227,15 @@ function Ceiling({ result, before }) {
               ))}
             </ul>
             <p className="mt-3 text-xs text-textSecondary">
-              {upsets === 0 ? "All of these are the favorite winning." : `${upsets} of ${needed.length} would be an upset by team overall.`}
+              {upsets === 0 ? "All of these are the favorite winning." : `${upsets} of ${results.length} would be an upset by team overall.`}
             </p>
           </>
         )}
       </div>
 
-      {stillAbove.length > 0 && (
+      {!falling && aboveAtBest.length > 0 && (
         <p className="border-t border-border p-4 text-sm text-textSecondary dark:border-darkborder">
-          Still ahead even then: {stillAbove.join(", ")}
+          Still ahead even then: {aboveAtBest.join(", ")}
         </p>
       )}
     </Card>
@@ -227,8 +262,8 @@ function ResultButton({ name, team, picked, onClick }) {
   );
 }
 
-// The week's unplayed games, to set the ones already decided. Tapping the picked winner again clears it.
-function KnownResults({ games, byName, known, setKnown, seasonId, week }) {
+// The week's unplayed games, to set the ones already decided (the team's own is the win/lose switch). Tapping the picked winner again clears it.
+function KnownResults({ games, ownGame, byName, known, setKnown, seasonId, week }) {
   const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
@@ -247,7 +282,7 @@ function KnownResults({ games, byName, known, setKnown, seasonId, week }) {
 
   const rankOf = (name) => byName[name]?.rank ?? 999;
   const bestRank = (game) => Math.min(rankOf(game.home), rankOf(game.away));
-  const open = games.filter((game) => !game.played).sort((a, b) => bestRank(a) - bestRank(b));
+  const open = games.filter((game) => !game.played && game !== ownGame).sort((a, b) => bestRank(a) - bestRank(b));
   const matters = (game) =>
     bestRank(game) <= 25 || game.key in known || byName[game.home]?.coached || byName[game.away]?.coached;
   const shown = showAll ? open : open.filter(matters);
@@ -313,6 +348,7 @@ function HowItWorks({ lastWeek }) {
       </ul>
       <p className="mt-2">
         This was worked out from past polls, not from the game itself, so expect teams to land a spot or two off.
+        Losses are harder to call: about 1 in 6 Top 25 teams that lost this season fell further than the lowest rank shown here.
         {lastWeek && ` For the current poll it had ${lastWeek.withinOne} of ${lastWeek.total} teams within one spot.`}
       </p>
     </Card>
@@ -327,8 +363,19 @@ function CeilingFinder({ projection, seasonId }) {
     return (coached.find((team) => !finished.has(team.name)) ?? coached[0] ?? teams[0]).name;
   });
   const [known, setKnown] = useState({});
-  const before = useMemo(() => findCeiling(projection, name), [projection, name]);
-  const result = useMemo(() => findCeiling({ teams, games: applyKnown(games, known) }, name), [teams, games, known, name]);
+  // The switch is a what-if for the team on screen, so it isn't saved. It starts on the result set for that game, if any.
+  const [scenario, setScenario] = useState(null);
+  const pickTeam = (next) => {
+    setName(next);
+    setScenario(null);
+  };
+
+  const ownGame = gameOf(games, name);
+  const ownHomeWon = ownGame && (ownGame.played ? ownGame.homeWon : known[ownGame.key]);
+  const ownResult = ownHomeWon === undefined ? true : ownHomeWon === (ownGame.home === name);
+  const won = scenario ?? ownResult;
+  const before = useMemo(() => findRange({ teams, games }, name, won), [teams, games, name, won]);
+  const result = useMemo(() => findRange({ teams, games: applyKnown(games, known) }, name, won), [teams, games, known, name, won]);
 
   return (
     <>
@@ -337,7 +384,7 @@ function CeilingFinder({ projection, seasonId }) {
           <button
             key={team.name}
             type="button"
-            onClick={() => setName(team.name)}
+            onClick={() => pickTeam(team.name)}
             aria-pressed={team.name === name}
             className={clsx(
               "rounded-md border px-3 py-2 text-sm transition",
@@ -349,7 +396,7 @@ function CeilingFinder({ projection, seasonId }) {
             {team.name}
           </button>
         ))}
-        <select aria-label="Team" value={name} onChange={(e) => setName(e.target.value)} className={SELECT_CLASS}>
+        <select aria-label="Team" value={name} onChange={(e) => pickTeam(e.target.value)} className={SELECT_CLASS}>
           {teams.map((team) => (
             <option key={team.name} value={team.name}>
               {team.rank}. {team.name}
@@ -362,9 +409,10 @@ function CeilingFinder({ projection, seasonId }) {
         {week.nextLabel && `, in the ${week.nextLabel} poll`}
       </p>
       <div className="grid items-start gap-4 lg:grid-cols-2">
-        <Ceiling result={result} before={before} />
+        <RankRange result={result} before={before} ownGame={ownGame} won={won} setWon={setScenario} />
         <KnownResults
           games={games}
+          ownGame={ownGame}
           byName={result.byName}
           known={known}
           setKnown={setKnown}
@@ -405,7 +453,7 @@ function Top25CeilingPage() {
   return (
     <div className="mx-auto max-w-5xl px-4">
       <PageHeader
-        title="How High Can They Go?"
+        title="Top 25 Outlook"
         actions={
           <Link
             to={`/dynasty/${dynastyId}/seasons/${seasonId}`}

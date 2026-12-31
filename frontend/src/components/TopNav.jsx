@@ -75,11 +75,14 @@ function TopNav() {
   const seasonId = routeSeasonId || latestSeasonId;
   const dynastyPath = `/dynasty/${dynastyId}`;
   const seasonPath = seasonId ? `${dynastyPath}/seasons/${seasonId}` : null;
+  // Always the latest season: the outlook projects the week being played, so an older season has nothing to show.
+  const outlookPath = latestSeasonId ? `${dynastyPath}/seasons/${latestSeasonId}/top25-ceiling` : null;
 
   const dynastyLinks = inDynasty
     ? [
       { label: "Watch", to: `${dynastyPath}/watch` },
       { label: "Rivals", to: `${dynastyPath}/rivals` },
+        outlookPath && { label: "Top 25 Outlook", to: outlookPath },
         seasonPath && { label: "Team Ratings", to: `${seasonPath}/team-ratings` },
         seasonPath && { label: "All Players", to: `${seasonPath}/players` },
         seasonPath && { label: "Recruits", to: `${seasonPath}/recruits` },
@@ -100,12 +103,13 @@ function TopNav() {
     : [];
   const moreLinks = inDynasty
     ? [
+        outlookPath && { label: "Top 25 Outlook", icon: "fa-arrow-trend-up", to: outlookPath },
         { label: "Rivals", icon: "fa-fire", to: `${dynastyPath}/rivals` },
         isOwner && { label: "Dynasty Updates", icon: "fa-pen-to-square", to: "/dynasty/updates" },
         isOwner && { label: "Export", icon: "fa-file-export", to: "/dynasty/export" },
       ].filter(Boolean)
     : [];
-  // A lone extra link (everyone but the owner) gets its own tab rather than a "More" menu for one item.
+  // A lone extra link gets its own tab rather than a "More" menu for one item.
   const tabItems = moreLinks.length === 1 ? [...tabs, ...moreLinks] : tabs;
   const showMore = moreLinks.length > 1;
   const tabClass = (active) =>
