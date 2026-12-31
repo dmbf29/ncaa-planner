@@ -123,6 +123,7 @@ Rails.application.routes.draw do
               post :prepare
               post :edit
               post :undo_edit
+              post :stop
               post :produce
               post :publish
               post :regenerate_art
@@ -217,8 +218,8 @@ Rails.application.routes.draw do
       get "dynasties/:dynasty_id/seasons/:season_id/student_seasons", to: "dynasty_portals#student_seasons"
       get "dynasties/:dynasty_id/seasons/:season_id/recruits", to: "dynasty_portals#recruits"
       get "dynasties/:dynasty_id/seasons/:season_id/members", to: "dynasty_portals#members"
-      get "dynasties/:dynasty_id/seasons/:season_id/recruits/:prospect_key/history", to: "dynasty_portals#recruit_history"
       get "dynasties/:dynasty_id/seasons/:season_id/poll_predictor", to: "dynasty_portals#poll_predictor"
+      get "dynasties/:dynasty_id/seasons/:season_id/recruits/:prospect_key/history", to: "dynasty_portals#recruit_history"
       get "dynasties/:dynasty_id/seasons/:season_id/weeks/:week_number/games", to: "dynasty_portals#week_games"
     end
   end

@@ -3,7 +3,7 @@ module Api
     # A podcast episode, driven from the Export page: the weekly recap + preview ("week-11" recaps Week 11 and
     # previews Week 12) or one of the season-long shows ("win_totals", ...; see Podcast::EpisodeSpec). Owner-only:
     # unlike the public broadcast endpoints, these spend API credits and publish to the podcast feed. Each step runs
-    # as a background job (PodcastEpisodeJob); the page polls #show.
+    # as a background job (PodcastEpisodeJob), in development in its own process (Podcast::StepProcess); the page polls #show.
     class PodcastEpisodesController < BaseController
       skip_after_action :verify_policy_scoped
       skip_after_action :verify_authorized
@@ -39,6 +39,15 @@ module Api
         return render_error("Write the script first.") unless @status.to_h[:steps][:fact_check]
 
         start("edit", "Starting", notes: params[:notes]&.to_s)
+      end
+
+      # Ends the running step; what it had finished is kept.
+      def stop
+        authorize @season, :manage_podcast_episode?
+        @status.stop_job!
+        render json: @status.to_h
+      rescue Podcast::EpisodeStatus::NotStoppable => e
+        render_error(e.message, :conflict)
       end
 
       # Puts the script back as it was before the last edit.
@@ -199,7 +208,16 @@ module Api
 
       def start(step, message, **options)
         @status.start_job!(step, message)
-        PodcastEpisodeJob.perform_later(season_id: @season.id, year: @season.year, slug: @spec.slug, step: step, **options)
+        arguments = { season_id: @season.id, year: @season.year, slug: @spec.slug, step: step, **options }
+        if Podcast::StepProcess.separate?
+          begin
+            @status.runs_in!(Podcast::StepProcess.start(**arguments))
+          rescue SystemCallError => e
+            @status.fail_job!("Couldn't start the step: #{e.message}")
+          end
+        else
+          PodcastEpisodeJob.perform_later(**arguments)
+        end
         render json: @status.to_h, status: :accepted
       rescue Podcast::EpisodeStatus::AlreadyRunning => e
         render_error(e.message, :conflict)

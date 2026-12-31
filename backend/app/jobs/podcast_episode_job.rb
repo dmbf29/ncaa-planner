@@ -3,7 +3,7 @@
 # sources (only the source markdown), prepare (source markdown, art, script, fact-check), produce (voices, mix, description), publish, regenerate_art,
 # game_previews (the Game Preview cards) or share_game_previews (those cards to Discord). These take minutes, so the
 # Export page polls Podcast::EpisodeStatus for progress. The controller marks the job as started before enqueueing it;
-# the job marks it finished or failed. Steps skip work that's already on disk, so a failure can simply be retried.
+# the job marks it finished or failed. In development it runs in its own process (Podcast::StepProcess). Steps skip work that's already on disk, so a failure can simply be retried.
 class PodcastEpisodeJob < ApplicationJob
   queue_as :default
 
@@ -15,7 +15,7 @@ class PodcastEpisodeJob < ApplicationJob
     when "make" then run.make
     when "prepare" then run.prepare
     when "edit" then run.edit
-    when "sources" then run.write_markdown
+    when "sources" then run.build_sources
     when "produce" then run.produce(redo_audio: redo_audio)
     when "publish" then run.publish
     when "regenerate_art" then run.regenerate_art
@@ -26,6 +26,7 @@ class PodcastEpisodeJob < ApplicationJob
     status.finish_job!
   rescue StandardError => e
     Rails.logger.error("PodcastEpisodeJob #{step} failed: #{e.class}: #{e.message}")
+    warn "[podcast] #{step} failed: #{e.class}: #{e.message}"
     status&.fail_job!("#{e.class}: #{e.message}")
   end
 end

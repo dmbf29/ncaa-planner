@@ -35,6 +35,9 @@ module Podcast
       FileUtils.mkdir_p(@dir)
     end
 
+    # Only the source markdown, so it can be read before the script is written.
+    def build_sources = write_markdown
+
     def prepare
       write_markdown
       make_art unless @spec.report_cards?

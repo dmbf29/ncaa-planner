@@ -11,6 +11,7 @@ import {
   savePodcastScript,
   setPodcastFactCheckFix,
   startPodcastStep,
+  stopPodcastStep,
 } from "../lib/apiClient";
 import { weeklySlug } from "../lib/podcastWeeks";
 
@@ -613,6 +614,7 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
   const [loadError, setLoadError] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [starting, setStarting] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [artUrl, setArtUrl] = useState(null);
   const [mediaVersion, setMediaVersion] = useState(0);
   const [episodeNumber, setEpisodeNumber] = useState("");
@@ -755,9 +757,23 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
     }
   };
 
+  const stop = async () => {
+    if (!window.confirm("Stop this step?\n\nFinished work is kept, so running it again picks up where it left off. Anything it was in the middle of is done over.")) return;
+    setStopping(true);
+    setActionError(null);
+    try {
+      setEpisode(await stopPodcastStep(dynastyId, seasonId, slug));
+    } catch (err) {
+      setActionError(err.message);
+      load(); // it may have just finished on its own
+    } finally {
+      setStopping(false);
+    }
+  };
+
   const steps = episode?.steps || {};
   const job = episode?.job || {};
-  const failed = job.state === "failed" || job.state === "interrupted";
+  const failed = ["failed", "interrupted", "stopped"].includes(job.state);
   const busy = starting || running;
   const prepared = steps.factCheck;
   const edit = episode?.edit;
@@ -986,7 +1002,18 @@ function PodcastEpisodePanel({ season, weeks, kind = "weekly" }) {
                 />
               </ul>
 
-              {failed && (
+              {running && job.stoppable && (
+                <button type="button" onClick={stop} disabled={stopping} className={buttonSecondary}>
+                  {stopping ? "Stopping..." : "Stop"}
+                </button>
+              )}
+
+              {job.state === "stopped" && (
+                <p className="rounded-md border border-border p-3 text-sm text-textSecondary dark:border-darkborder">
+                  You stopped the {job.name?.replaceAll("_", " ")} step. Finished work is kept: run it again to pick up where it left off.
+                </p>
+              )}
+              {failed && job.state !== "stopped" && (
                 <div className="rounded-md border border-danger/40 bg-danger/5 p-3 text-sm text-danger">
                   <p className="font-semibold">
                     {job.state === "interrupted" ? "The last step was interrupted" : `The ${job.name?.replaceAll("_", " ")} step failed`}

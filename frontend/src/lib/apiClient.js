@@ -348,6 +348,10 @@ export const fetchPodcastEpisode = (dynastyId, seasonId, slug) =>
 export const startPodcastStep = (dynastyId, seasonId, slug, step, body = {}) =>
   api.post(`${podcastEpisodeBase(dynastyId, seasonId, slug)}/${step}`, body).then((r) => r.data);
 
+// Ends the running step; finished work is kept. Refused while publishing.
+export const stopPodcastStep = (dynastyId, seasonId, slug) =>
+  api.post(`${podcastEpisodeBase(dynastyId, seasonId, slug)}/stop`).then((r) => r.data);
+
 export const fetchPodcastScript = (dynastyId, seasonId, slug) =>
   api.get(`${podcastEpisodeBase(dynastyId, seasonId, slug)}/script`).then((r) => r.data.script);
 

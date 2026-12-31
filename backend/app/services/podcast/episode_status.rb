@@ -3,7 +3,8 @@ require "json"
 # What the Export page shows about one week's podcast episode: which steps have produced their files (read straight
 # from pod/episodes/<year>_week-<N>/, so a retry or a restart never loses track), and which background job, if any,
 # is running. The running-job marker is a small status.json in the same folder rather than the cache: the dev cache
-# can be a null store, and a job that was running when the server restarted must show as interrupted, not running.
+# can be a null store, and a step whose process is gone must show as interrupted, not running. It holds the pid of the
+# step's process: its own (StepProcess), or the server's where steps run inside it.
 module Podcast
   class EpisodeStatus
     FILES = {
@@ -28,6 +29,30 @@ module Podcast
       write(name: name, state: "running", message: message, error: nil, started_at: Time.current.iso8601, pid: Process.pid)
     end
 
+    # The step runs in a process of its own (StepProcess), not this one.
+    def runs_in!(pid)
+      write(read.merge(pid: pid))
+    end
+
+    # Cutting these off could leave the feed or Discord half updated.
+    UNSTOPPABLE = %w[publish share_game_previews].freeze
+
+    def stoppable?
+      job = current_job
+      job[:state] == "running" && UNSTOPPABLE.exclude?(job[:name]) && StepProcess.alive?(job[:pid])
+    end
+
+    # Ends the running step. What it had finished stays, so running it again picks up from there.
+    def stop_job!
+      job = current_job
+      raise NotStoppable, "Nothing is running for this episode." unless job[:state] == "running"
+      raise NotStoppable, "This step can't be stopped partway; wait for it to finish." unless stoppable?
+
+      StepProcess.stop(job[:pid])
+      ended = read # one that finished just before it was stopped has already said how it went
+      write(ended.merge(state: "stopped", message: nil, error: nil)) if ended[:state] == "running"
+    end
+
     def progress!(message)
       write(read.merge(message: message))
     end
@@ -44,16 +69,21 @@ module Podcast
       current_job[:state] == "running"
     end
 
-    # A job marked running by a process that is no longer this one was cut off by a restart.
+    # A job marked running whose process is gone was cut off (a crash, a restart of the Mac or of the server it ran in).
     def current_job
       job = read
       return { name: nil, state: "idle" } if job.empty?
-      return job.merge(state: "interrupted", message: "Interrupted by a server restart: run the step again to resume.") if job[:state] == "running" && job[:pid] != Process.pid
+      return job if job[:state] != "running" || job[:pid] == Process.pid || StepProcess.alive?(job[:pid])
 
-      job
+      # It may have finished between reading the file and looking for the process.
+      job = read
+      return job unless job[:state] == "running"
+
+      job.merge(state: "interrupted", message: "It ended before it was done: run the step again to resume.")
     end
 
     class AlreadyRunning < StandardError; end
+    class NotStoppable < StandardError; end
     class FixNotApplicable < StandardError; end
 
     # ---- what exists on disk -----------------------------------------------------
@@ -62,7 +92,7 @@ module Podcast
       published = published_entry
       {
         kind: @spec.kind, slug: @spec.slug, year: @spec.year, week_number: @spec.week, preview_week: @spec.preview_week, preview_label: @spec.preview_label, recap_label: (@spec.recap_label if @spec.weekly? || @spec.per_week?),
-        job: current_job.slice(:name, :state, :message, :error, :started_at),
+        job: current_job.slice(:name, :state, :message, :error, :started_at).merge(stoppable: stoppable?),
         steps: {
           markdown: File.exist?(path(FILES[:markdown])) || File.exist?(path("preview.md")),
           art: File.exist?(@spec.art_path),

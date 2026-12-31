@@ -168,3 +168,10 @@ namespace :podcast do
     end
   end
 end
+
+namespace :podcast do
+  # Not for the terminal (use podcast:episode_run): the Export page starts it, with the step's arguments in PODCAST_STEP.
+  task run_step: :environment do
+    Podcast::StepProcess.perform
+  end
+end
