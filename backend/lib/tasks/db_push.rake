@@ -1,70 +1,72 @@
 namespace :db do
-  desc "Pushes the local development DB to the Aiven production DB — your normal publish step, since friends are read-only there"
+  desc "Publishes the local dynasty tables to the Aiven production DB; accounts and planner tables there are left alone"
   task push: :environment do
     target = ENV.fetch("AIVEN_DATABASE_URL") # full Aiven service URI, keep ?sslmode=require
-    source = "ncaa_planner_dev"
-    backup_dir = "tmp/db_backups"
-    timestamp = Time.now.strftime("%Y%m%d%H%M%S")
+    source = ActiveRecord::Base.connection_db_config.database
+    split = DatabaseSplit.new(source: source, target: target)
+    tables = split.dynasty_tables
+    check_migrations!(split.migration_differences, local: :source, production: :target)
 
-    FileUtils.mkdir_p(backup_dir)
-    local_backup = "#{backup_dir}/local_#{timestamp}.sql"
-    prod_backup = "#{backup_dir}/prod_before_push_#{timestamp}.sql"
-
-    print "Push local DB to production? [y/N] "
+    print "Push local dynasty data to production (planner tables stay as they are there)? [y/N] "
     abort "Aborted." unless $stdin.gets&.strip&.downcase == "y"
 
-    # The one that actually matters: local is where the real work happens
-    # (production's too slow to edit in directly), so this is the backup
-    # worth keeping if anything ever goes wrong locally.
-    puts "-----> backing up local DB to #{local_backup}..."
-    run %(pg_dump --no-owner --no-privileges --no-comments "#{source}" > #{local_backup})
+    # The local one matters most: that's where the dynasty work happens. The production one undoes this push, and is
+    # also the only backup of what coaches have built in the planner.
+    back_up("local", source)
+    back_up("prod_before_push", target)
 
-    # Secondary: lets you undo *this specific push* without having to figure
-    # out which local backup was the last good one.
-    puts "-----> backing up current production DB to #{prod_backup}..."
-    run %(pg_dump --no-owner --no-privileges --no-comments "#{target}" > #{prod_backup})
+    new_signees = split.new_signed_recruit_ids
+    puts "-----> pushing #{tables.size} dynasty tables to production..."
+    split.copy(tables)
 
-    puts "-----> pushing local DB to production..."
-    # pg_dump 17+ emits `SET transaction_timeout`; strip it defensively in case of a version mismatch
-    # the other direction (see db:pull) — harmless no-op when it's not present.
-    #
-    # `--clean` only drops objects that exist *locally*, so a foreign key production still has but local
-    # has since removed (e.g. a migration dropped a reference) blocks dropping the table/pkey it points
-    # at. The prelude drops every foreign key in production's public schema first; the dump recreates
-    # the ones local has. `--single-transaction` makes the whole thing all-or-nothing, so a failure
-    # leaves production exactly as it was instead of half-cleaned.
-    prelude = "#{backup_dir}/push_prelude_#{timestamp}.sql"
-    File.write(prelude, <<~SQL)
-      DO $$
-      DECLARE r record;
-      BEGIN
-        FOR r IN
-          SELECT c.conrelid::regclass AS tbl, c.conname
-          FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace
-          WHERE c.contype = 'f' AND n.nspname = 'public'
-        LOOP
-          EXECUTE format('ALTER TABLE %s DROP CONSTRAINT IF EXISTS %I', r.tbl, r.conname);
-        END LOOP;
-      END $$;
-    SQL
-    begin
-      run %(bash -c 'set -o pipefail; pg_dump --no-owner --no-privileges --no-comments --clean --if-exists "#{source}" | sed -e "/^SET transaction_timeout/d" | psql --quiet --single-transaction --set ON_ERROR_STOP=1 -f "#{prelude}" -f - "#{target}"')
-    ensure
-      File.delete(prelude) if File.exist?(prelude)
-    end
+    puts "-----> adding new signees to planner teams with auto-import on..."
+    import_signees(target, new_signees)
 
-    puts "-----> tagging the pushed data as production (it was dumped from a development DB)..."
-    run %(psql --quiet "#{target}" -c "update ar_internal_metadata set value = 'production' where key = 'environment';")
-
-    prune_old_backups(backup_dir)
+    prune_old_backups(db_backup_dir)
     puts "-----> done."
+  end
+
+  # A SignedRecruit normally adds itself to linked planner teams when it's saved, but pushed rows skip that, so it's
+  # done here, on production. Only recruits new in this push: one a coach has since deleted isn't brought back.
+  def import_signees(target, ids)
+    ActiveRecord::Base.establish_connection(target)
+    schools = Team.where(auto_import_signed_recruits: true).where.not(dynasty_id: nil).select(:college_id)
+    before = Player.count
+    SignedRecruit.joins(:college_season).where(id: ids, college_seasons: { college_id: schools }).find_each do |recruit|
+      TeamDynastySync.import_signed_recruit(recruit)
+    rescue StandardError => e
+      puts "       couldn't add #{recruit.name}: #{e.message} (Sync on the team page will pick it up)"
+    end
+    puts "       #{Player.count - before} added"
+  ensure
+    ActiveRecord::Base.establish_connection
+  end
+
+  # Only rows are copied between the databases, so their tables have to match.
+  def check_migrations!(differences, local:, production:)
+    if differences[local].any?
+      abort "Production hasn't run #{differences[local].join(', ')}. Deploy the backend first (that runs migrations)."
+    elsif differences[production].any?
+      abort "Your local DB hasn't run #{differences[production].join(', ')}. Run bin/rails db:migrate first."
+    end
+  end
+
+  def db_backup_dir
+    ENV.fetch("DB_BACKUP_DIR", "tmp/db_backups")
+  end
+
+  def back_up(name, database)
+    FileUtils.mkdir_p(db_backup_dir)
+    path = "#{db_backup_dir}/#{name}_#{Time.now.strftime('%Y%m%d%H%M%S')}.sql"
+    puts "-----> backing up to #{path}..."
+    run %(pg_dump --no-owner --no-privileges --no-comments "#{database}" > #{path})
   end
 
   # Keeps the 5 most recent of each backup type — this runs often now, no
   # reason to let tmp/db_backups grow forever.
   def prune_old_backups(dir, keep: 5)
-    %w[local prod_before_push].each do |prefix|
-      files = Dir.glob("#{dir}/#{prefix}_*.sql").sort
+    %w[local prod_before_push local_before_planner_pull].each do |prefix|
+      files = Dir.glob("#{dir}/#{prefix}_[0-9]*.sql").sort
       files.first(files.size - keep).each { |f| File.delete(f) } if files.size > keep
     end
   end
