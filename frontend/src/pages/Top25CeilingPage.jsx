@@ -8,9 +8,32 @@ import { fetchPollPredictor } from "../lib/apiClient";
 const SELECT_CLASS =
   "w-full rounded-md border border-border bg-surface px-2 py-2 text-sm text-charcoal focus:outline-none dark:border-darkborder dark:bg-darksurface dark:text-white sm:w-64";
 
-// Games the user says are over count like finished ones: `known` is { game key => whether the home team won }.
+// Games the user says are over count like finished ones: `known` is { game key => whether the home team won }. Once a
+// game's real result is in, that wins.
 const applyKnown = (games, known) =>
-  games.map((game) => (game.key in known ? { ...game, played: true, homeWon: known[game.key] } : game));
+  games.map((game) => (!game.played && game.key in known ? { ...game, played: true, homeWon: known[game.key] } : game));
+
+// The results the user set, kept in this browser for the week they belong to. Storage can be blocked or full; the page
+// then just forgets them on reload.
+const storageKey = (seasonId) => `top25-known-results-${seasonId}`;
+
+function loadKnown(seasonId, week) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey(seasonId)));
+    return saved?.week === week ? saved.known : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveKnown(seasonId, week, known) {
+  try {
+    if (Object.keys(known).length > 0) localStorage.setItem(storageKey(seasonId), JSON.stringify({ week, known }));
+    else localStorage.removeItem(storageKey(seasonId));
+  } catch {
+    // Nothing to do: see above.
+  }
+}
 
 const ordinalMove = (from, to) => (from === to ? "no change" : `${to < from ? "up" : "down"} ${Math.abs(from - to)}`);
 
@@ -205,8 +228,23 @@ function ResultButton({ name, team, picked, onClick }) {
 }
 
 // The week's unplayed games, to set the ones already decided. Tapping the picked winner again clears it.
-function KnownResults({ games, byName, known, setKnown }) {
+function KnownResults({ games, byName, known, setKnown, seasonId, week }) {
   const [showAll, setShowAll] = useState(false);
+
+  useEffect(() => {
+    setKnown((current) => (Object.keys(current).length > 0 ? current : loadKnown(seasonId, week)));
+  }, [setKnown, seasonId, week]);
+
+  // Emptying the list is saved by `change`, so the first render's empty list never wipes what's saved.
+  useEffect(() => {
+    if (Object.keys(known).length > 0) saveKnown(seasonId, week, known);
+  }, [known, seasonId, week]);
+
+  const change = (next) => {
+    setKnown(next);
+    saveKnown(seasonId, week, next);
+  };
+
   const rankOf = (name) => byName[name]?.rank ?? 999;
   const bestRank = (game) => Math.min(rankOf(game.home), rankOf(game.away));
   const open = games.filter((game) => !game.played).sort((a, b) => bestRank(a) - bestRank(b));
@@ -214,11 +252,10 @@ function KnownResults({ games, byName, known, setKnown }) {
     bestRank(game) <= 25 || game.key in known || byName[game.home]?.coached || byName[game.away]?.coached;
   const shown = showAll ? open : open.filter(matters);
 
-  const toggle = (key, homeWon) =>
-    setKnown((current) => {
-      const { [key]: previous, ...rest } = current;
-      return previous === homeWon ? rest : { ...rest, [key]: homeWon };
-    });
+  const toggle = (key, homeWon) => {
+    const { [key]: previous, ...rest } = known;
+    change(previous === homeWon ? rest : { ...rest, [key]: homeWon });
+  };
 
   if (open.length === 0) return null;
 
@@ -226,12 +263,12 @@ function KnownResults({ games, byName, known, setKnown }) {
     <Card className="overflow-hidden">
       <CardHeader title="Know a result?">
         {Object.keys(known).length > 0 && (
-          <button type="button" onClick={() => setKnown({})} className="text-xs text-white/70 hover:text-white hover:underline">
+          <button type="button" onClick={() => change({})} className="text-xs text-white/70 hover:text-white hover:underline">
             Clear all
           </button>
         )}
       </CardHeader>
-      <p className="px-4 pt-3 text-xs text-textSecondary">Tap the winner. Tap again to undo.</p>
+      <p className="px-4 pt-3 text-xs text-textSecondary">Tap the winner. Tap again to undo. Kept in this browser until next week&rsquo;s poll.</p>
       <div className="space-y-2 p-3">
         {shown.map((game) => (
           <div key={game.key} className="flex items-center gap-2">
@@ -282,7 +319,7 @@ function HowItWorks({ lastWeek }) {
   );
 }
 
-function CeilingFinder({ projection }) {
+function CeilingFinder({ projection, seasonId }) {
   const { teams, games, week, lastWeek } = projection;
   const coached = teams.filter((team) => team.coached);
   const [name, setName] = useState(() => {
@@ -326,7 +363,14 @@ function CeilingFinder({ projection }) {
       </p>
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <Ceiling result={result} before={before} />
-        <KnownResults games={games} byName={result.byName} known={known} setKnown={setKnown} />
+        <KnownResults
+          games={games}
+          byName={result.byName}
+          known={known}
+          setKnown={setKnown}
+          seasonId={seasonId}
+          week={week.label}
+        />
       </div>
       <HowItWorks lastWeek={lastWeek} />
     </>
@@ -376,7 +420,7 @@ function Top25CeilingPage() {
       {!loading && !error && !projection && (
         <p className="text-sm text-textSecondary">There are no upcoming games to project for this season.</p>
       )}
-      {!loading && projection && <CeilingFinder projection={projection} />}
+      {!loading && projection && <CeilingFinder projection={projection} seasonId={seasonId} />}
     </div>
   );
 }
