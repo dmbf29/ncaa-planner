@@ -8,6 +8,10 @@ import { fetchPollPredictor } from "../lib/apiClient";
 const SELECT_CLASS =
   "w-full rounded-md border border-border bg-surface px-2 py-2 text-sm text-charcoal focus:outline-none dark:border-darkborder dark:bg-darksurface dark:text-white sm:w-64";
 
+// Games the user says are over count like finished ones: `known` is { game key => whether the home team won }.
+const applyKnown = (games, known) =>
+  games.map((game) => (game.key in known ? { ...game, played: true, homeWon: known[game.key] } : game));
+
 const ordinalMove = (from, to) => (from === to ? "no change" : `${to < from ? "up" : "down"} ${Math.abs(from - to)}`);
 
 // The best rank a team can reach this week. The server sends each team's points for a win, a loss and a bye
@@ -105,7 +109,21 @@ function OwnResult({ team, ownGame, ownWon, byName }) {
   return `Assumes ${team.name} beats ${label}.`;
 }
 
-function Ceiling({ result }) {
+function RankFigure({ label, rank, from, before, className }) {
+  return (
+    <div>
+      <div className="text-xs text-textSecondary">{label}</div>
+      <div className={clsx("font-varsity text-5xl", className)}>#{rank}</div>
+      <div className="text-xs text-textSecondary">
+        {ordinalMove(from, rank)}
+        {before !== rank && `, was #${before} before your results`}
+      </div>
+    </div>
+  );
+}
+
+// `before` is the same team's ceiling without the results the user set.
+function Ceiling({ result, before }) {
   const { team, best, likely, needed, stillAbove, byName } = result;
   const upsets = needed.filter((game) => game.upset).length;
 
@@ -117,16 +135,14 @@ function Ceiling({ result }) {
         </span>
       </CardHeader>
       <div className="grid grid-cols-2 gap-4 p-4">
-        <div>
-          <div className="text-xs text-textSecondary">Highest possible</div>
-          <div className="font-varsity text-5xl text-burnt">#{best}</div>
-          <div className="text-xs text-textSecondary">{ordinalMove(team.rank, best)}</div>
-        </div>
-        <div>
-          <div className="text-xs text-textSecondary">If the other favorites win</div>
-          <div className="font-varsity text-5xl text-textPrimary dark:text-white">#{likely}</div>
-          <div className="text-xs text-textSecondary">{ordinalMove(team.rank, likely)}</div>
-        </div>
+        <RankFigure label="Highest possible" rank={best} from={team.rank} before={before.best} className="text-burnt" />
+        <RankFigure
+          label="If the other favorites win"
+          rank={likely}
+          from={team.rank}
+          before={before.likely}
+          className="text-textPrimary dark:text-white"
+        />
       </div>
       <p className="px-4 pb-4 text-sm text-textSecondary">
         <OwnResult {...result} />
@@ -168,6 +184,84 @@ function Ceiling({ result }) {
   );
 }
 
+function ResultButton({ name, team, picked, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={picked}
+      className={clsx(
+        "flex min-w-0 flex-1 items-center gap-1.5 rounded-md border px-2 py-2 text-left text-xs transition",
+        picked
+          ? "border-burnt bg-burnt/10 font-semibold text-textPrimary dark:text-white"
+          : "border-border text-textSecondary hover:bg-border/30 dark:border-darkborder dark:hover:bg-white/10",
+      )}
+    >
+      {team && <span className="shrink-0 text-textSecondary">#{team.rank}</span>}
+      <span className="truncate">{name}</span>
+      {team?.coached && <CoachedIcon />}
+    </button>
+  );
+}
+
+// The week's unplayed games, to set the ones already decided. Tapping the picked winner again clears it.
+function KnownResults({ games, byName, known, setKnown }) {
+  const [showAll, setShowAll] = useState(false);
+  const rankOf = (name) => byName[name]?.rank ?? 999;
+  const bestRank = (game) => Math.min(rankOf(game.home), rankOf(game.away));
+  const open = games.filter((game) => !game.played).sort((a, b) => bestRank(a) - bestRank(b));
+  const matters = (game) =>
+    bestRank(game) <= 25 || game.key in known || byName[game.home]?.coached || byName[game.away]?.coached;
+  const shown = showAll ? open : open.filter(matters);
+
+  const toggle = (key, homeWon) =>
+    setKnown((current) => {
+      const { [key]: previous, ...rest } = current;
+      return previous === homeWon ? rest : { ...rest, [key]: homeWon };
+    });
+
+  if (open.length === 0) return null;
+
+  return (
+    <Card className="overflow-hidden">
+      <CardHeader title="Know a result?">
+        {Object.keys(known).length > 0 && (
+          <button type="button" onClick={() => setKnown({})} className="text-xs text-white/70 hover:text-white hover:underline">
+            Clear all
+          </button>
+        )}
+      </CardHeader>
+      <p className="px-4 pt-3 text-xs text-textSecondary">Tap the winner. Tap again to undo.</p>
+      <div className="space-y-2 p-3">
+        {shown.map((game) => (
+          <div key={game.key} className="flex items-center gap-2">
+            <ResultButton
+              name={game.away}
+              team={byName[game.away]}
+              picked={known[game.key] === false}
+              onClick={() => toggle(game.key, false)}
+            />
+            <span className="shrink-0 text-xs text-textSecondary">@</span>
+            <ResultButton
+              name={game.home}
+              team={byName[game.home]}
+              picked={known[game.key] === true}
+              onClick={() => toggle(game.key, true)}
+            />
+          </div>
+        ))}
+      </div>
+      <button
+        type="button"
+        onClick={() => setShowAll(!showAll)}
+        className="w-full border-t border-border px-4 py-3 text-xs text-textSecondary hover:bg-border/30 dark:border-darkborder dark:hover:bg-white/10"
+      >
+        {showAll ? "Show only Top 25 games" : `Show all ${open.length} games`}
+      </button>
+    </Card>
+  );
+}
+
 function HowItWorks({ lastWeek }) {
   return (
     <Card className="mt-4 p-4 text-sm text-textSecondary">
@@ -195,7 +289,9 @@ function CeilingFinder({ projection }) {
     const finished = new Set(games.filter((game) => game.played).flatMap((game) => [game.home, game.away]));
     return (coached.find((team) => !finished.has(team.name)) ?? coached[0] ?? teams[0]).name;
   });
-  const result = useMemo(() => findCeiling(projection, name), [projection, name]);
+  const [known, setKnown] = useState({});
+  const before = useMemo(() => findCeiling(projection, name), [projection, name]);
+  const result = useMemo(() => findCeiling({ teams, games: applyKnown(games, known) }, name), [teams, games, known, name]);
 
   return (
     <>
@@ -228,7 +324,10 @@ function CeilingFinder({ projection }) {
         After {week.label}
         {week.nextLabel && `, in the ${week.nextLabel} poll`}
       </p>
-      <Ceiling result={result} />
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <Ceiling result={result} before={before} />
+        <KnownResults games={games} byName={result.byName} known={known} setKnown={setKnown} />
+      </div>
       <HowItWorks lastWeek={lastWeek} />
     </>
   );
@@ -260,7 +359,7 @@ function Top25CeilingPage() {
   }, [dynastyId, seasonId]);
 
   return (
-    <div className="mx-auto max-w-3xl px-4">
+    <div className="mx-auto max-w-5xl px-4">
       <PageHeader
         title="How High Can They Go?"
         actions={
