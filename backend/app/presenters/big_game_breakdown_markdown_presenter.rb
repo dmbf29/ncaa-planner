@@ -637,10 +637,11 @@ class BigGameBreakdownMarkdownPresenter
 
     lines = [ "- **#{race[:conference]} race** (current standings; home team sits #{ordinal(race[:home_position])}, " \
               "road team #{ordinal(race[:away_position])}):" ]
-    race[:table].each_with_index do |row, index|
+    race_table = race[:table]
+    race_table.each_with_index do |row, index|
       mark = row[:user_coached] ? " [our coach]" : ""
       lines << "  - #{index + 1}. #{row[:name]}#{mark}: #{row[:conference_record][:wins]}-#{row[:conference_record][:losses]} in conference " \
-               "(#{row[:overall_record][:wins]}-#{row[:overall_record][:losses]} overall)"
+               "(#{row[:overall_record][:wins]}-#{row[:overall_record][:losses]} overall)#{tiebreak_text(row, index, race_table)}"
     end
     lines
   end
@@ -655,13 +656,19 @@ class BigGameBreakdownMarkdownPresenter
               "road team #{ordinal(race[:away_position])} in its division):" ]
     race[:divisions].each do |division|
       lines << "  - #{division[:division]} Division:"
-      division[:table].each_with_index do |row, index|
+      race_table = division[:table]
+      race_table.each_with_index do |row, index|
         mark = row[:user_coached] ? " [our coach]" : ""
         lines << "    - #{index + 1}. #{row[:name]}#{mark}: #{row[:conference_record][:wins]}-#{row[:conference_record][:losses]} in conference " \
-                 "(#{row[:overall_record][:wins]}-#{row[:overall_record][:losses]} overall)"
+                 "(#{row[:overall_record][:wins]}-#{row[:overall_record][:losses]} overall)#{tiebreak_text(row, index, race_table)}"
       end
     end
     lines
+  end
+
+  # Only when the team it's level with is in the table shown too.
+  def tiebreak_text(row, index, table)
+    row[:tiebreak] && table[index + 1] ? "; #{row[:tiebreak]}" : ""
   end
 
   def elsewhere_lines(elsewhere)

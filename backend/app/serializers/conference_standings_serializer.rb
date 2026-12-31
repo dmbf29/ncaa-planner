@@ -1,8 +1,9 @@
 # Full conference standings table for a season, grouped by conference —
 # every college with a CollegeSeason row, not just coached teams, since
-# standings are league-wide context. Sorted by conference win % then
-# overall win % within each conference, matching how a real standings
-# table reads.
+# standings are league-wide context. Sorted by conference win %, ties broken
+# the game's way (ConferenceTiebreaker) within each division, or within the
+# conference when it has none. `tie_notes` says what separates the teams
+# level at the top, and one of ours from the team next to it.
 #
 # Records and points come from the games played (StandingsCalculator), not from any uploaded standings;
 # `through_week_number` shows the table as it stood after that week.
@@ -10,6 +11,7 @@ class ConferenceStandingsSerializer
   def initialize(season, through_week_number: nil)
     @season = season
     @calculator = StandingsCalculator.new(season, through_week_number: through_week_number)
+    @tiebreaker = ConferenceTiebreaker.for_season(season, through_week_number: through_week_number)
   end
 
   def as_json
@@ -49,11 +51,28 @@ class ConferenceStandingsSerializer
   end
 
   def conference_json(conference, rows)
+    orders = race_groups(rows).map { |group| @tiebreaker.order(group.map(&:college_id)) }
+    place = orders.flat_map { |ids| ids.each_with_index.to_a }.to_h
     {
       conference: conference,
-      teams: rows.sort_by { |cs| [ -win_pct(*record_of(cs).values_at(:conference_wins, :conference_losses)), -win_pct(*record_of(cs).values_at(:wins, :losses)) ] }
+      tie_notes: conference.present? ? orders.flat_map { |ids| tie_notes(ids) } : [],
+      teams: rows.sort_by { |cs| [ -win_pct(*record_of(cs).values_at(:conference_wins, :conference_losses)), place[cs.college_id] ] }
                  .map { |cs| team_json(cs) }
     }
+  end
+
+  # The teams that race each other: each division when the conference has them (any team without one on its own list).
+  def race_groups(rows)
+    divisions = rows.group_by { |cs| cs.division.presence }
+    divisions.keys.compact.size >= 2 ? divisions.values : [ rows ]
+  end
+
+  def tie_notes(ids)
+    ids.each_cons(2).with_index.filter_map do |(ahead, behind), index|
+      next unless index.zero? || [ ahead, behind ].any? { |id| coached_college_ids.include?(id) }
+
+      @tiebreaker.note(ahead, behind) unless @tiebreaker.record(ahead).sum.zero?
+    end
   end
 
   def record_of(college_season)

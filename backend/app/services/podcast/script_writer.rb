@@ -51,6 +51,9 @@ module Podcast
         says the division winners meet in the conference championship game, talk about division races and division
         titles: a team reaches the title game only by winning its division, never because it has one of the two best
         records in the conference. Never invent a division name or a team's division; use only those in the document.
+      - When teams are level on conference record, say what separates them only as the document's tie notes give it (the
+        order is head-to-head, then record against common conference opponents, then the national ranking). Never say
+        overall record or points break a tie, and when the document calls it a tie, call it a tie.
       - The show is called "#{SHOW_NAME}" and is one continuous episode. Never say "Big Game Breakdown", never refer to
         the preview as a separate show or episode, and never name or tease any other episode. The look-ahead part of
         the show is just "the preview", "looking ahead", or "next week's games". The only thing the show may say about

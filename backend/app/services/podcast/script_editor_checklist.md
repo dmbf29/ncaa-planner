@@ -20,6 +20,10 @@ FIX
 - Timing: when one episode both recaps a week and previews the next, the hosts are back "next week", not
   "later this week", and last week's games were not "today".
 - Production wording that leaked from the notes ("no production on file for him", "the source", "backstage").
+- A recruit named without his position in the recruiting segment: add it from the source ("a four-star wide
+  receiver" and then his name). A listener has only the name and stars otherwise.
+- Tiebreakers: teams level on conference record are separated only by what the source's tie notes say (head-to-head,
+  then common conference opponents, then national ranking), never by overall record or points.
 - Teams that have a bye must not be described as playing next week.
 
 PRODUCER NOTES are first-hand facts from the person who watched the games. They are true even where the sources are

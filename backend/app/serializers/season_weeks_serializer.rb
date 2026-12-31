@@ -1029,13 +1029,13 @@ class SeasonWeeksSerializer
   # teams play in. CONFIRMED once the Week 15 game is on the schedule
   # (whether or not it's been played) — no more "projected" once the real
   # matchup is known. PROJECTED from standings until then: the two teams
-  # with the best conference record right now, tiebroken (in order) by
-  # head-to-head, then overall record, then name (see
-  # #compare_for_championship_seeding). Only from the Week 11 recap on.
-  # Records are derived from played games.
+  # with the best conference record right now, ties broken the game's way
+  # (ConferenceTiebreaker). Only from the Week 11 recap on. Records are
+  # derived from the games played through the recapped week.
   def conference_championships_json(week)
     return [] unless week.number > MIN_WEEK_NUMBER_FOR_CHAMPIONSHIP_PROJECTION
 
+    @standings_week_number = week.number
     coached_conferences.compact.filter_map do |conference|
       entry = confirmed_conference_championship_json(conference, week) || projected_conference_championship_json(conference)
       entry&.merge(division_races: division_races_json(conference, entry))
@@ -1044,23 +1044,20 @@ class SeasonWeeksSerializer
 
   # Per division: who has clinched it and who is out of the race, so the hosts never call a mathematically dead team
   # "alive". A team is out when another team in its division is guaranteed to finish ahead of it even if the other
-  # team loses out and this one wins out: more conference wins, or the same wins plus the head-to-head win (the
-  # same tiebreak order as the seeding). Once the title game is on the schedule every other team is out. Pairwise
-  # head-to-head only, like compare_for_championship_seeding, so a 3+ way tie is approximated.
+  # team loses out and this one wins out: a better conference record, or the same record and the head-to-head win when no
+  # third team can join that tie (a bigger tie can go to common opponents or the ranking instead, so it stays open).
+  # Once the title game is on the schedule, or the division has no conference games left, every other team is out.
   def division_races_json(conference, entry)
-    college_seasons = conference_college_seasons(conference)
-    divisions = conference_divisions(college_seasons)
+    divisions = conference_divisions(conference_college_seasons(conference))
     return [] unless divisions
 
-    records = college_seasons.to_h { |cs| [ cs.college_id, conference_team_record(cs.college_id, conference) ] }
-    head_to_head = conference_head_to_head(conference)
     finalists = entry[:status] == "confirmed" ? entry[:teams].map { |team| team[:college][:id] } : []
 
     divisions.map do |division, rows|
-      seeded = rows.sort { |a, b| compare_for_championship_seeding(a, b, records, head_to_head) }
-      winner = seeded.find { |cs| finalists.include?(cs.college_id) }
+      seeded = seeded_college_seasons(rows)
+      winner = seeded.find { |cs| finalists.include?(cs.college_id) } || settled_division_winner(seeded, conference)
       rest = seeded - [ winner ].compact
-      eliminated = winner ? rest : rest.select { |team| out_of_division_race?(team, seeded, records, head_to_head, conference) }
+      eliminated = winner ? rest : rest.select { |team| out_of_division_race?(team, seeded, conference) }
       leader = winner || seeded.first
       {
         division: division,
@@ -1072,20 +1069,56 @@ class SeasonWeeksSerializer
     end
   end
 
-  def out_of_division_race?(team, division_teams, records, head_to_head, conference)
-    best_possible = records[team.college_id][:conference_wins] + remaining_conference_games(team.college_id, conference)
-    (division_teams - [ team ]).any? do |other|
-      guaranteed = records[other.college_id][:conference_wins]
-      guaranteed > best_possible ||
-        (guaranteed == best_possible && head_to_head[[ other.college_id, team.college_id ]] > head_to_head[[ team.college_id, other.college_id ]])
+  # First place once the division's conference games are all played; nil before then, or if nothing separates the top
+  # two or only the ranking does (the committee can still change it).
+  def settled_division_winner(seeded, conference)
+    return nil if seeded.any? { |cs| remaining_conference_games(cs.college_id, conference).positive? }
+
+    reason = seeded.size > 1 ? tiebreaker.reason(seeded[0].college_id, seeded[1].college_id) : nil
+    seeded.first unless reason && %i[ranking unresolved].include?(reason.step)
+  end
+
+  def out_of_division_race?(team, division_teams, conference)
+    _, best = conference_pct_range(team, conference)
+    others = division_teams - [ team ]
+    others.any? do |other|
+      worst, = conference_pct_range(other, conference)
+      next true if worst > best
+      next false unless worst == best && beat_head_to_head?(other, team)
+
+      (others - [ other ]).none? { |third| Range.new(*conference_pct_range(third, conference)).cover?(best) }
     end
+  end
+
+  # The team's conference win percentage if it loses every conference game it has left, and if it wins them all.
+  def conference_pct_range(college_season, conference)
+    wins, losses = tiebreaker.record(college_season.college_id)
+    remaining = remaining_conference_games(college_season.college_id, conference)
+    total = [ wins + losses + remaining, 1 ].max
+    [ Rational(wins, total), Rational(wins + remaining, total) ]
+  end
+
+  def beat_head_to_head?(college_season, opponent)
+    wins, losses = tiebreaker.record(college_season.college_id, [ opponent.college_id ])
+    wins > losses
   end
 
   def remaining_conference_games(college_id, conference)
     regular_season_games_for(college_id).count do |game|
-      opponent_id = game.home_college_id == college_id ? game.away_college_id : game.home_college_id
-      conference_for(opponent_id) == conference && game_result(game, college_id).nil?
+      (game.week.number > @standings_week_number || game_result(game, college_id).nil?) &&
+        conference_for(game.home_college_id) == conference &&
+        conference_for(game.away_college_id) == conference
     end
+  end
+
+  # Standings order and tiebreaks as they stood after the recapped week.
+  def tiebreaker
+    @tiebreaker ||= ConferenceTiebreaker.for_season(@season, through_week_number: @standings_week_number)
+  end
+
+  def seeded_college_seasons(college_seasons)
+    by_id = college_seasons.index_by(&:college_id)
+    tiebreaker.order(by_id.keys).map { |id| by_id[id] }
   end
 
   # The result is only included when the recapped week is the championship or later: a recap of an earlier week
@@ -1132,19 +1165,16 @@ class SeasonWeeksSerializer
     college_seasons = conference_college_seasons(conference)
     return nil if college_seasons.size < 2
 
-    records = college_seasons.to_h { |cs| [ cs.college_id, conference_team_record(cs.college_id, conference) ] }
-    head_to_head = conference_head_to_head(conference)
-    seeded = college_seasons.sort { |a, b| compare_for_championship_seeding(a, b, records, head_to_head) }
-
     divisions = conference_divisions(college_seasons)
-    return projected_division_championship_json(conference, divisions, records, head_to_head) if divisions
+    return projected_division_championship_json(conference, divisions) if divisions
 
+    seeded = seeded_college_seasons(college_seasons)
     {
       conference: conference,
       status: "projected",
       format: "top_two",
-      teams: seeded.first(2).map { |cs| projected_finalist_json(cs, records[cs.college_id]) },
-      tiebreaker_note: championship_bubble_note(seeded, records, head_to_head)
+      teams: seeded.first(2).map { |cs| projected_finalist_json(cs, conference_team_record(cs.college_id, conference)) },
+      tiebreaker_note: championship_bubble_note(seeded)
     }
   end
 
@@ -1157,19 +1187,15 @@ class SeasonWeeksSerializer
   end
 
   # The division leaders meet, ranked within each division by the same tiebreakers as the overall race.
-  def projected_division_championship_json(conference, divisions, records, head_to_head)
-    seeded_by_division = divisions.transform_values do |rows|
-      rows.sort { |a, b| compare_for_championship_seeding(a, b, records, head_to_head) }
-    end
-    notes = seeded_by_division.filter_map do |division, seeded|
-      division_lead_note(division, seeded, records, head_to_head)
-    end
+  def projected_division_championship_json(conference, divisions)
+    seeded_by_division = divisions.transform_values { |rows| seeded_college_seasons(rows) }
+    notes = seeded_by_division.filter_map { |division, seeded| division_lead_note(division, seeded) }
 
     {
       conference: conference,
       status: "projected",
       format: "division_winners",
-      teams: seeded_by_division.values.first(2).map { |seeded| projected_finalist_json(seeded.first, records[seeded.first.college_id]) },
+      teams: seeded_by_division.values.first(2).map { |seeded| projected_finalist_json(seeded.first, conference_team_record(seeded.first.college_id, conference)) },
       tiebreaker_note: notes.presence&.join("; ")
     }
   end
@@ -1191,11 +1217,13 @@ class SeasonWeeksSerializer
   # Conference and overall W-L from this team's completed regular-season
   # games (a conference game = both sides in the same conference). Bowl and
   # conference-championship weeks are excluded so this stays a regular-season
-  # standings picture.
+  # standings picture, as are games after the recapped week.
   def conference_team_record(college_id, conference)
     conference_wins = conference_losses = overall_wins = overall_losses = 0
 
     regular_season_games_for(college_id).each do |game|
+      next if game.week.number > @standings_week_number
+
       result = game_result(game, college_id)
       next unless result
 
@@ -1219,89 +1247,21 @@ class SeasonWeeksSerializer
     games_for_college(college_id).reject { |game| game.week.post_season || game.week.conference_championship }
   end
 
-  # { [winner_college_id, loser_college_id] => times it happened } across
-  # this conference's completed regular-season games.
-  def conference_head_to_head(conference)
-    outcomes = Hash.new(0)
-
-    all_games.each do |game|
-      next if game.week.post_season || game.week.conference_championship
-      next unless conference_for(game.home_college_id) == conference && conference_for(game.away_college_id) == conference
-
-      result = game_result(game, game.home_college_id)
-      next unless result
-
-      winner_id, loser_id = result[:won] ? [ game.home_college_id, game.away_college_id ] : [ game.away_college_id, game.home_college_id ]
-      outcomes[[ winner_id, loser_id ]] += 1
-    end
-
-    outcomes
-  end
-
-  # Sort comparator implementing the seeding priority the user asked for:
-  # conference win pct, then head-to-head, then overall win pct, then name.
-  # Head-to-head is only a pairwise signal, so for a 3+ way tie the result
-  # can be order-dependent — acceptable here, since anything past "who are
-  # the top two" is explicitly don't-care.
-  def compare_for_championship_seeding(a, b, records, head_to_head)
-    a_record = records[a.college_id]
-    b_record = records[b.college_id]
-
-    by_conference = win_pct(b_record[:conference_wins], b_record[:conference_losses]) <=>
-                    win_pct(a_record[:conference_wins], a_record[:conference_losses])
-    return by_conference unless by_conference.zero?
-
-    by_head_to_head = head_to_head[[ b.college_id, a.college_id ]] <=> head_to_head[[ a.college_id, b.college_id ]]
-    return by_head_to_head unless by_head_to_head.zero?
-
-    by_overall = win_pct(b_record[:overall_wins], b_record[:overall_losses]) <=>
-                 win_pct(a_record[:overall_wins], a_record[:overall_losses])
-    return by_overall unless by_overall.zero?
-
-    a.college.name <=> b.college.name
-  end
-
   # How the #2 seed is holding off the first team out, when the two are
   # level on conference record — the bit of the projection worth explaining
   # on air. nil when the #2/#3 gap isn't actually a tiebreaker.
-  def championship_bubble_note(seeded, records, head_to_head)
+  def championship_bubble_note(seeded)
     return nil if seeded.size < 3
 
-    in_team = seeded[1]
-    out_team = seeded[2]
-
-    tiebreaker_basis(in_team, out_team, records, head_to_head)&.then do |basis|
-      "#{in_team.college.name} holds the second spot over #{out_team.college.name} on #{basis}"
-    end
+    tiebreaker.note(seeded[1].college_id, seeded[2].college_id)&.then { |note| "Second spot: #{note}" }
   end
 
   # Same idea for a division race: how the leader is holding off the second-place team when the two are level on
   # conference record. nil when the lead isn't actually a tiebreaker.
-  def division_lead_note(division, seeded, records, head_to_head)
+  def division_lead_note(division, seeded)
     return nil if seeded.size < 2
 
-    tiebreaker_basis(seeded[0], seeded[1], records, head_to_head)&.then do |basis|
-      "#{seeded[0].college.name} holds the #{division} division lead over #{seeded[1].college.name} on #{basis}"
-    end
-  end
-
-  # Why `in_team` ranks ahead of `out_team`, when the two are level on conference record; nil when they aren't.
-  def tiebreaker_basis(in_team, out_team, records, head_to_head)
-    in_record = records[in_team.college_id]
-    out_record = records[out_team.college_id]
-
-    return nil unless in_record[:conference_wins] == out_record[:conference_wins] &&
-                      in_record[:conference_losses] == out_record[:conference_losses]
-
-    if head_to_head[[ in_team.college_id, out_team.college_id ]] > head_to_head[[ out_team.college_id, in_team.college_id ]]
-      "a head-to-head win"
-    elsif win_pct(in_record[:overall_wins], in_record[:overall_losses]) >
-          win_pct(out_record[:overall_wins], out_record[:overall_losses])
-      "a better overall record (#{in_record[:overall_wins]}-#{in_record[:overall_losses]} to " \
-        "#{out_record[:overall_wins]}-#{out_record[:overall_losses]})"
-    else
-      "the tiebreaker"
-    end
+    tiebreaker.note(seeded[0].college_id, seeded[1].college_id)&.then { |note| "#{division} division lead: #{note}" }
   end
 
   def win_pct(wins, losses)

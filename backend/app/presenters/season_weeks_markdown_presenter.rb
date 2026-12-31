@@ -8,6 +8,21 @@ class SeasonWeeksMarkdownPresenter
   # poll on, the national rankings are the committee's CFP Top 25, not the
   # regular in-season media poll, so the broadcast should name them that way.
   CFP_RANKINGS_FIRST_POLL_WEEK = 10
+
+  # Listeners can't see the position code, and a name with stars means little without it.
+  RECRUIT_POSITION_NOTE = "Say the position of EVERY recruit you name, the way it is written here (\"a four-star wide " \
+    "receiver\" and then his name), never just a name and stars.".freeze
+
+  # The game's position codes as a host says them. Codes that aren't here are already words or never recruited.
+  SPOKEN_POSITIONS = {
+    "QB" => "quarterback", "HB" => "running back", "RB" => "running back", "FB" => "fullback", "WR" => "wide receiver",
+    "TE" => "tight end", "LT" => "left tackle", "RT" => "right tackle", "OT" => "offensive tackle", "LG" => "left guard",
+    "RG" => "right guard", "OG" => "guard", "C" => "center", "LEDG" => "edge rusher", "REDG" => "edge rusher",
+    "EDGE" => "edge rusher", "DT" => "defensive tackle", "SAM" => "outside linebacker", "WILL" => "outside linebacker",
+    "MIKE" => "middle linebacker", "CB" => "cornerback", "FS" => "free safety", "SS" => "strong safety", "K" => "kicker",
+    "P" => "punter", "ATH" => "athlete, no set position yet"
+  }.freeze
+
   # The one week the before and after rankings are different polls.
   FIRST_CFP_POLL_NOTE = "> **Producer note (do not read aloud):** These are the committee's FIRST rankings of the season. Every " \
     "trend and \"up from / down from\" in this document compares them with last week's media poll, a different set of " \
@@ -305,11 +320,11 @@ class SeasonWeeksMarkdownPresenter
     if all_teams.flat_map { |team| team[:recruiting_trail] || [] }.any? { |recruit| unsigned_commitment?(recruit) }
       return "Recruitment Trail — Keep it brief, about 30 seconds total: name the new commitments and the highest-rated " \
         "one or two, then move on. Say \"committed\" or \"verbally committed\" as each is listed; nobody listed that way " \
-        "has signed yet. No position-group or depth-chart breakdown."
+        "has signed yet. #{RECRUIT_POSITION_NOTE} No position-group or depth-chart breakdown."
     end
 
     "Recruitment Trail — Keep it brief, about 30 seconds total: name the new signees and the highest-rated one or " \
-      "two, mention a notable NIL figure only if it stands out, then move on. No position-group or depth-chart " \
+      "two, mention a notable NIL figure only if it stands out, then move on. #{RECRUIT_POSITION_NOTE} No position-group or depth-chart " \
       "breakdown."
   end
 
@@ -542,8 +557,16 @@ class SeasonWeeksMarkdownPresenter
       else
         lines.concat(conference_standings_table(conference_data[:teams]))
       end
+      lines.concat(standings_tie_lines(conference_data[:tie_notes]))
     end
     lines
+  end
+
+  # What separates teams on the same conference record, so the hosts never guess at a tiebreaker.
+  def standings_tie_lines(notes)
+    return [] if notes.blank?
+
+    [ "**Ties** (broken by #{ConferenceTiebreaker::RULE}; never by overall record or points):", *notes.map { |note| "- #{note}" }, "" ]
   end
 
   def conference_standings_table(teams)
@@ -1166,11 +1189,11 @@ class SeasonWeeksMarkdownPresenter
       else
         recruit_descriptor(recruit)
       end
-    parts = [ "#{recruit[:name]} (#{recruit[:position]}, #{descriptor})" ]
+    parts = [ "#{recruit[:name]} (#{spoken_position(recruit)}, #{descriptor})" ]
     parts << "#{recruit[:star_rating]}★" if recruit[:star_rating]
     ranks = []
     ranks << "#{ordinalize(recruit[:national_rank])} nationally" if recruit[:national_rank]
-    ranks << "#{ordinalize(recruit[:position_rank])} at #{recruit[:position]}" if recruit[:position_rank]
+    ranks << "#{ordinalize(recruit[:position_rank])} at his position" if recruit[:position_rank]
     if recruit[:state_rank] && recruit[:state].present?
       ranks << "#{ordinalize(recruit[:state_rank])} in #{recruit[:state]}"
     end
@@ -1182,6 +1205,10 @@ class SeasonWeeksMarkdownPresenter
     return headline if sub_lines.empty?
 
     ([ headline ] + sub_lines).join("\n")
+  end
+
+  def spoken_position(recruit)
+    SPOKEN_POSITIONS.fetch(recruit[:position].to_s.upcase.strip, recruit[:position])
   end
 
   # "HS" / "JUCO (JR)" for a traditional signee, "transfer, JR" for a portal

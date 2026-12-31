@@ -562,8 +562,8 @@ class BigGameBreakdownSerializer
     college_seasons_by_college_id[college_id]&.division.presence
   end
 
-  # Teams in a conference, best conference record first (ties by overall
-  # record), counting only games already played.
+  # Teams in a conference, best conference record first (ties broken the game's way within each division, as in the
+  # review's standings), counting only games already played.
   def conference_table(conference)
     @conference_tables ||= {}
     @conference_tables[conference] ||= begin
@@ -574,8 +574,32 @@ class BigGameBreakdownSerializer
         { college_id: cs.college_id, name: cs.college.name, division: cs.division.presence, user_coached: coached_college_ids.include?(cs.college_id),
           conference_record: conf, overall_record: overall, plays_this_week: week_games.any? { |g| [ g.home_college_id, g.away_college_id ].include?(cs.college_id) } }
       end
-      rows.sort_by { |row| [ -row[:conference_record][:wins], row[:conference_record][:losses], -row[:overall_record][:wins], row[:name] ] }
+      by_id = rows.index_by { |row| row[:college_id] }
+      divisions = rows.group_by { |row| row[:division] }
+      groups = divisions.keys.compact.size >= 2 ? divisions.values : [ rows ]
+      orders = groups.map { |group| tiebreaker.order(group.map { |row| row[:college_id] }) }
+      orders.each { |ids| add_tie_notes(ids, by_id) }
+      place = orders.flat_map { |ids| ids.each_with_index.to_a }.to_h
+      rows.sort_by do |row|
+        wins, losses = row[:conference_record].values_at(:wins, :losses)
+        [ (wins + losses).zero? ? 0r : -Rational(wins, wins + losses), place[row[:college_id]] ]
+      end
     end
+  end
+
+  # On a team level on conference record with the one listed below it: what puts it ahead. Only for the lead and our
+  # coaches' teams, the ties the hosts would talk about.
+  def add_tie_notes(ids, rows_by_id)
+    ids.each_cons(2).with_index do |(ahead, behind), index|
+      next unless index.zero? || [ ahead, behind ].any? { |id| coached_college_ids.include?(id) }
+
+      note = tiebreaker.note(ahead, behind) unless tiebreaker.record(ahead).sum.zero?
+      rows_by_id[ahead][:tiebreak] = note if note
+    end
+  end
+
+  def tiebreaker
+    @tiebreaker ||= ConferenceTiebreaker.for_season(@week.season, through_week_number: @week.number - 1)
   end
 
   # Other games this week that bear on this one: a conference game among the

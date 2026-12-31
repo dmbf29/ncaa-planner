@@ -180,9 +180,9 @@ class MidseasonReportCardSerializer
     conference = college_season.conference
     return nil unless conference
 
-    ranked = college_seasons_by_conference.fetch(conference, [])
-                                           .sort_by { |cs| [ -win_pct(cs.conference_wins, cs.conference_losses), -win_pct(cs.wins, cs.losses) ] }
-    { rank: ranked.index(college_season) + 1, of: ranked.size }
+    @tiebreaker ||= ConferenceTiebreaker.for_season(college_season.season)
+    ranked = @tiebreaker.order(college_seasons_by_conference.fetch(conference, []).map(&:college_id))
+    { rank: ranked.index(college_season.college_id) + 1, of: ranked.size }
   end
 
   def win_pct(wins, losses)
