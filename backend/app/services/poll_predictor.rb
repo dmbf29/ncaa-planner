@@ -20,6 +20,11 @@
 # what a loss usually does: with that, ranked teams land one spot off on average instead of 2.3, and leaving any one season
 # out gives the same tenth. Nothing is projected once the bowls start: how the poll moves then hasn't been worked out.
 #
+# Dynasty API also has a score for most of the current week's games it still marks as not played (`reported` on a game).
+# They are the game's real results: on 2026-12-31 (2029 Week 13) all 46 such games that were final on the in-game ticker
+# of a user's stream had exactly that score, and the 8 live ones fit. The 7 kicking off Saturday at 8 PM or later hadn't
+# started on the ticker, so theirs are passed on as unconfirmed. Only Top 25 Outlook uses these; they are never saved.
+#
 # The points themselves aren't in the API: they're replayed from the season's first full ranking, and every week the
 # values are handed back out in the order the game really had, so an error never carries over.
 class PollPredictor
@@ -37,6 +42,9 @@ class PollPredictor
   # Dynasty API's week numbers (one more than the game's): Week 14, only Army-Navy, and conference championship week.
   ARMY_NAVY_WEEK = 15
   TITLE_WEEK = 16
+
+  # Saturday kickoffs from this hour (PM) on have a reported score nobody has checked against the game.
+  UNCONFIRMED_FROM = 8
 
   # An FCS opponent's points (below every FBS team).
   FCS_POINTS = -2.5774
@@ -167,10 +175,14 @@ class PollPredictor
     end
     coached = @season.college_seasons.where.not(coach_id: nil).pluck(:college_id).to_set
     records = records_entering(title_week? ? TITLE_WEEK : current_week)
+    ranked = rankings[current_week].keys.filter_map { |name| colleges.find(name) }
+    ActiveRecord::Associations::Preloader.new(records: ranked, associations: { logo_attachment: :blob }).call
 
     rankings[current_week].sort_by(&:last).map do |name, rank|
       opponent = opponents[name]
-      { name: name, abbrev: colleges.find(name)&.abbrev, rank: rank, coached: coached.include?(colleges.find(name)&.id),
+      college = colleges.find(name)
+      { name: name, abbrev: college&.abbrev, logo_url: (college.logo.url if college&.logo&.attached?), rank: rank,
+        coached: coached.include?(college&.id),
         wins: records[name][0], losses: records[name][1],
         if_win: opponent && after(points, name, :win, opponent), if_loss: opponent && after(points, name, :loss, opponent),
         if_bye: after(points, name, :bye, nil) }
@@ -192,7 +204,30 @@ class PollPredictor
     home, away = game.values_at("home", "away")
     { key: game["key"], home: home["team"], away: away["team"], played: game["played"],
       home_score: (home["score"] if game["played"]), away_score: (away["score"] if game["played"]),
-      home_won: game["played"] ? home["score"] > away["score"] : nil, home_favored: home_favored?(home["team"], away["team"]) }
+      home_won: game["played"] ? home["score"] > away["score"] : nil, home_favored: home_favored?(home["team"], away["team"]),
+      reported: reported_score(game) }
+  end
+
+  # The score the API has for a game it doesn't count as played, or nil. A user's game is 0-0 until it's played. Only the
+  # current week's, read since the week began: any other week's could be left over.
+  def reported_score(game)
+    return if game["played"] || game["week"] != current_week || !read_this_week?(game)
+
+    home, away = game.values_at("home", "away").map { |side| side["score"].to_i }
+    { home_score: home, away_score: away, confirmed: !late_kickoff?(game) } if home != away
+  end
+
+  def read_this_week?(game)
+    period = @client.league["current_period"] || {}
+    return false unless period["season_text"].to_s[/Wk (\d+)/, 1].to_i == current_week && period["first_seen_at"] && game["updated_at"]
+
+    Time.zone.parse(game["updated_at"]) >= Time.zone.parse(period["first_seen_at"])
+  end
+
+  # `result` is the kickoff ("8:30 PM") until the game is played.
+  def late_kickoff?(game)
+    hour = game["result"].to_s[/\A(\d+):\d+ PM\z/, 1].to_i
+    game["date"].to_s.start_with?("Sat") && hour.between?(UNCONFIRMED_FROM, 11)
   end
 
   # The expected winner of a game not played yet: the higher team overall, the home team if they're level.

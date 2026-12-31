@@ -3,10 +3,23 @@ import { useParams, Link } from "react-router-dom";
 import { clsx } from "clsx";
 import PageHeader from "../components/PageHeader";
 import Card from "../components/Card";
+import { TeamLogo } from "../components/schedule/TeamVisuals";
 import { fetchPollPredictor } from "../lib/apiClient";
 
 const SELECT_CLASS =
   "w-full rounded-md border border-border bg-surface px-2 py-2 text-sm text-charcoal focus:outline-none dark:border-darkborder dark:bg-darksurface dark:text-white sm:w-64";
+
+// The winners to go by: the scores the league data already has for games not marked played yet (`reported`, confirmed ones
+// only), then the user's own picks on top. A pick of null is a filled-in result the user took back.
+const reportedWinner = (game) =>
+  !game.played && game.reported?.confirmed ? game.reported.homeScore > game.reported.awayScore : undefined;
+
+const withReported = (games, picks) =>
+  Object.fromEntries(
+    games
+      .map((game) => [game.key, game.key in picks ? picks[game.key] : reportedWinner(game)])
+      .filter(([, homeWon]) => typeof homeWon === "boolean"),
+  );
 
 // Games the user says are over count like finished ones: `known` is { game key => whether the home team won }. Once a
 // game's real result is in, that wins.
@@ -64,7 +77,7 @@ function findRange({ teams, games }, name, won) {
     if (isAbove(opponent, !won)) fixed.push(opponent);
   }
 
-  const aboveAtBest = [...fixed];
+  let best = fixed.length + 1;
   let worst = fixed.length + 1;
   let likely = fixed.length + 1;
   const swings = [];
@@ -78,7 +91,7 @@ function findRange({ teams, games }, name, won) {
       const matters = !game.played && ifHome.length !== ifAway.length;
       const bestHomeWon = matters ? ifHome.length < ifAway.length : expected;
 
-      aboveAtBest.push(...(bestHomeWon ? ifHome : ifAway));
+      best += (bestHomeWon ? ifHome : ifAway).length;
       worst += game.played ? (expected ? ifHome : ifAway).length : Math.max(ifHome.length, ifAway.length);
       likely += (expected ? ifHome : ifAway).length;
       if (matters) swings.push({ key: game.key, home: game.home, away: game.away, bestHomeWon, homeFavored: expected });
@@ -87,12 +100,52 @@ function findRange({ teams, games }, name, won) {
   const rankOf = (other) => byName[other]?.rank ?? 999;
   return {
     team,
-    best: aboveAtBest.length + 1,
+    best,
     worst,
     likely,
     swings: swings.sort((x, y) => Math.min(rankOf(x.home), rankOf(x.away)) - Math.min(rankOf(y.home), rankOf(y.away))),
-    aboveAtBest: aboveAtBest.sort((x, y) => rankOf(x) - rankOf(y)),
     byName,
+  };
+}
+
+// The next Top 25: every team's points after its own result, in order. Open games go to the favorite, except the picked
+// team's, which follows its win/lose switch, so its place here is always its "If favorites win" rank.
+function projectPoll({ teams, games }, name, won) {
+  const results = {};
+  games.forEach((game) => {
+    const own = game.home === name || game.away === name;
+    const expected = game.played ? game.homeWon : game.homeFavored;
+    const homeWon = own ? won === (game.home === name) : expected;
+    const decided = game.played && homeWon === game.homeWon;
+    results[game.home] = { won: homeWon, opponent: game.away, decided };
+    results[game.away] = { won: !homeWon, opponent: game.home, decided };
+  });
+
+  const ranked = teams
+    .map((team) => {
+      const result = results[team.name];
+      return { ...team, result, points: !result ? team.ifBye : result.won ? team.ifWin : team.ifLoss };
+    })
+    .sort((a, b) => b.points - a.points)
+    .map((team, index) => ({ ...team, projected: index + 1 }));
+
+  // Where a team projected to lose an open game lands if it wins instead (its opponent then loses).
+  const rankWithWin = (team) =>
+    1 +
+    ranked.filter((other) => other.name !== team.name && (other.name === team.result.opponent ? other.ifLoss : other.points) > team.ifWin)
+      .length;
+  const outside = ranked.slice(25);
+  const waiting = outside
+    .filter((team) => team.result && !team.result.decided && !team.result.won)
+    .map((team) => ({ ...team, withWin: rankWithWin(team) }))
+    .filter((team) => team.withWin <= 25);
+
+  return {
+    top: ranked.slice(0, 25),
+    // Out only because an open game was given to the other team: in the Top 25 if they win it.
+    waiting,
+    dropped: outside.filter((team) => team.rank <= 25 && !waiting.some((other) => other.name === team.name)),
+    open: games.filter((game) => !results[game.home].decided).length,
   };
 }
 
@@ -180,7 +233,7 @@ function RankFigure({ label, rank, from, before, className }) {
 // `before` is the same team's range without the results the user set. After a win the question is how high they can get;
 // after a loss, how far they can fall, so the list of results follows.
 function RankRange({ result, before, ownGame, won, setWon, championships }) {
-  const { team, best, worst, likely, swings, aboveAtBest, byName } = result;
+  const { team, best, worst, likely, swings, byName } = result;
   const falling = Boolean(ownGame) && !won;
   const target = falling ? worst : best;
   const results = swings.map((game) => {
@@ -211,7 +264,7 @@ function RankRange({ result, before, ownGame, won, setWon, championships }) {
         <RankFigure label="Lowest" rank={worst} from={team.rank} before={before.worst} className={falling ? "text-burnt" : plain} />
       </div>
 
-      <div className="border-t border-border p-4 dark:border-darkborder">
+      <div className="border-t p-4 dark:border-darkborder">
         <h4 className="mb-2 text-sm font-semibold text-textPrimary dark:text-white">
           {results.length === 0 && "No other result can move them"}
           {results.length > 0 && (falling ? `Results that would drop them to #${target}` : `Results needed to reach #${target}`)}
@@ -238,17 +291,93 @@ function RankRange({ result, before, ownGame, won, setWon, championships }) {
           </>
         )}
       </div>
+    </Card>
+  );
+}
 
-      {!falling && aboveAtBest.length > 0 && (
+function Movement({ from, to }) {
+  if (from > 25) return <span className="font-semibold text-burnt">New</span>;
+  if (from === to) return <span className="text-textSecondary" aria-label="No change">&ndash;</span>;
+  const up = to < from;
+  return (
+    <span className={clsx("whitespace-nowrap", up ? "text-success" : "text-danger")} aria-label={ordinalMove(from, to)}>
+      <i className={clsx("fa-solid text-[10px]", up ? "fa-caret-up" : "fa-caret-down")} /> {Math.abs(from - to)}
+    </span>
+  );
+}
+
+function resultText({ result }, byName, championships) {
+  if (!result) return championships ? "No game" : "Bye";
+  const { won, decided, opponent } = result;
+  const verb = decided ? (won ? "Beat" : "Lost to") : won ? "If they beat" : "If they lose to";
+  return `${verb} ${byName[opponent]?.rank <= 25 ? `#${byName[opponent].rank} ` : ""}${opponent}`;
+}
+
+function ProjectedPoll({ poll, name, ownOpen, byName, onPick, championships }) {
+  const { top, waiting, dropped, open } = poll;
+  return (
+    <Card className="overflow-hidden">
+      <CardHeader title="Projected Top 25">
+        <span className="text-xs text-white/70">{open === 0 ? "All games decided" : `${open} ${open === 1 ? "game" : "games"} still open`}</span>
+      </CardHeader>
+      {open > 0 && (
+        <p className="px-4 pt-3 text-xs text-textSecondary">
+          Open games go to the favorite{ownOpen && <>, except {name}&rsquo;s, which follows the win/lose choice</>}.
+        </p>
+      )}
+      <ol className="p-2">
+        {top.map((team) => (
+          <li key={team.name}>
+            <button
+              type="button"
+              onClick={() => onPick(team.name)}
+              aria-pressed={team.name === name}
+              className={clsx(
+                "flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left text-sm transition",
+                team.name === name ? "bg-burnt/10" : "hover:bg-border/30 dark:hover:bg-white/10",
+              )}
+            >
+              <span className="w-6 shrink-0 text-right font-varsity text-lg text-textPrimary dark:text-white">{team.projected}</span>
+              <TeamLogo college={team} className="h-8 w-8" />
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1.5 font-semibold text-textPrimary dark:text-white">
+                  <span className="truncate">{team.name}</span>
+                  {team.coached && <CoachedIcon />}
+                </span>
+                <span className={clsx("block truncate text-xs text-textSecondary", team.result && !team.result.decided && "italic")}>
+                  {resultText(team, byName, championships)}
+                </span>
+              </span>
+              <span className="shrink-0 text-xs">
+                <Movement from={team.rank} to={team.projected} />
+              </span>
+            </button>
+          </li>
+        ))}
+      </ol>
+      {waiting.length > 0 && (
+        <div className="border-t border-border p-4 text-sm text-textSecondary dark:border-darkborder">
+          <h4 className="mb-1 font-semibold text-textPrimary dark:text-white">In with a win</h4>
+          <ul className="space-y-1">
+            {waiting.map((team) => (
+              <li key={team.name}>
+                {team.rank <= 25 && `#${team.rank} `}
+                {team.name}: #{team.withWin} if they beat {team.result.opponent}, #{team.projected} if they lose
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {dropped.length > 0 && (
         <p className="border-t border-border p-4 text-sm text-textSecondary dark:border-darkborder">
-          Still ahead even then: {aboveAtBest.join(", ")}
+          Dropping out: {dropped.map((team) => `${team.name} (#${team.rank} to #${team.projected})`).join(", ")}
         </p>
       )}
     </Card>
   );
 }
 
-function ResultButton({ name, team, picked, onClick }) {
+function ResultButton({ name, team, score, picked, onClick }) {
   return (
     <button
       type="button"
@@ -264,12 +393,14 @@ function ResultButton({ name, team, picked, onClick }) {
       {team && <span className="shrink-0 text-textSecondary">#{team.rank}</span>}
       <span className="truncate">{name}</span>
       {team?.coached && <CoachedIcon />}
+      {score !== undefined && <span className="ml-auto shrink-0">{score}</span>}
     </button>
   );
 }
 
-// The week's unplayed games, to set the ones already decided (the team's own is the win/lose switch). Tapping the picked winner again clears it.
-function KnownResults({ games, ownGame, byName, known, setKnown, seasonId, week, championships }) {
+// The week's unplayed games, to set the ones already decided (the team's own is the win/lose switch). `known` is the user's
+// own picks, `winners` those plus the filled-in ones. Tapping the picked winner again clears it.
+function KnownResults({ games, ownGame, byName, known, winners, setKnown, seasonId, week, championships }) {
   const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
@@ -289,13 +420,17 @@ function KnownResults({ games, ownGame, byName, known, setKnown, seasonId, week,
   const rankOf = (name) => byName[name]?.rank ?? 999;
   const bestRank = (game) => Math.min(rankOf(game.home), rankOf(game.away));
   const open = games.filter((game) => !game.played && game !== ownGame).sort((a, b) => bestRank(a) - bestRank(b));
+  const filledIn = open.some((game) => game.reported?.confirmed);
   const matters = (game) =>
     bestRank(game) <= 25 || game.key in known || byName[game.home]?.coached || byName[game.away]?.coached;
   const shown = showAll ? open : open.filter(matters);
 
-  const toggle = (key, homeWon) => {
-    const { [key]: previous, ...rest } = known;
-    change(previous === homeWon ? rest : { ...rest, [key]: homeWon });
+  const toggle = (game, homeWon) => {
+    const rest = Object.fromEntries(Object.entries(known).filter(([key]) => key !== String(game.key)));
+    const filled = reportedWinner(game);
+    const next = winners[game.key] === homeWon ? undefined : homeWon;
+    if (next === filled) change(rest);
+    else change({ ...rest, [game.key]: next ?? null });
   };
 
   if (open.length === 0) return null;
@@ -305,27 +440,37 @@ function KnownResults({ games, ownGame, byName, known, setKnown, seasonId, week,
       <CardHeader title="Know a result?">
         {Object.keys(known).length > 0 && (
           <button type="button" onClick={() => change({})} className="text-xs text-white/70 hover:text-white hover:underline">
-            Clear all
+            {filledIn ? "Undo my changes" : "Clear all"}
           </button>
         )}
       </CardHeader>
-      <p className="px-4 pt-3 text-xs text-textSecondary">Tap the winner. Tap again to undo. Kept in this browser until the next poll.</p>
+      <p className="px-4 pt-3 text-xs text-textSecondary">
+        {filledIn && "Scores the league data already has are filled in. "}
+        Tap the winner. Tap again to undo. Your changes are kept in this browser until the next poll.
+      </p>
       <div className="space-y-2 p-3">
         {shown.map((game) => (
-          <div key={game.key} className="flex items-center gap-2">
-            <ResultButton
-              name={game.away}
-              team={byName[game.away]}
-              picked={known[game.key] === false}
-              onClick={() => toggle(game.key, false)}
-            />
-            <span className="shrink-0 text-xs text-textSecondary">{championships ? "vs" : "@"}</span>
-            <ResultButton
-              name={game.home}
-              team={byName[game.home]}
-              picked={known[game.key] === true}
-              onClick={() => toggle(game.key, true)}
-            />
+          <div key={game.key}>
+            <div className="flex items-center gap-2">
+              <ResultButton
+                name={game.away}
+                team={byName[game.away]}
+                score={game.reported?.awayScore}
+                picked={winners[game.key] === false}
+                onClick={() => toggle(game, false)}
+              />
+              <span className="shrink-0 text-xs text-textSecondary">{championships ? "vs" : "@"}</span>
+              <ResultButton
+                name={game.home}
+                team={byName[game.home]}
+                score={game.reported?.homeScore}
+                picked={winners[game.key] === true}
+                onClick={() => toggle(game, true)}
+              />
+            </div>
+            {game.reported && !game.reported.confirmed && (
+              <p className="mt-1 text-xs text-textSecondary">Late kickoff: score not confirmed, so it isn&rsquo;t counted unless you tap a winner.</p>
+            )}
           </div>
         ))}
       </div>
@@ -378,12 +523,15 @@ function CeilingFinder({ projection, seasonId }) {
     setScenario(null);
   };
 
+  const winners = useMemo(() => withReported(games, known), [games, known]);
   const ownGame = gameOf(games, name);
-  const ownHomeWon = ownGame && (ownGame.played ? ownGame.homeWon : known[ownGame.key]);
+  const ownHomeWon = ownGame && (ownGame.played ? ownGame.homeWon : winners[ownGame.key]);
   const ownResult = ownHomeWon === undefined ? true : ownHomeWon === (ownGame.home === name);
   const won = scenario ?? ownResult;
-  const before = useMemo(() => findRange({ teams, games }, name, won), [teams, games, name, won]);
-  const result = useMemo(() => findRange({ teams, games: applyKnown(games, known) }, name, won), [teams, games, known, name, won]);
+  const before = useMemo(() => findRange({ teams, games: applyKnown(games, withReported(games, {})) }, name, won), [teams, games, name, won]);
+  const result = useMemo(() => findRange({ teams, games: applyKnown(games, winners) }, name, won), [teams, games, winners, name, won]);
+
+  const poll = useMemo(() => projectPoll({ teams, games: applyKnown(games, winners) }, name, won), [teams, games, winners, name, won]);
 
   return (
     <>
@@ -417,18 +565,28 @@ function CeilingFinder({ projection, seasonId }) {
         {week.nextLabel && `, in the ${week.nextLabel} poll`}
         {week.lookingAhead && ". The poll doesn’t move after Army-Navy, so this looks ahead to championship week."}
       </p>
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <RankRange result={result} before={before} ownGame={ownGame} won={won} setWon={setScenario} championships={week.championships} />
-        <KnownResults
-          games={games}
-          ownGame={ownGame}
-          byName={result.byName}
-          known={known}
-          setKnown={setKnown}
-          seasonId={seasonId}
-          week={week.label}
-          championships={week.championships}
-        />
+      {/* Two columns: the team and the results on the left, the projection on the right. On a phone the projection comes
+          before the long list of results. The second row takes the spare height, so the left cards stay together. */}
+      <div className="grid items-start gap-4 lg:grid-cols-2 lg:grid-rows-[auto_1fr]">
+        <div className="min-w-0">
+          <RankRange result={result} before={before} ownGame={ownGame} won={won} setWon={setScenario} championships={week.championships} />
+        </div>
+        <div className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+          <ProjectedPoll poll={poll} name={name} ownOpen={Boolean(ownGame) && ownHomeWon === undefined} byName={result.byName} onPick={pickTeam} championships={week.championships} />
+        </div>
+        <div className="min-w-0">
+          <KnownResults
+            games={games}
+            ownGame={ownGame}
+            byName={result.byName}
+            known={known}
+            winners={winners}
+            setKnown={setKnown}
+            seasonId={seasonId}
+            week={week.label}
+            championships={week.championships}
+          />
+        </div>
       </div>
       <HowItWorks lastWeek={lastWeek} championships={week.championships} />
     </>
