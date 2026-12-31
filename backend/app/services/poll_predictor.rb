@@ -11,6 +11,11 @@
 # in the top 40 in the right order 95% of the time. The same numbers put pairs of ranked teams in the right order 91-96% of
 # the time in 2026-2028, before and after the CFP poll takes over in Week 10, so one formula covers both polls.
 #
+# Two weeks work differently (2026-2028 polls, 30 title games). The poll doesn't move after Week 14, which is only
+# Army-Navy, so that week the page looks ahead to the conference title games. And losing a title game costs about a tenth of
+# what a loss usually does: with that, ranked teams land one spot off on average instead of 2.3, and leaving any one season
+# out gives the same tenth. Nothing is projected once the bowls start: how the poll moves then hasn't been worked out.
+#
 # The points themselves aren't in the API: they're replayed from the season's first full ranking, and every week the
 # values are handed back out in the order the game really had, so an error never carries over.
 class PollPredictor
@@ -21,6 +26,13 @@ class PollPredictor
   WIN = { keep: 0.8889, add: -0.0266, opponent: 0.0349 }.freeze
   LOSS = { keep: 0.7020, add: -0.5300, opponent: 0.0327 }.freeze
   BYE = { keep: 0.9087, add: -0.0799 }.freeze
+  # How far a title game loss goes from a bye toward a normal loss.
+  TITLE_LOSS_SHARE = 0.1
+
+  # Dynasty API's week numbers (one more than the game's): Week 14, only Army-Navy, and conference championship week.
+  ARMY_NAVY_WEEK = 15
+  TITLE_WEEK = 16
+
   # An FCS opponent's points (below every FBS team).
   FCS_POINTS = -2.366
 
@@ -32,12 +44,14 @@ class PollPredictor
 
   # nil when there's nothing to project (no rankings for this season, or no games in the current week).
   def call
-    return if rankings.empty? || games_in(current_week).empty?
+    return if rankings.empty? || current_week > TITLE_WEEK || games.empty?
 
-    { week: { label: @datasets.week_labels[current_week], next_label: @datasets.week_labels[current_week + 1] },
+    { week: { label: title_week? ? "conference championships" : @datasets.week_labels[current_week],
+              next_label: title_week? ? nil : @datasets.week_labels[current_week + 1],
+              championships: title_week?, looking_ahead: current_week == ARMY_NAVY_WEEK },
       last_week: last_week_check,
       teams: teams_json,
-      games: games_in(current_week).map { |game| game_json(game) } }
+      games: games.map { |game| game_json(game) } }
   end
 
   private
@@ -57,6 +71,29 @@ class PollPredictor
   end
 
   def current_week = rankings.keys.last
+
+  # Whether the games to project are the title games: in their own week, and in the week before.
+  def title_week? = current_week >= ARMY_NAVY_WEEK
+
+  # The games to project.
+  def games
+    @games ||= title_week? ? title_games : games_in(current_week)
+  end
+
+  # The schedule's title games once it lists them, else worked out from the standings. Both get the same keys, so results
+  # set on the page in Week 14 still count the week after.
+  def title_games
+    listed = games_in(TITLE_WEEK).presence || expected_title_games
+    listed.map { |game| game.merge("key" => "title-#{game.values_at('home', 'away').map { |side| side['team'] }.sort.join('-')}") }
+  end
+
+  def expected_title_games
+    names = rankings[current_week].keys.index_by { |name| colleges.find(name)&.id }
+    ConferenceTitleMatchups.new(@season).call.filter_map do |matchup|
+      home, away = names.values_at(*matchup[:college_ids])
+      { "home" => { "team" => home }, "away" => { "team" => away }, "played" => false } if home && away
+    end
+  end
 
   # Bowls are left out until their matchups are real (see DynastyApi::Datasets#bowls_set?).
   def games_in(week)
@@ -84,22 +121,31 @@ class PollPredictor
   # Points after a week's played games; a team without one had a bye.
   def projected_points(week)
     before = points_entering(week)
+    return before if week == ARMY_NAVY_WEEK
+
     results = games_in(week).select { |game| game["played"] }.each_with_object({}) do |game, memo|
       home, away = game.values_at("home", "away")
-      memo[home["team"]] = [ home["score"] > away["score"] ? WIN : LOSS, away["team"] ]
-      memo[away["team"]] = [ away["score"] > home["score"] ? WIN : LOSS, home["team"] ]
+      memo[home["team"]] = [ home["score"] > away["score"] ? :win : :loss, away["team"] ]
+      memo[away["team"]] = [ away["score"] > home["score"] ? :win : :loss, home["team"] ]
     end
-    before.to_h { |name, _points| [ name, after(before, name, *results.fetch(name, [ BYE, nil ])) ] }
+    before.to_h { |name, _points| [ name, after(before, name, *results.fetch(name, [ :bye, nil ]), title_week: week == TITLE_WEEK) ] }
   end
 
-  def after(points, name, result, opponent)
-    value = (result[:keep] * points[name]) + result[:add]
-    result[:opponent] ? value + (result[:opponent] * points.fetch(opponent, FCS_POINTS)) : value
+  # result: :win, :loss or :bye.
+  def after(points, name, result, opponent, title_week: title_week?)
+    change = { win: WIN, loss: LOSS, bye: BYE }.fetch(result)
+    value = (change[:keep] * points[name]) + change[:add]
+    value += change[:opponent] * points.fetch(opponent, FCS_POINTS) if change[:opponent]
+    return value unless title_week && result == :loss
+
+    bye = after(points, name, :bye, nil)
+    bye + (TITLE_LOSS_SHARE * (value - bye))
   end
 
   # How the formula did on the latest rankings: Top 25 teams it had within one spot, given the week before.
   def last_week_check
-    return unless rankings.key?(current_week - 1)
+    # Nothing to check after Week 14: the poll didn't move.
+    return if current_week - 1 == ARMY_NAVY_WEEK || !rankings.key?(current_week - 1)
 
     projected = projected_points(current_week - 1).sort_by { |_name, points| -points }.map(&:first)
     top = rankings[current_week].select { |_name, rank| rank <= 25 }
@@ -108,20 +154,20 @@ class PollPredictor
 
   def teams_json
     points = points_entering(current_week)
-    opponents = games_in(current_week).each_with_object({}) do |game, memo|
+    opponents = games.each_with_object({}) do |game, memo|
       home, away = game.values_at("home", "away").map { |side| side["team"] }
       memo[home] = away
       memo[away] = home
     end
     coached = @season.college_seasons.where.not(coach_id: nil).pluck(:college_id).to_set
-    records = records_entering(current_week)
+    records = records_entering(title_week? ? TITLE_WEEK : current_week)
 
     rankings[current_week].sort_by(&:last).map do |name, rank|
       opponent = opponents[name]
       { name: name, abbrev: colleges.find(name)&.abbrev, rank: rank, coached: coached.include?(colleges.find(name)&.id),
         wins: records[name][0], losses: records[name][1],
-        if_win: opponent && after(points, name, WIN, opponent), if_loss: opponent && after(points, name, LOSS, opponent),
-        if_bye: after(points, name, BYE, nil) }
+        if_win: opponent && after(points, name, :win, opponent), if_loss: opponent && after(points, name, :loss, opponent),
+        if_bye: after(points, name, :bye, nil) }
     end
   end
 

@@ -120,8 +120,14 @@ function TeamName({ name, team }) {
 }
 
 // The team's own result: a switch until it's played, then just what happened.
-function OwnResult({ team, ownGame, won, setWon, byName }) {
-  if (!ownGame) return <p className="text-sm text-textSecondary">{team.name} is on a bye.</p>;
+function OwnResult({ team, ownGame, won, setWon, byName, championships }) {
+  if (!ownGame) {
+    return (
+      <p className="text-sm text-textSecondary">
+        {team.name} {championships ? "isn’t in a championship game" : "is on a bye"}.
+      </p>
+    );
+  }
 
   const opponent = ownGame.home === team.name ? ownGame.away : ownGame.home;
   const label = byName[opponent] ? `#${byName[opponent].rank} ${opponent}` : opponent;
@@ -152,7 +158,7 @@ function OwnResult({ team, ownGame, won, setWon, byName }) {
         </button>
       ))}
       <span>
-        {ownGame.home === team.name ? "vs" : "at"} {label}
+        {championships || ownGame.home === team.name ? "vs" : "at"} {label}
       </span>
     </div>
   );
@@ -173,7 +179,7 @@ function RankFigure({ label, rank, from, before, className }) {
 
 // `before` is the same team's range without the results the user set. After a win the question is how high they can get;
 // after a loss, how far they can fall, so the list of results follows.
-function RankRange({ result, before, ownGame, won, setWon }) {
+function RankRange({ result, before, ownGame, won, setWon, championships }) {
   const { team, best, worst, likely, swings, aboveAtBest, byName } = result;
   const falling = Boolean(ownGame) && !won;
   const target = falling ? worst : best;
@@ -197,7 +203,7 @@ function RankRange({ result, before, ownGame, won, setWon }) {
         </span>
       </CardHeader>
       <div className="border-b border-border p-4 dark:border-darkborder">
-        <OwnResult team={team} ownGame={ownGame} won={won} setWon={setWon} byName={byName} />
+        <OwnResult team={team} ownGame={ownGame} won={won} setWon={setWon} byName={byName} championships={championships} />
       </div>
       <div className="grid grid-cols-3 gap-3 p-4">
         <RankFigure label="Highest" rank={best} from={team.rank} before={before.best} className={falling ? plain : "text-burnt"} />
@@ -263,7 +269,7 @@ function ResultButton({ name, team, picked, onClick }) {
 }
 
 // The week's unplayed games, to set the ones already decided (the team's own is the win/lose switch). Tapping the picked winner again clears it.
-function KnownResults({ games, ownGame, byName, known, setKnown, seasonId, week }) {
+function KnownResults({ games, ownGame, byName, known, setKnown, seasonId, week, championships }) {
   const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
@@ -303,7 +309,7 @@ function KnownResults({ games, ownGame, byName, known, setKnown, seasonId, week 
           </button>
         )}
       </CardHeader>
-      <p className="px-4 pt-3 text-xs text-textSecondary">Tap the winner. Tap again to undo. Kept in this browser until next week&rsquo;s poll.</p>
+      <p className="px-4 pt-3 text-xs text-textSecondary">Tap the winner. Tap again to undo. Kept in this browser until the next poll.</p>
       <div className="space-y-2 p-3">
         {shown.map((game) => (
           <div key={game.key} className="flex items-center gap-2">
@@ -313,7 +319,7 @@ function KnownResults({ games, ownGame, byName, known, setKnown, seasonId, week 
               picked={known[game.key] === false}
               onClick={() => toggle(game.key, false)}
             />
-            <span className="shrink-0 text-xs text-textSecondary">@</span>
+            <span className="shrink-0 text-xs text-textSecondary">{championships ? "vs" : "@"}</span>
             <ResultButton
               name={game.home}
               team={byName[game.home]}
@@ -334,7 +340,7 @@ function KnownResults({ games, ownGame, byName, known, setKnown, seasonId, week 
   );
 }
 
-function HowItWorks({ lastWeek }) {
+function HowItWorks({ lastWeek, championships }) {
   return (
     <Card className="mt-4 p-4 text-sm text-textSecondary">
       <h3 className="mb-2 font-varsity uppercase tracking-[0.06em] text-textPrimary dark:text-white">
@@ -348,7 +354,9 @@ function HowItWorks({ lastWeek }) {
       </ul>
       <p className="mt-2">
         This was worked out from past polls, not from the game itself, so expect teams to land a spot or two off.
-        Losses are harder to call: about 1 in 6 Top 25 teams that lost this season fell further than the lowest rank shown here.
+        {championships
+          ? " A championship game loss costs far less than a regular one, going by the 30 played from 2026 to 2028."
+          : " Losses are harder to call: about 1 in 6 Top 25 teams that lost this season fell further than the lowest rank shown here."}
         {lastWeek && ` For the current poll it had ${lastWeek.withinOne} of ${lastWeek.total} teams within one spot.`}
       </p>
     </Card>
@@ -405,11 +413,12 @@ function CeilingFinder({ projection, seasonId }) {
         </select>
       </div>
       <p className="mb-2 text-sm text-textSecondary">
-        After {week.label}
+        {week.championships ? "After the conference championships" : `After ${week.label}`}
         {week.nextLabel && `, in the ${week.nextLabel} poll`}
+        {week.lookingAhead && ". The poll doesn’t move after Army-Navy, so this looks ahead to championship week."}
       </p>
       <div className="grid items-start gap-4 lg:grid-cols-2">
-        <RankRange result={result} before={before} ownGame={ownGame} won={won} setWon={setScenario} />
+        <RankRange result={result} before={before} ownGame={ownGame} won={won} setWon={setScenario} championships={week.championships} />
         <KnownResults
           games={games}
           ownGame={ownGame}
@@ -418,9 +427,10 @@ function CeilingFinder({ projection, seasonId }) {
           setKnown={setKnown}
           seasonId={seasonId}
           week={week.label}
+          championships={week.championships}
         />
       </div>
-      <HowItWorks lastWeek={lastWeek} />
+      <HowItWorks lastWeek={lastWeek} championships={week.championships} />
     </>
   );
 }
