@@ -118,11 +118,12 @@ module GameScoring
       base = path.sub_ext("")
       report = scout_report(base)
       state = recording_state(base, path, report)
+      tally = recordings_helper.tally(report) if report&.dig("scoring")
       {
         id: id, path: path, channel: id.split("/").first, started_at: start&.iso8601,
         minutes: start && ((path.mtime - start) / 60).round, gigabytes: (path.size / 1e9).round(2),
-        state: state, teams: report&.dig("teams"), plays: report&.dig("scoring")&.size,
-        final_score: final_score(report)
+        state: state, teams: report&.dig("teams"), plays: tally&.dig(:plays),
+        final_score: final_score(report, tally), last_play_touchdown: tally&.dig(:last_play_touchdown)
       }
     end
 
@@ -170,8 +171,8 @@ module GameScoring
     end
 
     # [away, home] when the scoreboard's sides are known, else as read (left, right).
-    def final_score(report)
-      score = report&.dig("scoring")&.last&.dig("score")
+    def final_score(report, tally)
+      score = tally&.dig(:final_score)
       return unless score
 
       home_is_left = box_score? ? orientation(report) : Recordings::PROVISIONAL_HOME_IS_LEFT
@@ -290,7 +291,7 @@ module GameScoring
       when nil, "recording" then stage("scout", "Read scoreboard", "pending", "Starts about a minute after the stream ends.")
       when "waiting" then stage("scout", "Read scoreboard", "pending", scout_wait_note)
       when "scouting" then stage("scout", "Read scoreboard", "active", "Reading the scoreboard and every play, then the game's end.")
-      else stage("scout", "Read scoreboard", "done", "#{recording[:plays]} scoring plays, final #{recording[:final_score]&.join('-')}.")
+      else stage("scout", "Read scoreboard", "done", "#{recording[:plays]} scoring plays, final #{recording[:final_score]&.join('-')}#{' (last touchdown came on the final play)' if recording[:last_play_touchdown]}.")
       end
     end
 

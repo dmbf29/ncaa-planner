@@ -45,8 +45,7 @@ module GameScoring
         next if orientation(report).nil?
 
         id = recording_id(path)
-        { id: id, channel: id.split("/").first, teams: report["teams"], plays: report["scoring"].size,
-          verified: verified?(report), final_score: report["scoring"].last&.dig("score") }
+        { id: id, channel: id.split("/").first, teams: report["teams"], verified: verified?(report), **tally(report) }
       end
     end
 
@@ -100,6 +99,14 @@ module GameScoring
     # touchdown on regulation's last play, which is inferred, doesn't count here: that recording is attached by hand.
     def matches?(report)
       !orientation(report, inferred: false).nil?
+    end
+
+    # How many scoring plays the recording has and the score they end on (left, right), counting a game-ending touchdown the
+    # scoreboard never showed (last_play_touchdown: true; see walk_off).
+    def tally(report)
+      score = report["scoring"].last&.dig("score")
+      final = final_after_last_play(report)
+      { plays: report["scoring"].size + (final ? 1 : 0), final_score: final || score, last_play_touchdown: final.present? }
     end
 
     # Builds the game's summary again from its own recording, once the box score is in (a provisional one assumed the layout).
@@ -179,6 +186,17 @@ module GameScoring
       nil
     end
 
+    # The final score (left, right) when the scoring plays stop exactly one game-ending touchdown short of it, else nil.
+    def final_after_last_play(report)
+      home_is_left, side = walk_off(report)
+      return nil unless side
+
+      final = home_is_left ? final_scores : final_scores.reverse
+      before = final.dup
+      before[side] -= 6
+      final if report["scoring"].last&.dig("score") == before
+    end
+
     LAST_PLAY_CLOCK = 10
 
     # The side (0 left, 1 right) that had the ball when a recording's play log stops on a snap in the 4th quarter's last
@@ -252,7 +270,7 @@ module GameScoring
       return false unless last_play
       return scoreboard_pairs(report).first == last_play["score"] unless final_scores
 
-      [ final_scores, final_scores.reverse ].include?(last_play["score"])
+      [ final_scores, final_scores.reverse ].include?(last_play["score"]) || final_after_last_play(report).present?
     end
 
     def recording_id(path)
